@@ -172,6 +172,8 @@ bool test_face_db_wrong_key_controlled_failure();
 bool test_face_db_migration_encrypts_legacy();
 bool test_face_db_migration_failure_preserves_legacy();
 bool test_face_db_encrypted_roundtrip();
+// M-01：库已存在而密钥缺失时 save 拒绝静默换钥；全新库仍允许首次落盘。
+bool test_face_db_save_refuses_when_key_missing();
 bool test_face_db_load_nonexistent_path_is_intentionally_ok();
 // FACE-DB-002：畸形旧明文库必须受控失败（不得抛穿 load() 的 false 契约）。
 bool test_face_db_malformed_legacy_is_controlled_failure();
@@ -420,6 +422,7 @@ int main(int argc, char** argv) {
         {"face_db_migration_encrypts_legacy", test_face_db_migration_encrypts_legacy},
         {"face_db_migration_failure_preserves_legacy", test_face_db_migration_failure_preserves_legacy},
         {"face_db_encrypted_roundtrip", test_face_db_encrypted_roundtrip},
+        {"face_db_save_refuses_when_key_missing", test_face_db_save_refuses_when_key_missing},
         {"face_db_load_nonexistent_path_is_intentionally_ok", test_face_db_load_nonexistent_path_is_intentionally_ok},
         {"face_db_malformed_legacy_is_controlled_failure", test_face_db_malformed_legacy_is_controlled_failure},
         {"face_db_migration_historical_backup_aborts", test_face_db_migration_historical_backup_aborts},
