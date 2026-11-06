@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-10-21
+as_of=2026-11-06
 -->
 
 # 构建资源契约 B04 设计
@@ -40,4 +40,4 @@ as_of=2026-10-21
 5. 前一步失败或越限时下游保持 `not_run`；测试统筹与构建统筹的资源字段一致。
 6. 运行相关 Python 回归、既有测试统筹回归、构建统筹回归及文档门禁；变异测试证明移除冲突检查、越限处理或失败传播会被检出。
 
-实现前请审阅此设计。确认后再按 TDD 实现；验收期间保持串行，不更改 CI 门槛或远端配置。
+> **状态（2026-11-06）**：本节设计已实现并随 PR #498 合并（master `1e6056d`）——资源预算与串行互斥落在 `scripts/testing/resources.py`、`scripts/testing/runner.py`，回归见 `tests/scripts/test_resource_contract.py`、`test_suite_runner.py`。上面六条仍是核对口径；原句「实现前请审阅此设计」已不适用。

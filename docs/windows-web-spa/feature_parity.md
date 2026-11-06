@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-09-30
+as_of=2026-11-06
 -->
 
 ﻿# 功能对照清单（Win32 UI → 浏览器 SPA）
@@ -32,4 +32,4 @@ as_of=2026-09-30
 | 清空人脸库 | “清空库”按钮 | 预览页 → 清空库 | `POST /api/v1/actions/db/clear` | 已迁移 | API 成功只表示清库命令已受理 |
 | 模型状态与重载 | 无独立统一入口 | 设置页 → 模型状态 | `GET /api/v1/models` / `POST /api/v1/models/reload` | 已迁移 | 显示已配置、已加载、缺失或失败状态 |
 | 打开隐私设置 | “隐私设置”按钮 | 预览页 → 打开隐私设置 | `POST /api/v1/actions/privacy/open` | 已迁移 | |
-| 运行稳定性/Soak/性能报告 | 命令行参数 + 最小化运行 |（不需要 UI） |（保留 CLI） | 已迁移 | 新版继续通过本地服务进程 CLI 参数驱动 |
+| 运行稳定性/Soak/性能报告 | 命令行参数 + 最小化运行 |（不需要 UI） |（保留 CLI） | 已迁移 | ⚠️ 2026-11-06 订正：`win_local_service` 的 `main()` **不解析任何命令行参数**；Soak/性能由独立 CLI（如 `inference_bench_cli`）或旧 Win32 入口承担，不要按「服务进程带参数」去驱动 |

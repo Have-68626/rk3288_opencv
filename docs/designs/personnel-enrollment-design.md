@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 # 人员注册与权限系统顶层设计（Win + Android 双端）
@@ -29,7 +29,7 @@ Android现行模板空间、文件布局与恢复约束由[Android注册设计](
 | Windows 人脸库 | 已落地（原型） | `FaceDatabase::PersonEntry` 仅含 `id`、均值向量和样本数 |
 | Android 加密模板存储工具 | 已落地 | 使用 Android Keystore/AES-GCM；**已接入注册 UI**（证据同上）；**真机闭环未验收**；双端同步仍为研究项 |
 | `PersonProfile` / `BiometricProfile` 领域模型 | 未实现 | 本文第 5 节为目标模型 |
-| 人员冻结、删除单人、重复人检测、质量门禁 | 部分实现 | **Android 侧已有**：删除单人（`AndroidEnrollmentRepository.remove`）、重复人检测（`EnrollmentSession` 的 `DUPLICATE_PERSON`）、质量门禁（`ImageMetrics`：Laplacian ≥80 / 灰度均值 / 面积占比）；**人员冻结仍未实现**；Windows REST 侧公开动作仅基础注册与整库清空 |
+| 人员冻结、删除单人、重复人检测、质量门禁 | 部分实现 | **Android 侧已有**：删除单人（`AndroidEnrollmentRepository.remove`）、重复人检测（`EnrollmentSession` 的 `DUPLICATE_PERSON`）、质量门禁（`ImageMetrics`：Laplacian ≥80 / 灰度均值 / 面积占比）；**人员冻结仍未实现**；**Windows REST 侧公开动作共 4 个**：`enroll`、`db/clear`、`crypto/rotate`、`privacy/open`（`JsonEndpointHandlers.cpp` 注册表），仍不含单人删除/冻结/质量门禁 |
 | RBAC + ABAC、操作员会话、后端鉴权 | 未实现 | 当前本地 REST API 不能视为已具备人员权限治理 |
 | 审计检索、审批、离线采集同步、多站点 | 未实现 | 本文相关章节均为后续设计，不是现有能力 |
 

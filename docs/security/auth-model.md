@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-10-13
+as_of=2026-11-06
 -->
 
 # HTTP 认证授权模型（S-SEC-B09-001）
@@ -50,7 +50,7 @@ Windows 本地服务（`win_local_service`，HttpFacesServer，Winsock）提供�
 | 路径 | 原因 |
 |---|---|
 | 静态文件（非 `/api` 前缀，如 `/`、`/assets/*`、`/index.html`） | 前端资源，无敏感动作；写操作被 `handleStaticOrFallback` 以 405 拒绝 |
-| `GET /api/v1/health` | 健康检查：回显服务名、端口，以及**启动期配置诊断**三字段（`configStatus` / `configWarning` / `configQuarantinedTo`，见下方「健康端点的启动期配置诊断」），供进程监督/负载探测 |
+| `GET /api/v1/health` | 健康检查：**恒返回**服务名、端口、`status`（`starting` / `ok` / `degraded`）与 `availableFeatures`（可能为空数组），以及**启动期配置诊断**三字段（`configStatus` / `configWarning` / `configQuarantinedTo`，见下方小节）；**降级时另返回** `reasonCode` / `warning` / `degradedSince`，其中 `warning` 可能含文件系统路径（按本机可见对待） |
 | `GET /api/v1/acceleration` | 只读状态：当前加速配置与活动后端摘要，不含密钥/凭据 |
 
 > 判定函数：非 `/api` 前缀恒匿名；`/api` 下仅上述两个 GET 端点匿名。

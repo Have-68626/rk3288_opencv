@@ -138,7 +138,7 @@ rk3288_opencv/
 | `win_unit_tests` | 自定义 `bool` + GoogleTest（**混合**） | `tests/win/` | 需要 OpenCV |
 | `ncnn_precision_test` | 自定义 `bool` | `tests/cpp/` | ncnn + OpenCV |
 | Web 单元测试 | Vitest | `web/src/` | 无 |
-| Web E2E | Cypress | `web/cypress/` | 需要后端 |
+| Web E2E | Cypress | `web/cypress/` | 用例 mock `/api/**`；仅显式传 `-BackendExe` 时才起后端 |
 
 **自定义 `bool` 测试**的约定：测试文件声明 `bool test_xxx()`，并在对应 `*_main.cpp` 的 `TestCase` 表中注册；输出格式为 `TEST_PASS name=...` / `TEST_FAIL name=...` / `TEST_SUMMARY pass=N fail=N total=N`；另有一种 `TEST_SKIP_ABSENT reason=... path=... note=...`（由 `tests/cpp/test_int8_quantization.cpp` 的 `skipIfNoModel()` 在模型缺失时打印），**出现 `TEST_SKIP_ABSENT` 时该用例仍计 PASS**——该标记只增加可见性，返回值仍是 `true`、仍计入 `pass`，勿误读为失败。
 
@@ -151,8 +151,8 @@ rk3288_opencv/
 - **`OPENCV_ROOT`** 必须指向 OpenCV **源码**（非安装目录），CMakeLists.txt 会校验其内部 `CMakeLists.txt`
 - **`OPENCV_CONTRIB_ROOT`** 提供 `opencv_face` 模块，完整构建必须设置
 - **`RK_SKIP_OPENCV=ON`** 跳过 OpenCV 构建（仅用于 `core_unit_tests`）
-- **`RK_ENABLE_NCNN=ON`** 启用 ncnn 后端（Android 默认开启，Windows 需手动指定）
-- **CMake 模块化**：`CMakeLists.txt` 已拆分为 `cmake/opencv.cmake` / `core.cmake` / `face_infer.cmake` / `android.cmake` / `windows.cmake`
+- **`RK_ENABLE_NCNN=ON`** 启用 ncnn 后端（Android 仅在 `NCNN_DIR` 下 `armeabi-v7a` 与 `arm64-v8a` 两个目录都存在时才自动开启，Windows 需手动指定）
+- **CMake 模块化**：`CMakeLists.txt` 已拆分为 `cmake/opencv.cmake` / `core.cmake` / `face_infer.cmake` / `android.cmake` / `windows.cmake` / `linux.cmake`（另有辅助 `contract_test.cmake`）
 - **MSVC** 必须使用 `-G "Visual Studio 17 2022" -A x64`
 - **Gradle** 始终使用 `--no-daemon`（该约定起于 wrapper 尚为 `9.0-milestone-1` 预发布版的时期；现行 wrapper 与校验和已锁定正式的 `gradle-9.0`，约定保留以保证 CI 与本机一致）
 - **`JAVA_HOME`** 建议设到 JDK 17+，否则 Gradle 会使用 PATH 中的 java
@@ -273,7 +273,7 @@ PR 合并规则（权威口径见 [AGENTS.md](AGENTS.md) 的「PR 合并规则�
 | `Engine::pushExternalFrame()` | Engine.cpp | 接收外部视频帧（Android JNI） |
 | `Engine::setFlip()` | Engine.cpp | 设置画面翻转（flipX/flipY） |
 | `FaceInferencePipeline::process()` | FaceInferencePipeline.cpp | 执行完整人脸推理管线 |
-| `FaceSearch::searchTopK()` | FaceSearch.cpp | 1:N 特征检索 |
+| `FaceSearchLinearIndex::searchTopK()` | FaceSearch.cpp | 1:N 特征检索 |
 | `YoloFaceDetector` | YoloFaceDetector.cpp | YOLO 人脸检测（OpenCV DNN / NCNN） |
 | `ArcFaceEmbedder` | ArcFaceEmbedder.cpp | ArcFace 特征提取 |
 | `native-lib.cpp` | — | JNI 入口，导出 `nativeInit`/`nativeRenderFrameToSurface` 等 |
@@ -294,7 +294,7 @@ PR 合并规则（权威口径见 [AGENTS.md](AGENTS.md) 的「PR 合并规则�
 | 类 / 函数 | 文件 | 说明 |
 | :--- | :--- | :--- |
 | `HttpFacesServer::start()` | HttpFacesServer.cpp | 启动 HTTP 服务（仅 127.0.0.1） |
-| `HttpFacesServer::registerRoutes()` | HttpFacesServer.cpp | 注册 `/api/v1/*` REST 接口 |
+| `handlers::registerAllHttpApi()` | JsonEndpointHandlers.cpp | 注册 `/api/v1/*` REST 接口 |
 | `FramePipeline` | FramePipeline.cpp | 帧处理管线（采集→检测→识别） |
 | `MfCamera` | MfCamera.cpp | Media Foundation 摄像头采集 |
 | `DnnSsdFaceDetector` | DnnSsdFaceDetector.cpp | DNN 人脸检测 |
@@ -302,7 +302,7 @@ PR 合并规则（权威口径见 [AGENTS.md](AGENTS.md) 的「PR 合并规则�
 | `FaceRecognizer` | FaceRecognizer.cpp | 人脸比对与识别 |
 | `FaceDatabase` | FaceDatabase.cpp | 人脸底库管理 |
 | `WinCrypto::encryptData()` | WinCrypto.cpp | DPAPI 配置加密 |
-| `WinJsonConfig` | WinJsonConfig.cpp | JSON 配置读写与热重载 |
+| `WinJsonConfigStore` | WinJsonConfig.cpp | JSON 配置读写与热重载 |
 | `DisplaySettings` | DisplaySettings.cpp | Windows 显示设置 |
 
 ### A.4 Web 前端 (`web/`)

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-09-22
+as_of=2026-11-06
 -->
 
 # 桌面助手终端 —— 产品愿景与关键设计决策
@@ -31,7 +31,7 @@ as_of=2026-09-22
 
 | 形态 | 内容 | 说明 |
 |---|---|---|
-| **投屏态** | 把笔记本桌面延伸到设备，**含触控** | 由用户手动开启（沿用现有 spacedesk 路径）。成本已知：实测该路径占 **51–55% 单核、整机 Idle 仅剩 13%**，且**完全不使用 VPU**（`docs/RK3288_OPTIMIZATION.md`） |
+| **投屏态** | 把笔记本桌面延伸到设备，**含触控** | 由用户手动开启（沿用现有 spacedesk 路径）。成本已知：实测该路径占 **51–55% 单核、整机 Idle 仅剩 13%**，且**完全不使用 VPU**（出处 `docs/research/rk3288-device-capability-survey-2026-09-17.md` §4 spacedesk 路径诊断；不是 `RK3288_OPTIMIZATION.md`） |
 | **信息流态** | 设备**自己渲染**信息流卡片 | 不依赖投屏，资源开销可忽略；支持简单交互 |
 
 物理实况：笔记本支架会挡住其中一台设备。因此常态是"一台投屏态兼额外操控 + 一台信息流态"。
@@ -221,7 +221,7 @@ Claude Desktop（笔记本）
 
 设备侧认证能力（人脸 / 指纹 / 刷卡 / 麦克风）应作为**正式内容，不做插件**——认证路径上做动态加载等于给安全关键代码开后门。
 
-但应**复用本仓库已有的能力声明范式**：加速契约的 `requested` / `effective` / `evidence` / `reason` 四元组，固定原因码含 `missing_dependency`、`unsupported_platform`。即"这台没有指纹"应**显式报 `missing_dependency`**，而非静默降级。该范式在本仓库已有 CI 行为测试（见 `CLAUDE.md` 加速契约一节），**不必新发明**。
+但应**复用本仓库已有的能力声明范式**：加速契约的 `requested` / `effective` / `evidence` / `reason` 四元组，固定原因码含 `missing_dependency`、`unsupported_platform`。即"这台没有指纹"应**显式报 `missing_dependency`**，而非静默降级。该范式在本仓库已有 CI 行为测试（见 `docs/capability-matrix.md` 的加速契约段落，`tests/cpp/test_acceleration_contract.cpp`），**不必新发明**。
 
 ### 9.2 "自动"的触发器：机制已存在，需选定一个
 
