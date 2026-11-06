@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 # C++ 引擎架构文档
@@ -258,8 +258,8 @@ classDiagram
 | `yolo_face` | YoloFaceAdapter | 高精度 | 通用 |
 | `scrfd_0.5gf` | ScrfdNcnnAdapter | 高速 | ⚠️ 经**注册表**默认构造无法正确解码（见下） |
 | `yunet` | YuNetAdapter | 均衡 | 通用 |
-| `dnn_ssd` | DnnSsdAdapter | 均衡 | Windows only |
-| `cascade_lbp` | CascadeAdapter | 高速 | Windows only |
+| `dnn_ssd` | DnnSsdAdapter | 均衡 | 仅 Windows **注册** |
+| `cascade_lbp` | CascadeAdapter | 高速 | 仅 Windows **注册** |
 | `yolo_face_int8` | YoloFaceAdapter | 高速（INT8） | 条件编译 |
 
 > **`scrfd_0.5gf` 的注册表路径限制**：经注册表装配时，工厂为
@@ -277,9 +277,14 @@ classDiagram
 | `arcface` | ArcFaceAdapter | 512 | 高精度 | 通用 |
 | `mobilefacenet` | MobileFaceNetAdapter | 512 | 高速 | 通用 |
 | `sface` | SFaceAdapter | 128 | 高速 | 通用 |
-| `lbph` | LbphAdapter | — | 高速 | Windows only |
+| `lbph` | LbphAdapter | — | 高速 | 仅 Windows **注册** |
 | `arcface_int8` | ArcFaceAdapter | 512 | 高速（INT8） | 条件编译 |
 | `mobilefacenet_int8` | MobileFaceNetAdapter | 512 | 高速（INT8） | 条件编译 |
+
+> **「仅 Windows 注册」的含义（2026-11-06 澄清）**：`dnn_ssd` / `cascade_lbp` / `lbph` 三个适配器的源码在
+> `cmake/face_infer.cmake` 中无条件纳入，Linux 全量构建同样编译它们；限制在
+> `src/cpp/src/ModelRegistry.cpp` 的 `#ifdef _WIN32`——非 Windows 平台的**注册表不暴露**这三个 ID。
+> 即：限制的是注册表可见性，不是能否编译。
 
 ---
 

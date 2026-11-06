@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-20
+as_of=2026-11-06
 -->
 
 # RK3288 机器视觉引擎
@@ -15,9 +15,10 @@ as_of=2026-10-20
 | Android 应用 | 摄像头采集、预览、注册与识别、可选 RTMP 推流 | `app/`、`src/java/`、`src/cpp/jni/` |
 | C++ 核心 | 检测、对齐、特征提取、检索、追踪与性能记录 | `src/cpp/` |
 | Windows 服务 | 摄像头与模型配置、REST API、SSE/MJPEG、静态页面托管 | `src/win/app/win_local_service_main.cpp` |
+| Linux 服务 | 同一份服务源码的 Linux 初版：REST/SSE/MJPEG、V4L2 相机、XDG 配置 | `src/win/app/win_local_service_main.cpp`、`cmake/linux.cmake` |
 | Web SPA | 浏览器管理与预览，Vite + React + Ant Design | `web/src/` |
 
-当前开发目标为 **Android、Windows 与 Linux**。RK3288 为 Cortex-A17 / ARMv7，设备约束见 [RK3288 约束](docs/RK3288_CONSTRAINTS.md)。Android 构建还包含其他 ABI；这不改变 RK3288 的硬件能力。Linux 以 x86_64 原生构建为验收目标（`linux` CI job 与 WSL 本地命令），ARM 仅做交叉编译检查；Linux 运行时服务仍在规划。
+当前开发目标为 **Android、Windows 与 Linux**。RK3288 为 Cortex-A17 / ARMv7，设备约束见 [RK3288 约束](docs/RK3288_CONSTRAINTS.md)。Android 构建还包含其他 ABI；这不改变 RK3288 的硬件能力。Linux 以 x86_64 原生构建为验收目标（`linux` CI job 与 WSL 本地命令），ARM 仅做交叉编译检查；Linux 运行时服务已有初版（`linux_local_service`，启动与健康接口冒烟、跨平台加密固定向量已进 CI），**真实摄像头、ARM 上运行与 systemd 实机部署尚未验收**。
 
 ### 能力与验收边界
 

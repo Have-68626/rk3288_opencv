@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-10-20
+as_of=2026-11-06
 -->
 
 # 项目 AI 助手协作指南
@@ -42,7 +42,7 @@ merge_strategy=squash_and_merge
 
 ## 开发目标与入口
 
-当前开发目标是 **Android、Windows 与 Linux**。Linux（x86_64，Ubuntu 24.04 / GCC 13）是 C++ 核心与 CLI 的验收目标：`linux` job 用源码 OpenCV 构建核心、CLI 与测试目标并运行 CTest。ARM（armhf / aarch64）当前只做交叉编译检查，不运行测试；Linux 运行时服务（HTTP 服务、相机采集、配置与加密）仍在规划，Windows 实现不自动等价于 Linux 可用。不要删除 `if(UNIX AND NOT APPLE)` 下的 Android `-fPIE -pie` 加固。
+当前开发目标是 **Android、Windows 与 Linux**。Linux（x86_64，Ubuntu 24.04 / GCC 13）是 C++ 核心与 CLI 的验收目标：`linux` job 用源码 OpenCV 构建核心、CLI 与测试目标并运行 CTest。ARM（armhf / aarch64）当前只做交叉编译检查，不运行测试；Linux 运行时服务已有初版（`linux_local_service`：HTTP/SSE/MJPEG、V4L2 相机适配、XDG 配置与 0600 密钥、OpenSSL 与 libcurl），但真实摄像头、ARM 上运行与 systemd 实机部署**未验收**，Windows 实现不自动等价于 Linux 已验证可用。不要删除 `if(UNIX AND NOT APPLE)` 下的 Android `-fPIE -pie` 加固。
 
 | 领域 | 源码与运行入口 | 验证入口 |
 |---|---|---|
@@ -50,7 +50,7 @@ merge_strategy=squash_and_merge
 | Windows | `src/win/app/win_local_service_main.cpp`；旧相机 UI 不是默认服务入口 | CMake 显式构建目标后，按名称筛选 CTest |
 | Web | `web/src/`；Vite 开发代理，Windows 服务托管生产 webroot | lint、Vitest、build、Cypress 与覆盖率 |
 | C++ 核心 | 实时 `Engine::initialize()` / `Engine::run()`；单图 `runFaceInferOnce()` | `core_unit_tests`、`face_infer_unit_tests` 等；不要混淆是否需要 OpenCV |
-| Linux | `src/cpp` 的核心与 CLI；Linux 运行时服务尚无实现（规划中） | `linux` job；本地 WSL 命令见[构建与测试](docs/guides/build-and-test.md#linux-wsl) |
+| Linux | `src/cpp` 的核心与 CLI；Linux 运行时服务初版复用 `src/win` 服务源码，经 `cmake/linux.cmake` 装配为 `linux_local_service`（未实机验收） | `linux` job；本地 WSL 命令见[构建与测试](docs/guides/build-and-test.md#linux-wsl) |
 
 模块关系见 [DEVELOP](DEVELOP.md)及[架构契约](docs/architecture/ARCHITECTURE.md)。`Engine` 仍持有状态，已有 `TrackCoordinator` / `ResultPublisher` / `PerfReporter` 拆分不代表整体纯函数化；Windows 的 `RuntimeBootstrap` / `FrameProcessor` / `SideEffectSink` 和 HTTP 路由/流式边界也须按现行源码判断。不要引用已不存在的 `EngineRuntime` / `FrameSource`。
 

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-10-16
+as_of=2026-11-06
 -->
 
 # 外部二进制来源账本（Supply Chain Ledger）
@@ -34,6 +34,8 @@ SCRFD 代码许可证的直接来源为 [InsightFace `detection/scrfd/LICENSE`](
 | **RK MPP** | https://github.com/rockchip-linux/mpp | `[未随附]`（已知本地路径 `D:/ProgramData/rkmpp/mpp-1.0.11`） | Apache 2.0 | `[未随附]` 引入时按 `deps/rk_mpp/README.md` 记录包校验值 | Rockchip GitHub Release / 官方 SDK | 可选：头文件未随附，CMake 缺失时 CPU 解码回退 |
 | **Qualcomm SNPE** | https://github.com/quic/aimet（SNPE 由供应商 SDK 分发） | `[未随附]` | `[供应商专有]` | `[未随附]` 引入时记录 SDK 包校验值 | 供应商 SDK 渠道 | 可选：未检测到头文件，CPU 推理回退 |
 | **libyuv** | https://chromium.googlesource.com/libyuv/libyuv | `[未启用]` 未固定 | BSD 3-Clause | `[未启用]` 启用时记录版本与 `sha256sum` | chromium.googlesource（FetchContent） | 未启用：Android 显式 `-DRK_ENABLE_LIBYUV=OFF`（国内网络原因） |
+| **OpenSSL（libcrypto）** | 发行版仓库（CI：Ubuntu 24.04 `libssl-dev`） | `[系统包]` 未锁（Ubuntu 24.04 为 3.x） | Apache 2.0 | `[系统包]` 不随仓库分发；构建时以 `apt-cache policy libssl-dev` 记录实际安装版本 | 发行版软件源 | 仅 Linux 服务使用（`cmake/linux.cmake` 的 `find_package(OpenSSL REQUIRED)`）；ARM 交叉构建不链接；**未锁版本是已知改进项** |
+| **libcurl** | 发行版仓库（CI：Ubuntu 24.04 `libcurl4-openssl-dev`） | `[系统包]` 未锁（Ubuntu 24.04 为 8.x） | curl（MIT 风格） | `[系统包]` 同上 | 发行版软件源 | 仅 Linux 服务使用（`find_package(CURL REQUIRED)`）；ARM 交叉构建不链接；**未锁版本是已知改进项** |
 
 > **「许可证」列注记（勿误判）**：本列同时承载**代码许可**与**模型权重许可**两个法律维度，
 > 用 ` / ` 分隔（例：「代码 MIT / 模型权重：insightface 非商用」）。按值匹配 `MIT`/`Apache` 等

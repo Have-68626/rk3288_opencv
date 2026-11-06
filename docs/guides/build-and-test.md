@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-11-05
+as_of=2026-11-06
 -->
 
 # 构建与测试
@@ -113,7 +113,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/v1/health   #
 kill -TERM %1
 ```
 
-缺模型资产时健康接口返回 `degraded` 属预期；密钥文件在 Linux 上以 0600 权限保存（无 DPAPI 等价物），密文格式与 Windows 使用相同 AAD 字节即可互通（跨平台向量测试待补）。
+缺模型资产时健康接口返回 `degraded` 属预期；密钥文件在 Linux 上以 0600 权限保存（无 DPAPI 等价物），密文格式与 Windows 逐字节互通——跨平台一致性由 `tests/cpp/test_crypto_vectors.cpp` 的固定 nonce 向量回归保证，该用例随 `core_gtest_tests` 在 `linux` job 的 CTest 过滤内运行；Windows 旧版本写入的密文（AAD 未计入 tag）在读取时按空 AAD 回退解密，下次保存自动以新语义重写。
 
 ## Android
 

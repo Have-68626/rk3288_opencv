@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-10-13
+as_of=2026-11-06
 -->
 
 # FaceDatabase 加密安全规格（S-SEC-B09-002）
@@ -21,8 +21,9 @@ as_of=2026-10-13
 ## 2. 密钥边界（冻结）
 
 ### 2.1 密钥来源
-- **DPAPI（Windows 当前用户，无口令）**，与 `WinJsonConfig` 一致：密钥为随机 **32 字节
+- **Windows：DPAPI（当前用户，无口令）**，与 `WinJsonConfig` 一致：密钥为随机 **32 字节
   AES-256 主密钥**，用 DPAPI 保护后 **base64 落盘**，文件路径 = `<数据库路径>.key.dpapi`。
+  Linux 无 DPAPI，密钥保护方式见 §2.3。
 - FaceDatabase **独立管理自己的密钥文件**，不复用 `config.key.dpapi`：
   - `WinJsonConfigStore::ensureOrLoadKey()` 为私有方法且绑定 `config.key.dpapi` 生命周期
     （配置轮换/热重载会读写它）；提取到共享处会越出允许路径（`WinJsonConfig.*` 禁止修改）。
@@ -48,6 +49,13 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   - 行首签名 `RKFDBSER1`；每行一条人员：`<hexId> <count> <dim> <hexFloat0> ... <hexFloat(dim-1)>`
   - id 按 UTF-8 字节 hex 编码（任意字符安全）；mean 浮点按 IEEE-754 bit 模式 hex 编码（无损往返）。
 - **判别**：文件头 8 字节 == magic → 加密容器；否则 → 旧明文 YAML。
+
+### 2.3 平台差异与 AAD 语义（2026-11-05 起）
+
+- **Windows**：密钥文件 `<数据库路径>.key.dpapi`，内容为 `base64(DPAPI(32B key))`（当前用户、无口令）。
+- **Linux**：无 DPAPI 等价物，密钥文件改为 `<数据库路径>.key`，内容为 `base64(32B key)`，靠 **0600 权限**保护（写临时文件时先收窄权限，`rename` 后权限随文件保留）。**威胁模型弱于 Windows**：同一台机器上以同一用户身份运行的进程可直接读取该文件；文档与部署说明不得把它描述为与 DPAPI 等价。
+- **AAD 语义订正**：2026-11-05 之前的 Windows 实现从未给 `pbAuthData/cbAuthData` 赋值，AAD 实际**未计入 GCM tag**（带与不带 AAD 的 tag 相同）。现已在 `WinCrypto` 中正确绑定，Linux OpenSSL 实现使用相同 AAD 字节，两端对同一固定向量产出**相同密文与 tag**（回归见 `tests/cpp/test_crypto_vectors.cpp`，随 `core_gtest_tests` 在 Linux 与 Windows 两侧运行）。
+- **旧密文兼容**：读取时先按「头部 11 字节」AAD 解密，失败再按**空 AAD** 回退一次；回退命中说明是旧容器，下一次 `save()` 以新语义重写。同一策略适用于 `WinJsonConfig` 的敏感字段（`poster.postUrl`）。
 
 ## 3. 版本化迁移与回滚（冻结）
 

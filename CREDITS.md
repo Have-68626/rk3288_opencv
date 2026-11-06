@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 # 致谢与许可证（CREDITS）
@@ -18,6 +18,7 @@ SCRFD 代码许可核验（2026-10-15）：[InsightFace 的 SCRFD 子目录 LICE
 | 跨平台 | [📦 跨平台依赖](#跨平台依赖) |
 | Android | [🤖 Android 依赖](#android-依赖) |
 | Windows | [🖥️ Windows 依赖](#windows-依赖) |
+| Linux | [🐧 Linux 依赖](#linux-依赖) |
 | 模型 | [📊 模型台账与依赖](#模型台账与依赖) |
 | 检查 | [📋 依赖状态检查](#依赖状态检查) |
 | 模板 | [📝 外部文档模板](#外部文档模板) |
@@ -51,6 +52,19 @@ SCRFD 代码许可核验（2026-10-15）：[InsightFace 的 SCRFD 子目录 LICE
 | **OpenCV** | 4.10.0 | 图像采集、处理、特征提取 | Apache 2.0 |
 | **libyuv** | — | YUV/RGB 格式转换与缩放 | BSD 3-Clause |
 | **ncnn** | 1.0.20260113 | 端侧推理后端 | BSD 3-Clause | 详见 [ncnn 依赖账本与安全](#ncnn-依赖账本与安全) |
+
+---
+
+## 🐧 Linux 依赖
+
+Linux 本地服务（`linux_local_service`）使用**发行版提供的系统库**，不随仓库分发二进制；版本由构建机的发行版决定，CI 只保证「装上就能构建」，**未锁版本**。
+
+| 依赖 | 版本 | 用途 | 许可证 | 获取方式 |
+|:-----|:-----|:-----|:-------|:---------|
+| **OpenSSL（libcrypto）** | 发行版提供（Ubuntu 24.04 为 3.x） | AES-256-GCM、`RAND_bytes`、base64 | Apache 2.0 | 系统包 `libssl-dev`；`find_package(OpenSSL REQUIRED)` |
+| **libcurl** | 发行版提供（Ubuntu 24.04 为 8.x） | 人脸事件上报（HTTPS、代理、超时） | curl（MIT 风格） | 系统包 `libcurl4-openssl-dev`；`find_package(CURL REQUIRED)` |
+
+> 未锁版本的风险与后续改进（在 CI 中固定 apt 版本）登记在[供应链账本](docs/security/supply-chain-ledger.md)。两者只在 x86_64 原生构建中链接，ARM 交叉构建不含 `linux_local_service`。
 
 ---
 
