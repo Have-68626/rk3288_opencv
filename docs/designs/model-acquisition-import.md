@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 # 模型获取与导入流程（Android 端）
@@ -61,9 +61,14 @@ as_of=2026-10-18
     .rollback_<profileId>     # 旧版回滚意图标记（已非主路径，仅保留兼容与恢复）
   ```
 
-### 3.1 许可证与商用限制登记（必填）
+### 3.1 许可证与商用限制登记（目标要求；**当前未被代码强制**）
 
-导入一个模型时，manifest 必须**显式登记**该模型的**来源、许可证与是否可商用**——这三项与 `licenseAccepted` 门禁（§1）共同构成合规边界；缺失或含糊者视为登记不完整：
+> ⚠️ 2026-11-06 订正：本节描述的是**目标要求**，不是现行门禁。实测：`FaceModelManifest.parse`
+> 只解析 `licenseId` 与 `templateSpaceId`；`source` / `license` / `commercialUse` 在全仓代码与两份
+> 参考 profile manifest 中**均不存在**，导入流程不会因缺这三项而失败。落实方式待定：或补解析与
+> 校验，或把本节降级为人工登记规范并改由 `CREDITS.md` 台账承接。
+
+导入一个模型时，manifest 应当**显式登记**该模型的**来源、许可证与是否可商用**——这三项与 `licenseAccepted` 门禁（§1）共同构成合规边界：
 
 - `source`：权重来源（可核对的 URL 或上游项目名，如 `https://github.com/deepinsight/insightface`），不得留空。
 - `license`：许可证名称，写**具体名称**（SPDX 标识或全称，如 `MIT` / `Apache-2.0` / `BSD-2-Clause` / 专有）；无法核实的须显式写“未能核实”，不得臆测或留空。

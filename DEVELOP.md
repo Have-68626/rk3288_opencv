@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 ﻿# RK3288 AI Engine - 开发指南 (Development Guide)
@@ -234,7 +234,7 @@ INT8 量化工具链位于 `scripts/quantize_ncnn_int8.py`，使用两步流程�
 
 ### 6.6 调试与排障 (Debugging)
 - **Android**: 使用 `adb logcat | grep rk3288_opencv` 查看实时日志；关键错误会记录在 `/sdcard/Android/data/<pkg>/files/ErrorLog/`。
-- **Windows**: 本地服务日志位于 `%APPDATA%\rk_wcfr\logs\`；可通过 Web UI 的仪表盘查看服务状态。
+- **Windows**: 本地服务日志默认位于 exe 同级的 `storage/win_logs/`（配置项 `log.logDir` 可改写；`%APPDATA%\rk_wcfr` 只放 `config.json` 与密钥文件）；可通过 Web UI 的仪表盘查看服务状态。
 - **Native**: 核心算法异常会输出到标准错误流 (stderr)，在 Windows CLI 或 Android logcat 中均可见。
 
 ### 6.7 BSP 与内核同步 (BSP & Kernel Sync)
@@ -250,7 +250,7 @@ PR 合并规则（权威口径见 [AGENTS.md](AGENTS.md) 的「PR 合并规则�
 
 1. 逐条阅读并解决 PR 上的全部 review / issue comments。
 2. 解决所有冲突：`git merge origin/master`。
-3. 等待 CI 必需检查通过（`unit-tests` 已降级为非门禁，其失败仅作提示，需人工留意）。
+3. 等待 CI 必需检查通过（`unit-tests` 已恢复为**阻断**且仍是远端必需检查；`linux` 与 `linux-arm-cross` 目前**不是**必需检查，需人工查看结果）。
 4. **仅用 squash and merge**；禁止 merge commit 与 rebase merge。
 5. 删除已合并的源分支。
 6. 不绕过分支保护规则；`--admin` 仅限紧急修复使用。

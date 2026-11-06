@@ -13,9 +13,13 @@ as_of=2026-10-18
 ## 当前快照校验值
 
 ```text
-SHA256(kernel.config)                    = 0299DE190ADA418899AE6B71C54B39C3447863EF45B96214E0CFEFFA69DE9545
-SHA256(../defconfig/rk3288_defconfig)    = D6213B09630E78CB7ECCB066F02B22AC2C926B7587E7FF2869DCBA31A030328F
+SHA256(kernel.config)                    = ece871a9d6ef78936efa89259419256d98d83b011a25171046a621cf26e33dd6
+SHA256(../defconfig/rk3288_defconfig)    = bd2409f323f39d09af4ed37f75259d1a3b3e34ab19312546fee9b98828f4121f
 ```
+
+> ⚠️ 2026-11-06 订正：此前登记的值（`0299DE19…` / `D6213B09…`）是按 **CRLF 行尾**算出的，
+> 与仓库的 LF 字节不符（`.gitattributes`：`* text=auto eol=lf`）。Windows 上若本地行尾被改成 CRLF，
+> 会复现旧值；完整性核对请以 LF 检出为准，或直接对 `git cat-file blob HEAD:<路径>` 计算。
 
 ## 重新导出
 

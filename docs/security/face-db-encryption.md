@@ -108,12 +108,16 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
 > **本节为新增登记，不改变 §1–§6 的任何条款**（密钥边界、存储格式、版本化迁移与回滚、
 > 公共 API 边界、验收判据均不变）。本节的写入链与 §1–§6 讨论的 `FaceDatabase` 文件加密
 > **互不相干**——`FaceDatabase` 的落盘加密已生效，本节讨论的是**另一条**未加密的持久化路径。
-> **决策状态：待拍板。当前为如实登记（未实施任何掩码，未改动任何日志写入代码）。**
+> **决策状态（2026-11-06 更新）：已拍板为「全掩码」并落地（决策 A10）。** `StructuredLogger`
+> 落盘的 `person_id` 统一写 `***`，CSV 与 JSONL 两路同时生效；业务结果与界面显示的身份不受影响。
+> 本节保留原始登记，并按下述订正同步事实。
 
 ### 7.1 事实（已逐行核实）
 
-- `StructuredLogger::append`（`src/win/src/StructuredLogger.cpp`）把 `f.personId` 以**明文**写进
-  `faces_json` 片段（仅经 `escapeJson` 转义 JSON，**不做掩码**）。同一片段落在两处：
+- `StructuredLogger::append`（`src/win/src/StructuredLogger.cpp`）构造 `faces_json` 片段时调用
+  `maskIdentityForLog()`：非空且不等于字面 `Unknown` 的 `personId` 一律写成 `***`，空身份与
+  `Unknown` 原样保留（二者不携带身份语义）。~~原文写「以明文写入、不做掩码」——A10 落地后已不成立。~~
+  同一片段落在两处：
   - CSV 的 `faces_json` 列（表头在该函数的 `headerWritten_` 分支，落列在其后的 `csv_ <<` 语句）
     → `<logDir>/recognition.csv`；
   - JSONL 的 `faces` 数组（同函数的 `jsonl_ <<` 语句）→ `<logDir>/recognition.jsonl`。
@@ -134,14 +138,12 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
 - 每条人脸记录含 `x` / `y` / `w` / `h` / `person_id` / `distance` / `confidence`
   （结构见 `src/win/include/rk_win/StructuredLogger.h:31-39`）。其中 `distance` 由
   `src/win/src/SideEffectSink.cpp:37` **恒写 0.0**（不携带任何信息），只有 `confidence` 是真实值。
-- **结构性缺口（不是「漏了 personId 这一个键」）**：脱敏工具 `maskSensitiveData`
-  （`src/cpp/src/NativeLog.cpp:228-270`）的敏感键预检清单（`:193-197`）与 KV 正则
-  （`:249-254`）确实不含 `personId` / `person_id`；但更本质的是——`StructuredLogger`
-  **完全不调用任何脱敏函数**（它只有 `escapeJson`，仅转义、不掩码），`maskSensitiveData`
-  只服务于 `rklog::`（`NativeLog.cpp`）那条链（⚠️ 该链在 Windows 服务下**不落盘**——`src/win/`
-  未接入 rklog，见 §7.2 末条）。⇒ 现状是
-  「**有一条脱敏工具、有一条明文写入，两者互不相干**」；把 `personId` 加进键清单**不会**
-  改变 `StructuredLogger` 的写入（它根本不经过该函数）。
+- **掩码的实现位置（2026-11-06 订正）**：`StructuredLogger` 走**自己的**掩码函数
+  `maskIdentityForLog()`，不经 `maskSensitiveData`。后者服务于 `rklog::` 那条链
+  （`src/cpp/src/NativeLog.cpp`；⚠️ 该链在 Windows 服务下**不落盘**，`src/win/` 未接入 rklog），
+  其敏感键预检清单与 KV 正则**已按 A10 补入** `personid` / `person_id`，因此两条链各自覆盖身份键。
+  判别用例：`tests/win/test_log_rotation.cpp` 的「身份掩码（A10）」——断言真实 id 在 CSV 与 JSONL
+  **两路**都消失、`***` 确实落盘、`Unknown` 与空身份保持原样。
 - **仓内消费方：零**。全仓检索 `recognition.csv` / `recognition.jsonl` / `faces_json`，命中的
   只有**写方**与**注释/文案**两类，没有任何一处**读取**：
   - 写方：`StructuredLogger::open`（拼两个路径）与 `StructuredLogger::append`（CSV 表头、
@@ -165,20 +167,18 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
     `cv::putText` 见 `:133`）把 `personId + 置信度` 文本绘制到渲染帧上，而该帧正是
     `/api/v1/preview.jpg` 与 `/api/v1/preview.mjpeg` 返回的内容。
   - 识别库自身（`FaceDatabase`）以 AES-256-GCM 加密落盘（§1–§3），身份标签不在磁盘明文。
-- 即：**personId 的明文入口是「日志文件」与「预览像素」两处**，性质不同——前者是持久化、
-  可离线复制/外发的结构化 PII；后者是需认证（token 配置后）的实时画面。
+- 即（2026-11-06 订正）：**日志文件已不再是 personId 的明文入口**（A10 掩码后只剩 `***`）。
+  目前确认的明文入口只剩**预览像素**——它由 `/api/v1/preview.jpg` 与 `/api/v1/preview.mjpeg`
+  返回，在配置 token 后需要认证。原先「日志文件 + 预览像素两处」的表述已过时。
 
-### 7.2 未做掩码的决策依据（客观陈述，不替用户下结论）
+### 7.2 掩码决策与已接受的代价（A10）
 
-- 掩码**会**减少一处持久化的明文身份面（日志文件长期留存，且随文件被复制/外发带走）；
-  但同一身份仍会经预览画面像素暴露，故掩码**不消除全部**暴露路径。
-- 掩码**会**损失「日志直接点名」的排障便利：排障者将无法从 `recognition.csv` 直接读出
-  「谁被识别 / 未被识别」。掩码后仍保留的定位信息是**人脸框坐标 + `confidence`**
-  （`distance` 恒 0，不提供信息）；若排障需要跨表关联身份，需另行引入可控关联手段。
-- 可选掩码策略至少三种，**尚未拍板**：
-  1. 全掩码（`person_id` 恒写为占位符）；
-  2. 保留 SHA-256 前 8 字节（可跨表关联、不可反查身份）；
-  3. 维持现状（明文），改以「日志目录按敏感数据保护」的运维约束承接。
+- 2026-11 拍板为**全掩码**（原方案 1）：`person_id` 恒写 `***`，`Unknown` 与空身份保留。
+  未采用「保留 SHA-256 前 8 字节」的可关联方案，也未选择「维持明文 + 运维保护」。
+- 已接受的代价：日志不再能直接点名「谁被识别 / 未被识别」。仍可用于排障的信息是
+  **人脸框坐标 + `confidence`**（`distance` 恒 0，不提供信息）；需要跨表关联身份时须另行引入
+  可控手段。
+- 掩码**不消除全部**暴露路径：同一身份仍会经**预览画面像素**出现在实时帧里（见 §7.1 末两条）。
 - 相关但独立的既有事实（⚠️ **本批更正**，原文称「`logDir` 同时承载 `rklog::` 日志与上述结构化日志」）：
   **`logDir` 下没有、也不会有 `rklog::` 日志**。`src/win/` **根本未接入 rklog**（全仓 `src/win/` 对
   `rklog` 只命中 `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），
@@ -193,13 +193,14 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   ⇒ 「按敏感数据保护 `logDir`」仍**不**与 §7.1 那条 `rklog::` 掩码链重叠：它是一条只针对这些
   **明文结构性日志**的运维约束；本条只订正份数，不改该结论。
 
-### 7.3 拍板前即已成立的约束
+### 7.3 仍然成立的约束（不因掩码解除）
 
-- `storage/win_logs/`（或 `log.logDir` 指向的目录）**须按敏感数据保护**：其中含明文 PII
-  （`person_id`），敏感级别与 `config.key.dpapi`、`FaceDatabase` 密钥文件同级。
+- `storage/win_logs/`（或 `log.logDir` 指向的目录）**仍须按敏感数据保护**：身份键已掩码，
+  但日志中仍有人脸框坐标、`confidence` 与 `event_log.jsonl` 等运行数据；敏感级别与
+  `config.key.dpapi`、`FaceDatabase` 密钥文件同级（掩码降低但不取消该要求）。
 - 部署与运维侧的落地要求见 `docs/guides/windows-service/deploy_and_rollback.md`
   「运行期所需文件清单」。
-- 本节**未实施任何掩码**，也未改动任何日志的**写入内容/字段**；掩码策略一旦拍板，须先更新本节再同步
-  实现与测试。（注：`StructuredLogger.cpp` 后续**已因轮转功能**被其他批次改动——冷启动轮转、代数收缩
-  清理、`headerWritten_` 复位——那些改动**不触及**本节讨论的 `person_id` 写入内容与掩码决策；
-  `NativeLog.cpp` 至今未改。）
+- 本节所述的掩码**已实施并有回归**（`tests/win/test_log_rotation.cpp` 的 A10 用例）：真实 id 在
+  CSV 与 JSONL 两路都不落盘。`NativeLog.cpp` 的键清单与正则也已同步加入身份键。
+- 历史变更提示：`StructuredLogger.cpp` 另因轮转功能被改动（冷启动轮转、代数收缩清理、
+  `headerWritten_` 复位），与掩码是两批改动；本节已按当前实现重述，不再保留「未实施掩码」的旧结论。
