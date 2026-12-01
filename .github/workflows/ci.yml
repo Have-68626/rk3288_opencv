@@ -674,10 +674,10 @@ jobs:
           # 用 -idirafter（而非 -I/-isystem）挂 NDK 头：仅当宿主缺失某头时（jni.h / android/*）
           # 才回落到 NDK，标准 C 头仍取宿主 glibc/libstdc++，避免 bionic 与 glibc 头相互遮蔽。
           # 待检查的 JNI 源文件清单——必须与 cmake/android.cmake 的 `if(NOT RK_SKIP_OPENCV)` 块内
-          # add_library(native-lib ...) 列出的 8 个 JNI 源一一对应（此前本 step 仅喂 2 个；
-          # camera/engine/preview/config/registry/JniMethodRegistry 这 6 个在全部 CI job 中零编译）。
+          # add_library(native-lib ...) 列出的 11 个 JNI 源一一对应（Task 2.2 起人脸桥接域拆为
+          # native_face_bridge + bridge_runtime/bridge_gallery/bridge_enrollment 四个 .cpp）。
           # 抽成数组并把 ${#JNI_SOURCES[@]} 打印为 checked_files=。⚠️ 该数组是**硬编码字面量**、与 cmake
-          # 侧不自动联动 ⇒ checked_files 只是**人工比对锚**（看它是否仍等于 8），**不能**自动发现「cmake 新增而此处漏加」。
+          # 侧不自动联动 ⇒ checked_files 只是**人工比对锚**（看它是否仍等于 11），**不能**自动发现「cmake 新增而此处漏加」。
           JNI_SOURCES=(
             src/cpp/native-lib.cpp
             src/cpp/src/JniMethodRegistry.cpp
@@ -686,6 +686,9 @@ jobs:
             src/cpp/jni/preview.cpp
             src/cpp/jni/config.cpp
             src/cpp/jni/native_face_bridge.cpp
+            src/cpp/jni/bridge_runtime.cpp
+            src/cpp/jni/bridge_gallery.cpp
+            src/cpp/jni/bridge_enrollment.cpp
             src/cpp/jni/registry.cpp
           )
           g++ -fsyntax-only -std=c++17 \

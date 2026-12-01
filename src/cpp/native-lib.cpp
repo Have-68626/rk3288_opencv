@@ -31,6 +31,9 @@ std::atomic<bool> g_cancelInit{false};
 
 // ========== 共享辅助函数 ==========
 
+// 预览窗口单点释放（实现在 jni/preview.cpp；调用方必须持有 g_previewMutex）。
+void releasePreviewWindowLocked();
+
 void stopAndJoinEngineThreadIfRunning() {
     std::thread t;
     {
@@ -48,10 +51,7 @@ void stopAndJoinEngineThreadIfRunning() {
     }
     {
         std::lock_guard<std::mutex> lock(g_previewMutex);
-        if (g_previewWindow) {
-            ANativeWindow_release(g_previewWindow);
-            g_previewWindow = nullptr;
-        }
+        releasePreviewWindowLocked();
     }
 }
 
