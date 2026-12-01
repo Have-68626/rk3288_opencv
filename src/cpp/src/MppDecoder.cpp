@@ -1,5 +1,6 @@
 #include "MppDecoder.h"
 #include "NativeLog.h"
+#include "ScopedFile.h"
 
 #if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
 #include <rk_mpi.h>
@@ -21,7 +22,7 @@ struct MppDecoder::MppState {
     MppFrame frame = nullptr;
     MppCodingType codingType = MPP_VIDEO_CodingAVC;
     bool eos = false;
-    std::FILE* fileHandle = nullptr;
+    rk_core::ScopedFile fileHandle;
 #endif
 };
 
@@ -100,13 +101,13 @@ bool MppDecoder::open(const std::string& filePath) {
     }
 
 #if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
-    mpp_->fileHandle = std::fopen(filePath.c_str(), "rb");
+    mpp_->fileHandle.reset(std::fopen(filePath.c_str(), "rb"));
     if (!mpp_->fileHandle) {
         rklog::logError("MppDecoder", "open", "Failed to open file: " + filePath);
         return false;
     }
 
-    fileSize_ = getFileSize(mpp_->fileHandle);
+    fileSize_ = getFileSize(mpp_->fileHandle.get());
     fileReadOffset_ = 0;
     mpp_->eos = false;
     reachedEos_ = false;
@@ -140,13 +141,13 @@ bool MppDecoder::read(cv::Mat& outBgr) {
         size_t bytesRead = 0;
         int64_t readPos = 0;
         if (mpp_->fileHandle && !mpp_->eos) {
-            readPos = std::ftell(mpp_->fileHandle);
+            readPos = std::ftell(mpp_->fileHandle.get());
             buf = std::make_shared<std::vector<uint8_t>>(kChunkSize);
-            bytesRead = std::fread(buf->data(), 1, kChunkSize, mpp_->fileHandle);
+            bytesRead = std::fread(buf->data(), 1, kChunkSize, mpp_->fileHandle.get());
             if (bytesRead > 0) {
                 fileReadOffset_ += static_cast<int64_t>(bytesRead);
             }
-            if (std::feof(mpp_->fileHandle) || bytesRead == 0) {
+            if (std::feof(mpp_->fileHandle.get()) || bytesRead == 0) {
                 mpp_->eos = true;
             }
         }
@@ -166,8 +167,8 @@ bool MppDecoder::read(cv::Mat& outBgr) {
             mpp_packet_deinit(&packet);
             pendingBufs_.clear();
             if (mpp_->fileHandle && readPos >= 0) {
-                fileReadOffset_ -= (std::ftell(mpp_->fileHandle) - readPos);
-                std::fseek(mpp_->fileHandle, readPos, SEEK_SET);
+                fileReadOffset_ -= (std::ftell(mpp_->fileHandle.get()) - readPos);
+                std::fseek(mpp_->fileHandle.get(), readPos, SEEK_SET);
                 mpp_->eos = false;
             }
             while (true) {
@@ -248,7 +249,7 @@ handle_eos:
         if (mpp_->mpi) {
             mpp_->mpi->reset(mpp_->ctx);
         }
-        std::fseek(mpp_->fileHandle, 0, SEEK_SET);
+        std::fseek(mpp_->fileHandle.get(), 0, SEEK_SET);
         fileReadOffset_ = 0;
         mpp_->eos = false;
         reachedEos_ = true;
@@ -263,8 +264,7 @@ handle_eos:
 void MppDecoder::close() {
 #if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
     if (mpp_->fileHandle) {
-        std::fclose(mpp_->fileHandle);
-        mpp_->fileHandle = nullptr;
+        mpp_->fileHandle.reset();
     }
     if (mpp_->ctx) {
         if (mpp_->mpi) {

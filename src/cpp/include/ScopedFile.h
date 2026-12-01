@@ -1,0 +1,40 @@
+#pragma once
+
+#include <cstdio>
+
+namespace rk_core {
+
+// Task 1.3b（P-CPP-03）：std::FILE* 的 RAII 守卫。
+// 禁用拷贝、支持移动；析构与 reset 关闭非空句柄，避免裸 fopen/fclose 配对遗漏。
+class ScopedFile {
+public:
+    ScopedFile() noexcept = default;
+    explicit ScopedFile(std::FILE* fp) noexcept : fp_(fp) {}
+    ~ScopedFile() { reset(); }
+
+    ScopedFile(const ScopedFile&) = delete;
+    ScopedFile& operator=(const ScopedFile&) = delete;
+
+    ScopedFile(ScopedFile&& other) noexcept : fp_(other.fp_) { other.fp_ = nullptr; }
+    ScopedFile& operator=(ScopedFile&& other) noexcept {
+        if (this != &other) {
+            reset(other.fp_);
+            other.fp_ = nullptr;
+        }
+        return *this;
+    }
+
+    std::FILE* get() const noexcept { return fp_; }
+
+    void reset(std::FILE* fp = nullptr) noexcept {
+        if (fp_) std::fclose(fp_);
+        fp_ = fp;
+    }
+
+    explicit operator bool() const noexcept { return fp_ != nullptr; }
+
+private:
+    std::FILE* fp_ = nullptr;
+};
+
+}  // namespace rk_core

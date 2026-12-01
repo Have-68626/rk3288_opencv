@@ -1,4 +1,5 @@
 #include "NativeLog.h"
+#include "ScopedFd.h"
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -50,8 +51,9 @@ std::string g_externalDir;
 std::string g_fileName = "rk3288.log";
 
 // Persistent file descriptors (HR-58: avoid open/write/close per line)
-int g_internalFd = -1;
-int g_externalFd = -1;
+// Task 1.3b：改用 ScopedFd，切换目录/写失败时 reset 即关闭，避免裸 close 遗漏。
+rk_core::ScopedFd g_internalFd;
+rk_core::ScopedFd g_externalFd;
 
 long getTid() {
 #ifdef __linux__
@@ -125,30 +127,28 @@ void rotateIfNeeded(const std::string& dir) {
     rename(current.c_str(), first.c_str());
 }
 
-void ensureFileOpen(const std::string& dir, int& fd) {
-    if (!dir.empty() && fd < 0) {
+void ensureFileOpen(const std::string& dir, rk_core::ScopedFd& fd) {
+    if (!dir.empty() && !fd) {
         ensureDir(dir);
         rotateIfNeeded(dir);
         std::string path = joinPath(dir, g_fileName.c_str());
-        fd = open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND, 0660);
+        fd.reset(open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND, 0660));
     }
 }
 
-void appendLineToDir(const std::string& dir, int& fd, const std::string& line) {
+void appendLineToDir(const std::string& dir, rk_core::ScopedFd& fd, const std::string& line) {
     if (dir.empty()) return;
-    if (fd < 0) {
+    if (!fd) {
         ensureFileOpen(dir, fd);
     }
-    if (fd < 0) return;
+    if (!fd) return;
     // HR-55: check write return value
-    if (write(fd, line.data(), line.size()) < 0) {
-        close(fd);
-        fd = -1;
+    if (write(fd.get(), line.data(), line.size()) < 0) {
+        fd.reset();
         return;
     }
-    if (write(fd, "\n", 1) < 0) {
-        close(fd);
-        fd = -1;
+    if (write(fd.get(), "\n", 1) < 0) {
+        fd.reset();
     }
 }
 
@@ -275,8 +275,8 @@ std::string maskSensitiveData(const std::string& msg) {
 void setLogDirs(const std::string& internalDir, const std::string& externalDir, const std::string& filename) {
     std::lock_guard<std::mutex> guard(g_lock);
     // Close old FDs before switching dirs (HR-58)
-    if (g_internalFd >= 0) { close(g_internalFd); g_internalFd = -1; }
-    if (g_externalFd >= 0) { close(g_externalFd); g_externalFd = -1; }
+    g_internalFd.reset();
+    g_externalFd.reset();
     g_internalDir = internalDir;
     g_externalDir = externalDir;
     if (!filename.empty()) {
