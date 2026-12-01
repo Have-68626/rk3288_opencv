@@ -132,6 +132,7 @@ as_of=2026-11-06
 |---|---|---|
 | `plans/2026-10-21-build-coordination-plan.md` | snapshot | B01/B02实施结果、最终构建与测试报告位置及未验收边界 |
 | `plans/2026-11-05-linux-restoration.md` | snapshot | Linux 恢复阶段 1–3：三处修复、`unit-tests` 转阻断、`linux` 全量构建与 `linux-arm-cross` job 及验证边界；阶段 4 另行交付（见设计文档） |
+| `plans/2026-12-01-tech-debt-and-architecture-remediation-plan.md` | living | 全仓技术债治理与架构重构实施计划（Stage 1–6：核心引擎、Android、Web SPA、Win/Linux 服务、工具链/CI 与文档治理专项 + 长期架构演进） |
 | `plans/2026-10-13-pr495-audit-remediation.md` | living | PR #495 全量审计 62 项整改账本与验收边界 |
 | `plans/2026-10-16-ffmpeg-kit-build.md` | living | FFmpegKit x264/OpenSSL 双 ABI 自编译 AAR、来源与 APK 集成验证 |
 | `plans/2026-10-17-rtmp-lan-validation.md` | living | 双机局域网推流准备、候选APK与逐台设备验收边界 |
