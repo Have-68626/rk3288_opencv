@@ -590,8 +590,7 @@ bool Engine::initCommon(const std::string& cascadePath, const std::string& stora
     this->storagePath_ = base + "cache/";
 
     if (!Storage::ensureDirectory(this->storagePath_)) {
-        std::cerr << "Failed to init storage: " << this->storagePath_ << std::endl;
-        rklog::logError("Engine", __func__, "Failed to init storage");
+        rklog::logError("Engine", __func__, "Failed to init storage: " + this->storagePath_);
         return false;
     }
     Storage::cleanupOldData(this->storagePath_, rk_core::config::OFFLINE_CACHE_DAYS);
@@ -619,8 +618,7 @@ bool Engine::initialize(int cameraId, const std::string& cascadePath, const std:
     if (cameraId >= 0) {
         if (initCancelRequested_.load()) return false;
         if (!videoManager_->open(cameraId)) {
-            std::cerr << "Failed to open camera " << cameraId << "." << std::endl;
-            rklog::logError("Engine", __func__, "Failed to open camera");
+            rklog::logError("Engine", __func__, "Failed to open camera " + std::to_string(cameraId));
             return false;
         }
     } else {
@@ -640,13 +638,11 @@ bool Engine::initialize(const std::string& filePath, const std::string& cascadeP
     if (!initCommon(cascadePath, storagePath)) return false;
     if (initCancelRequested_.load()) return false;
     if (filePath.empty()) {
-        std::cerr << "Failed to open mock file: empty path" << std::endl;
         rklog::logError("Engine", __func__, "Failed to open mock file: empty path");
         return false;
     }
     if (!videoManager_->open(filePath)) {
-        // S-SEC-B07-002：mock 文件路径可能是含 userinfo 的 URL，stderr 输出前脱敏
-        std::cerr << "Failed to open mock file: " << VideoManager::sanitizeUriForLog(filePath) << std::endl;
+        // S-SEC-B07-002：mock 文件路径可能是含 userinfo 的 URL，日志输出前脱敏
         rklog::logError("Engine", __func__, "Failed to open mock file reason=" + videoManager_->getLastMockRejectReason());
         return false;
     }
@@ -696,7 +692,7 @@ void Engine::run() {
         }
     };
 
-    std::cout << "Engine started." << std::endl;
+    rklog::logInfo("Engine", "run", "Engine started.");
 
     if (externalInput_) externalInput_->reopen();
     while (isRunning_) {
@@ -1655,7 +1651,8 @@ void Engine::stop() {
 void Engine::setMode(MonitoringMode mode) {
     RKLOG_ENTER("Engine");
     currentMode_ = mode;
-    std::cout << "Switched to mode: " << (mode == MonitoringMode::CONTINUOUS ? "Continuous" : "Motion") << std::endl;
+    rklog::logInfo("Engine", "setMode",
+        std::string("Switched to mode: ") + (mode == MonitoringMode::CONTINUOUS ? "Continuous" : "Motion"));
 }
 
 void Engine::setExternalInputEnabled(bool enabled) {

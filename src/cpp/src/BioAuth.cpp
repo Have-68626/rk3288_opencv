@@ -1,5 +1,6 @@
 #include "BioAuth.h"
 #include "Config.h"
+#include "NativeLog.h"
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <iostream>
@@ -30,11 +31,11 @@ bool BioAuth::initialize(const std::string& cascadePath, const std::string& mode
     equalizeHistEnabled_ = enableEqualizeHist;
     // 空路径无法加载级联分类器，直接返回 false 而非让 OpenCV 抛异常
     if (cascadePath.empty()) {
-        std::cerr << "Error loading face cascade: empty path" << std::endl;
+        rklog::logError("BioAuth", __func__, "Error loading face cascade: empty path");
         return false;
     }
     if (!faceCascade.load(cascadePath)) {
-        std::cerr << "Error loading face cascade: " << cascadePath << std::endl;
+        rklog::logError("BioAuth", __func__, "Error loading face cascade: " + cascadePath);
         return false;
     }
 
@@ -44,12 +45,12 @@ bool BioAuth::initialize(const std::string& cascadePath, const std::string& mode
             faceRecognizer->read(modelPath);
             isModelLoaded = true;
         } catch (const cv::Exception& e) {
-            std::cerr << "Error loading face model: " << e.what() << std::endl;
+            rklog::logError("BioAuth", __func__, "Error loading face model: " + std::string(e.what()));
         }
     }
 #else
     if (!modelPath.empty()) {
-        std::cerr << "Warning: Face recognition model path provided but OpenCV face module is not available." << std::endl;
+        rklog::logWarn("BioAuth", __func__, "Warning: Face recognition model path provided but OpenCV face module is not available.");
     }
 #endif
     return true;
@@ -62,7 +63,7 @@ void BioAuth::train(const std::vector<cv::Mat>& images, const std::vector<int>& 
     faceRecognizer->train(images, labels);
     isModelLoaded = true;
 #else
-    std::cerr << "Error: train() called but OpenCV face module is not available." << std::endl;
+    rklog::logError("BioAuth", __func__, "Error: train() called but OpenCV face module is not available.");
 #endif
 }
 
