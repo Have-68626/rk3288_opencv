@@ -666,7 +666,14 @@ public class NativeFaceBridgeJniContractTest {
                 statusBody.contains("\\\"effective\\\":"));
 
         // Java：判定必须要求 validated，且就绪必须以 effective 为准。
-        assertTrue("FaceModelManager 必须要求 validated 字段", mgr.contains("isNativeValidated"));
+        // Task 2.3：native 校验门禁自 FaceModelManager 迁入 ModelActivationBridge——判据改为
+        // 「管理器确实把校验委托给桥」+「桥仍严格要求 validated」（语义不变）。
+        String activationBridge = read(new File(root,
+                "src/java/com/example/rk3288_opencv/ModelActivationBridge.java"));
+        assertTrue("FaceModelManager 必须把 native 校验委托给 ModelActivationBridge",
+                mgr.contains("activation.validateProfile("));
+        assertTrue("ModelActivationBridge 必须要求 validated 字段",
+                activationBridge.contains("isNativeValidated"));
         assertTrue("FaceRuntimeStatus 必须以 effective 判 nativeProfileActive",
                 status.contains("root.get(\"effective\")"));
         assertTrue("FaceRuntimeStatus 必须暴露 nativeProfileValidated",
