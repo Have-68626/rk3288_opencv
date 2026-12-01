@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-21
+as_of=2026-11-06
 -->
 
 # 本地构建统筹
 
-`scripts/run-builds.py`统一固定构建配置、前置、串行执行和产物核验；原有三个CMake preset与七类测试套件保留。首次配置可能全量编译，不复用其他工具链的旧树。当前实现的正式验收进度见[实施计划](../plans/2026-10-21-build-coordination-plan.md)，不能把入口存在当作各通道均已验收。
+`scripts/run-builds.py`统一固定构建配置、前置、串行执行和产物核验；当前四个CMake preset（`default` / `windows` / `linux` / `android`，`linux` 于 2026-11 新增）与七类测试套件保留。首次配置可能全量编译，不复用其他工具链的旧树。当前实现的正式验收进度见[实施计划](../plans/2026-10-21-build-coordination-plan.md)，不能把入口存在当作各通道均已验收。
 
 ## 输入与前置
 

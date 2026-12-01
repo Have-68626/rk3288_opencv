@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-11-05
+as_of=2026-11-06
 -->
 
 # Linux 运行时服务设计
 
-> **状态：设计已定，尚未实现（未落地）。** 9 项决策已于 2026-11-05 拍板（见下表），阶段 4 的实现按 4a–4e 推进。未实现前不得把本文当作已具备 Linux 服务能力的证据。
+> **状态：4a–4e 初版已落地（PR #499，master `25ed275`），未实机验收。** 9 项决策已于 2026-11-05 拍板（见下表），实现按 4a–4e 交付。可以据本文与 `cmake/linux.cmake` 认定「Linux 服务初版可构建、可启动、健康接口可用」；**不得**据此认定真实 V4L2 摄像头、ARM 上运行或 systemd 实机部署已验收。
 
 ## 范围
 
@@ -22,7 +22,7 @@ as_of=2026-11-05
 - `HttpFacesServer` 的 POSIX 垫片很小（`SOCKET`/`INVALID_SOCKET`/`closesocket`/`SD_BOTH`/`socklen_t`），Host 白名单、CSRF、Token 校验与 socket 层解耦；但 Token 取自 `getEnvW`（Linux 恒空 ⇒ 会静默关闭认证）。`send` 未加 `MSG_NOSIGNAL`。
 - 相机：`FramePipeline` 只依赖 `ICameraSource` 接口，生产代码只有一处硬绑定（构造 `MfCamera` + 静态 `enumerateDevices`）；头号阻断是 `MfCamera.h` 把接口也包进 `#ifdef _WIN32`。
 - 配置：`RK_WCFR_CONFIG` → `%APPDATA%\rk_wcfr\config.json` → 当前目录；`.bak.1-5` 轮转 + 临时文件 + `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`；无权限处理；1s 轮询热重载；无文件锁。
-- 加密：AES-256-GCM（nonce 12 / tag 16 / key 32），密钥用 `CryptProtectData` 保护；人脸库为带版本头的二进制容器。AAD 经链式调用参与认证（见 D3），Linux 实现使用相同 AAD 字节即可保持密文互通。
+- 加密：AES-256-GCM（nonce 12 / tag 16 / key 32），密钥用 `CryptProtectData` 保护；人脸库为带版本头的二进制容器。⚠️ 2026-11-05 订正：旧实现**未把 AAD 计入 tag**（链式调用形同虚设，见 D3），已改为 `pbAuthData/cbAuthData` 真正绑定；Linux 与 Windows 现对同一固定向量产出相同密文与 tag。本节其余内容是 2026-10-28 的盘点读数，未随实现更新。
 - `tests/win` 14 个文件中 6 个可直接移植、5 个加小垫片、`test_http_faces_server` 非 Windows 段全是 SKIP。
 
 ## 需要拍板的决策

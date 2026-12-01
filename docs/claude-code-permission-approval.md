@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-09-17
+as_of=2026-11-06
 -->
 
 # Claude Code 权限自动审批：诊断、机制与方案
@@ -69,9 +69,9 @@ as_of=2026-09-17
 
 | # | 病因 | 判据 | 修法 |
 |---|---|---|---|
-| **(a)** | **ask 规则过宽**（**最可能**） | 官方：按命令内容匹配的 ask 规则在 auto 模式下仍回落弹窗（§4.7）。本项目 `settings.local.json` 有 **26 条 ask**，且含 `Bash(node:*)`、`Bash(npm:*)`、`Bash(python:*)`、`Bash(find:*)`、`Bash(mkdir:*)`、`Bash(cp:*)`、`Bash(mv:*)` 等极宽条目——它们覆盖了日常命令的大半 | **重排规则**（§6.2），不需要任何 LLM |
+| **(a)** | **ask 规则过宽**（**历史主因，2026-10-11 已精简**） | 官方：按命令内容匹配的 ask 规则在 auto 模式下仍回落弹窗（§4.7）。本项目 `settings.local.json` 现有 **14 条 ask**（`Bash(curl:*)`、`Bash(wget:*)`、`Bash(rm:*)`、`Bash(gh api:*)` 等）；精简前的 26 条宽条目（`Bash(node:*)`、`Bash(npm:*)`、`Bash(python:*)` 等）已移除，备份在 `settings.local.json.bak-ask-trim-20261011` | 宽条目已移除；若仍复现弹窗，先查 (b)/(c)，再考虑继续收窄 |
 | **(b)** | **分类器请求失败** | 会有一条**点名某个模型**的消息，称 auto mode "cannot determine the safety" of an action【官方】。此时官方行为是**拒绝该动作且不给通知、不进 `/permissions` 的 Recently denied** | 先看是否出现该消息；出现则 hook 层是唯一可靠兜底 |
-| **(c)** | **`autoMode.environment` 为空** | 本机 `claude auto-mode config` 输出的生效配置**只有 `allow` 与 `soft_deny` 两个键**，**没有 `environment`**【实测】。官方称 `environment` 是"绝大多数组织的主要字段"，分类器靠它判定什么算"外部目标" | 补齐 `autoMode.environment`（§6.3） |
+| **(c)** | **`autoMode.environment` 为空** | ⚠️ 2026-11-06 复核：CLI 2.1.318 的 `claude auto-mode config` 输出含 `allow` / `soft_deny` / `hard_deny` / `environment` 四个键，`environment` 非空（21 条）——原「只有 `allow` 与 `soft_deny`、没有 `environment`」的实测结论已不成立 | 确认 `environment` 仍非空；若被模板或升级清空，按 §6.3 补回 |
 
 > **结构性、不可修的弹窗**：1184 次里有 **26 次 AskUserQuestion + 8 次 ExitPlanMode**——这两类工具**在任何模式下都必须由人回答**（官方「actions no mode auto-approves」清单）。**别把她们当成故障去修。** 可优化的靶子是那 1089 次 Bash。
 
@@ -321,7 +321,7 @@ claude auto-mode reset       # 移除用户设置里的 autoMode 段，回到出
 |---|---|---|---|
 | `~/.claude/settings.json` 的 `hooks` | **会**（模板只含它认识的键） | 全机 | **不可持久**，除非同步进 cc-switch 模板 |
 | cc-switch 模板本身 | 它就是模板 | 全机 | 想全局生效就改这里 |
-| `<项目>/.claude/settings.json` | 不会 | 本项目 | 可靠，**但入库**、影响协作者 |
+| `<项目>/.claude/settings.json` | 不会 | 本项目 | 可靠，但**被 `.gitignore` 的 `.claude/*` 忽略、不入库**（`git ls-files` 不跟踪它） |
 | `<项目>/.claude/settings.local.json` | 不会 | 本项目 | **推荐落点**：可靠 + 不入库 |
 
 > **顺带一条安全提醒**：有证据表明本地 cc-switch 的配置存储中含**明文凭据**（本轮未独立复核，**我未读取、也不会输出其值**）。因此 §9.3 的审查服务必须**明令禁止读取或打印该存储**，审计日志也必须脱敏。

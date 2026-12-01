@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-09-15
+as_of=2026-11-06
 -->
 
 # Loop State — rk3288_opencv
@@ -22,8 +22,8 @@ _无_
 > 由 loop 在每次运行时维护。以下为初始化时的项目背景，非 loop 产出。
 
 - `docs-sync-audit` 门禁的 low 级复核清单 —— 见 `tests/reports/docs-sync-audit/` 下最新报告
-- 根目录两份大型工作文档未被 git 跟踪，因此不受门禁约束：
-  `FULL_PROJECT_AUDIT_2026-07-22.md`、`CLAUDECODE_DEEPSEEKV4FLASH_GOVERNANCE_TASKS_2026-07-22.md`
+- （历史）根目录曾有两份未跟踪的大型工作文档 `FULL_PROJECT_AUDIT_2026-07-22.md`、
+  `CLAUDECODE_DEEPSEEKV4FLASH_GOVERNANCE_TASKS_2026-07-22.md`；**2026-11-06 核实两者均已不存在**，本条仅作记录
 
 ## Recent Noise (ignored this run)
 

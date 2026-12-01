@@ -510,7 +510,20 @@ bool FaceDatabase::save(const std::filesystem::path& path) const {
     std::string err;
     {
         std::lock_guard<std::mutex> lock(keyMu_);
-        if (!ensureOrLoadKey(keyPathFor(path), key, err)) return false;
+        // M-01 护栏：库已存在（非空）而密钥文件缺失时，拒绝自动生成新密钥。
+        // 为什么：ensureOrLoadKey 在密钥缺失时会新建一把随机密钥，用它覆写既有密文
+        // 等于把旧库永久锁死（既有数据再也解不开）。只有首次落盘——库不存在或为空——
+        // 才允许新建密钥。确需重建库时，调用方应同时删除数据库文件。
+        const auto keyPath = keyPathFor(path);
+        std::error_code fsEc;
+        const bool dbPresent = std::filesystem::exists(path, fsEc) &&
+                               std::filesystem::file_size(path, fsEc) > 0;
+        const bool keyPresent = std::filesystem::exists(keyPath, fsEc);
+        if (dbPresent && !keyPresent) {
+            err = "密钥文件缺失但数据库已存在，拒绝生成新密钥覆写（既有数据将无法解密）";
+            return false;
+        }
+        if (!ensureOrLoadKey(keyPath, key, err)) return false;
     }
 
     const std::filesystem::path tmp = std::filesystem::path(path.string() + ".save.tmp");

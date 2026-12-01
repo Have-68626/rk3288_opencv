@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-19
+as_of=2026-11-06
 -->
 
 # 模型存储与消费者
@@ -27,7 +27,7 @@ as_of=2026-10-19
 
 ## 当前Android源路径如何确定
 
-从[Gradle](../../app/build.gradle)的faceModelSources表和[独立校验器](../../scripts/verify_face_models.py)的PROFILES定位仓库源文件，再对照对应manifest中的包内路径和SHA。表项变更须同步二者及manifest；已有face-model-table-consistency回归负责核对这组接口。
+从[Gradle](../../app/build.gradle)的`faceModelFiles`表和[独立校验器](../../scripts/verify_face_models.py)的PROFILES定位仓库源文件，再对照对应manifest中的包内路径和SHA。表项变更须同步二者及manifest；已有face-model-table-consistency回归负责核对这组接口。
 
 rk3288_light与arm64_accuracy使用各自表项，不根据profile名称推断检测器大小、识别器家族或精度。SHA相等只证明字节身份，不证明真实人脸精度或商用许可。模型空间/旧模板约束以[Android注册设计](../designs/android-enrollment-design.md)为准。
 

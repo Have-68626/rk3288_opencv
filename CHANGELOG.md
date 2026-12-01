@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-10-13
+as_of=2026-11-06
 -->
 
 # Changelog
@@ -18,6 +18,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 > **本节按主题归纳 2026-07-22 之后的变更**（该区间共 160 个提交，逐条明细见 `git log`）。
+
+### Added / Changed — Linux 子系统恢复（2026-10 至 2026-11，PR #499）
+
+- **开发目标**：Linux 重新纳入开发目标（x86_64 原生验收，ARM 只做交叉编译）；`unit-tests` 移除 job 级 `continue-on-error`，恢复阻断。
+- **CI**：新增 `linux` / `linux-build-test`（源码构建 OpenCV 4.10，构建 6 个目标并运行 CTest）与 `linux-arm-cross`（armhf / aarch64 矩阵，只编不跑，job 级非阻断）。两者当前**均非必需检查**。
+- **Linux 运行时服务初版**：平台层（`rk_win::platform` / `rk_win::net`）、V4L2 相机适配、XDG 配置与 0600 密钥、OpenSSL AES-256-GCM、libcurl 上报、`linux_local_service` 入口与 systemd 示例；冒烟用例（启动 → 健康接口 200 → SIGTERM 退出码 0）接入 CTest。
+- **安全修复**：跨平台固定向量回归暴露 Windows 旧实现未把 AAD 计入 GCM tag；已改为 `pbAuthData/cbAuthData` 正确绑定。配置与人脸库读取时先按原 AAD、失败再按空 AAD 回退以兼容旧密文，下次保存以新语义重写。
+- **边界**：真实 V4L2 摄像头、ARM 上运行服务、systemd 实机部署均未验收；ARM 交叉构建不包含 `linux_local_service`。
+
+### Changed — 构建统筹与测试契约（2026-11，PR #498）
+
+- 构建统筹 B01–B07：固定构建配置、独占产品装配、资源预算与串行互斥、CI 结果记录口径；新增 `scripts/run-builds.py` 与[CI 本地映射](docs/guides/ci-local-mapping.md)。
+
+### Changed — 治理与入口文档（2026-10，PR #495–#497）
+
+- PR #495：2026-10 治理轮次与决策落地（身份三次确认 / FREG2 / INT8 契约）。
+- PR #496：PR #495 全量审计的 62 项整改，含同空间数据库锁修复。
+- PR #497：重整项目入口文档与 AI 协作指南。
 
 ### Added — Android 注册与实时识别闭环（2026-09，任务 11–19）
 

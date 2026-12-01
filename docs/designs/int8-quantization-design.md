@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 # INT8 量化工具链设计文档
@@ -16,9 +16,9 @@ as_of=2026-10-18
 
 - `scripts/quantize_ncnn_int8.py` 实现 `ncnn2table` → `ncnn2int8` 两步流程，支持 `scrfd`、`arcface`、`mobilefacenet`。
 - 量化脚本与 Windows CI 的检测模型主线是 SCRFD；CI 输入为 `models/scrfd_ncnn`，输出为 `models/scrfd_int8_ncnn`。
-- `ModelRegistry`、`FaceInferStages`、`test_int8_quantization.cpp` 与 `ncnn_precision_test.cpp` 仍使用 `yolo_face_int8` 和 `models/yolo_face*_ncnn`。这属于尚未完成的历史兼容路径，不能表述为已与 SCRFD 统一。
-- `model.int8Enabled` 已进入 Windows 配置序列化和运行时选择逻辑；模型缺失时仍走既有回退路径。
-- 测试在模型文件缺失时返回跳过；“测试通过”不等于完成 FP32/INT8 精度验证。独立精度测试的 ArcFace 余弦相似度阈值为 0.90。
+- `ModelRegistry` 与 `test_int8_quantization.cpp` 仍引用 `yolo_face_int8` / `models/yolo_face*_ncnn`（历史兼容路径）；但 **`FaceInferStages` 已移除「`arcface_int8` → `mobilefacenet_int8` + FP32 回落链」**，不再创建任何 INT8 ID。`ncnn_precision_test` 也已改读 `models/<scrfd|arcface>_int8_ncnn/quantize_report.json`，CI 以 `--mode scrfd` 运行。历史兼容不等于已统一，这一点仍然成立。
+- `model.int8Enabled` 已进入 Windows 配置序列化；但 Windows 旧模型入口**没有 INT8 推理路径**——该开关只生成一条 `status="disabled"` 的模型快照并追加 warning，随后按 FP32 继续（`RuntimeBootstrap.cpp`）。core 侧的 `int8Enabled` 也不是由 `WinConfig.model.int8Enabled` 生产的。
+- 模型文件缺失时，`face_infer_unit_tests` 的 INT8 用例打印 `TEST_SKIP_ABSENT` 但**仍返回 true、计为 PASS**（不是框架级 skip）；"测试通过"不等于完成 FP32/INT8 精度验证。独立精度测试的 ArcFace 余弦相似度阈值为 0.90。
 - Windows CI 的量化命令曾传入脚本未定义的 `--size` 参数（原缺陷：该参数在 `scripts/quantize_ncnn_int8.py` 的 argparse 表中根本不存在）；本批已从 CI 删除该无效参数（本次修正）。但量化与精度两个步骤仍为 `continue-on-error: true`（非阻断），因此当前 CI **仍不能**证明量化成功或精度达标。
 
 ## 2. 实际流水线
@@ -46,13 +46,13 @@ models/yolo_face_int8_ncnn（C++ 注册与测试的历史路径）
 ## 4. 运行时与配置
 
 - `WinConfig::ModelConfig::int8Enabled` 默认 `false`，并映射到 JSON 的 `model.int8Enabled`。
-- 检测阶段启用 INT8 时，当前尝试创建 `yolo_face_int8`；识别阶段依次尝试 `arcface_int8`、`mobilefacenet_int8`。
-- `ModelRegistry` 仅在对应历史路径模型文件存在时注册这些 ID。
+- 装配按显式 `detectorId` / `embedderId` 路由（`FaceInferencePipeline`）；`int8Enabled` 只作**期望精度**校验，不满足时报错——不再有旧的 INT8 候选/回落链。
+- `ModelRegistry` 仍保留 `yolo_face_int8` 等历史 ID 的条件注册（对应模型文件存在时）。
 - 在完成 SCRFD C++ 适配器、注册 ID、配置路径和测试路径迁移前，不得把 `scrfd_int8_ncnn` 直接视为运行时已消费的检测模型。
 
 ## 5. 测试与验收边界
 
-`face_infer_unit_tests` 注册 8 个 INT8 相关自定义 `bool` 用例，覆盖模型注册/创建以及检测、ArcFace 精度入口。模型缺失时这些用例会跳过。`ncnn_precision_test` 是独立运行器，但检测模型仍读取历史 `yolo_face` 路径。
+`face_infer_unit_tests` 注册 8 个 INT8 相关自定义 `bool` 用例，覆盖模型注册/创建以及检测、ArcFace 精度入口。模型缺失时这些用例**打印 `TEST_SKIP_ABSENT` 但仍计为 PASS**（见 §1）。`ncnn_precision_test` 是独立运行器，检测侧改读 `models/<scrfd|arcface>_int8_ncnn/quantize_report.json`。
 
 有效的“已验收”至少需要同时满足：
 

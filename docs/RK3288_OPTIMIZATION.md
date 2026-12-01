@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-09-18
+as_of=2026-11-06
 -->
 
 # RK3288 基准口径与优化方向
@@ -214,8 +214,8 @@ Qualcomm 变体（≥ 20 %），来源分散在 snapshot，本条并列呈现并
 既有路线图（`research/appendix-e.md:44`、`:152`、`:160`、`:170`、`:179`）把设备最小集/测试矩阵/评审材料
 定义为「**RK3288 1 台 + Qualcomm 1 台**」。但**本项目当前没有 Qualcomm 目标设备**：
 
-- 能力矩阵 `capability-matrix.md` 的 9 个终端里**无任何 Qualcomm 项**；
-- 项目开发目标只有 Android 与 Windows。
+- 能力矩阵 `capability-matrix.md` 的各终端里**无任何 Qualcomm 项**；
+- 项目开发目标是 Android、Windows 与 Linux（Linux 仅 x86_64 原生 + ARM 交叉编译），三者都不含 Qualcomm 目标设备。
 
 → 这条路线图是按**一个不存在的设备集**写的。**收窄口径**：所有 Qualcomm 相关阶段（阶段 4、
 `appendix-e.md:113` 的 `≥25%`、`:144` 的 `≥20%`、评审材料里的 Qualcomm 位）

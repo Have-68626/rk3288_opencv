@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-09-15
+as_of=2026-11-06
 -->
 
 # Loop Configuration — rk3288_opencv（Minimal Triage）
@@ -10,7 +10,7 @@ as_of=2026-09-15
 
 | Pattern | Cadence | Status | Command |
 |---------|---------|--------|---------|
-| Daily Triage | 1d | L1 report-only | `/loop 1d Run $loop-triage` |
+| Daily Triage | 1d | **已配置、从未运行**（`STATE.md` 记 `Last run: never`，`loop-run-log.md` 只有格式示例） | `/loop 1d Run $loop-triage` |
 
 ## Human Gates
 

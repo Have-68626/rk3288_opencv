@@ -1,14 +1,14 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-10-18
+as_of=2026-11-06
 -->
 
 # RK3288 OpenCV 架构契约
 
 ## 背景
 
-本文档定义所有 C++ 子系统（Core Engine / Windows Service / Android JNI）必须遵守的 5 条架构规则。每条规则附带已有正例（positive example）、违规清单和自动化检查方法。
+本文档定义所有 C++ 子系统（Core Engine / Windows Service / Linux Service / Android JNI）必须遵守的 5 条架构规则。每条规则附带已有正例（positive example）、违规清单和自动化检查方法。Linux 服务与 Windows 服务共用同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码，平台差异由 `rk_win::platform`、`rk_win::net` 与相机工厂收敛，因此两者受同一套契约约束。
 
 ---
 

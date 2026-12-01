@@ -363,6 +363,51 @@ bool test_face_db_encrypted_roundtrip() {
     return true;
 }
 
+// M-01 护栏：库已存在（非空）而密钥文件缺失时，`save()` 必须受控失败——
+// 不得自动生成新密钥覆写既有密文（那会让旧库永久解不开）。
+// 同时配**正对照**：全新的库（文件不存在）仍允许首次落盘并新建密钥，
+// 防止护栏把正常首启也挡住。
+bool test_face_db_save_refuses_when_key_missing() {
+    const auto dir = makeTempDir("save_key_missing");
+    const std::vector<float> v = {0.1f, 0.2f, 0.3f, 0.4f};
+
+    // 建一个正常的加密库（同时生成密钥文件）。
+    const auto dbPath = dir / "db.yml";
+    {
+        rk_win::FaceDatabase db;
+        db.updateMean("guard-person", v);
+        if (!db.save(dbPath)) { std::cerr << "[face_db_key_missing] first save failed\n"; return false; }
+    }
+    const auto keyPath = rk_win::FaceDatabase::keyPathFor(dbPath);
+    if (!std::filesystem::exists(keyPath)) { std::cerr << "[face_db_key_missing] key not created\n"; return false; }
+    const std::string before = readFileBytes(dbPath);
+    if (before.empty()) { std::cerr << "[face_db_key_missing] db empty\n"; return false; }
+
+    // 模拟「密钥文件丢失、库还在」：删密钥后再次 save。
+    std::error_code ec;
+    std::filesystem::remove(keyPath, ec);
+    if (ec) { std::cerr << "[face_db_key_missing] remove key ec=" << ec.message() << "\n"; return false; }
+    if (std::filesystem::exists(keyPath)) { std::cerr << "[face_db_key_missing] key still exists\n"; return false; }
+
+    rk_win::FaceDatabase db2;
+    db2.updateMean("guard-person", v);
+    if (db2.save(dbPath)) { std::cerr << "[face_db_key_missing] guard did not trigger\n"; return false; }
+    if (readFileBytes(dbPath) != before) { std::cerr << "[face_db_key_missing] db changed\n"; return false; }
+    if (std::filesystem::exists(keyPath)) { std::cerr << "[face_db_key_missing] key recreated\n"; return false; }
+
+    // 正对照：全新路径（无库、无密钥）仍可首次落盘并新建密钥。
+    const auto freshPath = dir / "fresh.yml";
+    rk_win::FaceDatabase db3;
+    db3.updateMean("fresh-person", v);
+    if (!db3.save(freshPath)) { std::cerr << "[face_db_key_missing] fresh save failed\n"; return false; }
+    if (!std::filesystem::exists(freshPath)) { std::cerr << "[face_db_key_missing] fresh db missing\n"; return false; }
+    if (!std::filesystem::exists(rk_win::FaceDatabase::keyPathFor(freshPath))) {
+        std::cerr << "[face_db_key_missing] fresh key missing\n";
+        return false;
+    }
+    return true;
+}
+
 // FACE-DB-001：把 `load()` 对**不存在**路径的语义**钉住**（它是**有意的、被依赖的**，不是缺陷）。
 //
 // 为什么要有这条：该语义此前只活在一句注释里（tests/win/test_runtime_bootstrap.cpp 的
