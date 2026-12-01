@@ -138,6 +138,10 @@ public class RecoveryDialogBoundaryTest {
             assertNotNull("无法定位生产 UI 源文件", root);
         }
         String text = new String(Files.readAllBytes(source.toPath()), StandardCharsets.UTF_8);
+        // Task 2.1a：人员管理/孤儿恢复方法已迁入控制器；抽取范围扩为两文件的合集（断言语义不变）。
+        text += "\n" + new String(Files.readAllBytes(
+                new File(root, "src/java/com/example/rk3288_opencv/EnrollmentAndModelUiController.java").toPath()),
+                StandardCharsets.UTF_8);
         String methods = productionMethod(text, "showPersonManagementDialog")
                 + "\n" + productionMethod(text, "showOrphanTemplateRecovery")
                 + "\n" + productionMethod(text, "formatRecognitionResult")
@@ -237,6 +241,19 @@ public class RecoveryDialogBoundaryTest {
         protected PersonDisplayNameStore displayNameStore() { return new PersonDisplayNameStore(); }
         protected boolean isFinishing() { return false; }
         protected boolean isDestroyed() { return false; }
+        /** Task 2.1a：控制器经 activity() 取对话框/Toast 上下文；Harness 返回自身。 */
+        protected HarnessUi activity() { return this; }
+
+        /** Task 2.1a：控制器的后台任务提交接缝；Harness 同步执行，UI 投递仍经 runOnUiThread。 */
+        protected void submitIo(String name, Runnable task) { task.run(); }
+
+        /** Task 2.1a：Activity 侧命名提交（inferSelectedImage 等）；Harness 以真实线程执行。 */
+        protected java.util.concurrent.ExecutorService miscIoExecutor;
+
+        protected static void submitNamed(java.util.concurrent.ExecutorService executor,
+                String name, Runnable task) {
+            new Thread(task, name).start();
+        }
         protected void stopMonitoring() { isRunning = false; singleImageGeneration.incrementAndGet(); }
         protected String displayNameFor(String id) { return id; }
         protected String getString(int resource) { return "恢复提示"; }

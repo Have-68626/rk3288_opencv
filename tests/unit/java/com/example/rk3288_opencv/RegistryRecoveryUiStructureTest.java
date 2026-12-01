@@ -36,6 +36,9 @@ import static org.junit.Assert.assertTrue;
 public class RegistryRecoveryUiStructureTest {
 
     private static final String MAIN_ACTIVITY = "src/java/com/example/rk3288_opencv/MainActivity.java";
+    /** Task 2.1a：人员管理/注册表恢复 UI 迁入控制器；守卫改为扫描「MainActivity + 控制器」合集。 */
+    private static final String CONTROLLER =
+            "src/java/com/example/rk3288_opencv/EnrollmentAndModelUiController.java";
 
     @Test
     public void corruptRegistryOffersRecoveryDelegatedToRepositoryApi() throws IOException {
@@ -145,6 +148,12 @@ public class RegistryRecoveryUiStructureTest {
     private static String readMainActivity() throws IOException {
         File f = new File(findRepoRoot(), MAIN_ACTIVITY);
         assertTrue("MainActivity.java 应存在", f.isFile());
+        File controller = new File(findRepoRoot(), CONTROLLER);
+        assertTrue("EnrollmentAndModelUiController.java 应存在", controller.isFile());
+        return readFile(f) + "\n" + readFile(controller);
+    }
+
+    private static String readFile(File f) throws IOException {
         try (FileInputStream in = new FileInputStream(f)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
