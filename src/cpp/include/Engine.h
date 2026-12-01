@@ -93,6 +93,20 @@ public:
     bool initialize(const std::string& filePath, const std::string& cascadePath, const std::string& storagePath);
 
     /**
+     * @brief 聚合初始化参数（任务 1.3e）。
+     * filePath 非空时按文件源初始化，否则按 cameraId；maxFrames/externalInputEnabled 在初始化前应用。
+     */
+    struct Options {
+        std::string cascadePath;
+        std::string storagePath;
+        int cameraId = -1;
+        std::string filePath;
+        int maxFrames = 0;
+        bool externalInputEnabled = false;
+    };
+    bool initialize(const Options& opt);
+
+    /**
      * @brief Starts the main processing loop.
      * Blocks until stop() is called.
      */
@@ -588,9 +602,11 @@ private:
 
     // === processFrame 子方法间共享状态 ===
     cv::Mat processedFrame_;
-    // currentTracks_ 由推理线程写、getTrackViews()/渲染读，统一由 tracksMu_ 保护
+    // currentTracks_ 由推理线程写、getTrackViews()/渲染读。写入统一经 std::atomic_store
+    // （C++17 自由函数）发布不可变快照；写端仍持 tracksMu_，渲染在锁内读取原子快照。
     mutable std::mutex tracksMu_;
-    std::vector<pipeline::TrackView> currentTracks_;
+    std::shared_ptr<const std::vector<pipeline::TrackView>> currentTracks_ =
+        std::make_shared<const std::vector<pipeline::TrackView>>();
     pipeline::PerfStats currentStats_;
 
     // 其他

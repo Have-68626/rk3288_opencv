@@ -107,7 +107,7 @@ currentState.store(
 ### 适用场景
 
 - `g_previewWindow` / `g_previewGeneration` 的**定义与释放**在 `src/cpp/native-lib.cpp`（`stopAndJoinEngineThreadIfRunning` 释放），⚠️ **释放点不止一处**：`src/cpp/jni/preview.cpp` 在 Surface 重建时也会 `ANativeWindow_release(g_previewWindow); g_previewWindow = nullptr;` 并递增代次（`preview_nativeSetPreviewSurface`）；**设置/取用**在 `src/cpp/jni/preview.cpp`（`preview_nativeSetPreviewSurface` / `preview_nativeRenderFrameToSurface`），**声明**在 `src/cpp/include/jni_shared.h`——多落点分离，使用时须核对全部落点
-- `Engine::currentTracks_` 当前通过互斥锁保护 → 可演进为 `std::atomic<std::shared_ptr<const std::vector<TrackView>>>`
+- `Engine::currentTracks_` 已演进为 `std::shared_ptr<const std::vector<TrackView>>` 不可变快照：写端持 `tracksMu_` 后经 C++17 自由函数 `std::atomic_store`/`std::atomic_load` 整体替换，读端无需取锁（C++20 的 `std::atomic<std::shared_ptr<T>>` 不可用，本项目为 C++17）
 
 ---
 

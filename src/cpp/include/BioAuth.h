@@ -67,7 +67,11 @@ public:
         bool isMain = false;
     };
 
-    bool verifyMulti(const cv::Mat& frame, std::vector<FaceAuthResult>& outResults, int maxFaces = 3, bool enableRecognition = true);
+    struct AuthOutcome {
+        bool detected = false;
+        std::vector<FaceAuthResult> faces;
+    };
+    AuthOutcome verifyMulti(const cv::Mat& frame, int maxFaces = 3, bool enableRecognition = true);
 
 private:
     static float normalizeLbphConfidence(double distance);

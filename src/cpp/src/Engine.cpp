@@ -433,7 +433,7 @@ static void logAccelSelfCheckStatus(const rk_accel::AccelContractStatus& status)
 Engine::Engine()
     : Engine(std::make_unique<VideoManager>(),
              std::make_unique<BioAuth>(),
-             std::make_unique<EventManager>()) {
+             nullptr) {  // Task 1.3e：EventManager 可选，不再强制创建
 }
 
 Engine::Engine(std::unique_ptr<VideoManager> vm,
@@ -655,6 +655,17 @@ bool Engine::initialize(const std::string& filePath, const std::string& cascadeP
     return true;
 }
 
+bool Engine::initialize(const Options& opt) {
+    // Options 是权威配置：maxFrames 无条件应用（0 = 不限，可清除此前设置）；
+    // 外部输入开关只在请求时开启，保持默认关闭语义。
+    setMaxFrames(opt.maxFrames);
+    if (opt.externalInputEnabled) setExternalInputEnabled(true);
+    if (!opt.filePath.empty()) {
+        return initialize(opt.filePath, opt.cascadePath, opt.storagePath);
+    }
+    return initialize(opt.cameraId, opt.cascadePath, opt.storagePath);
+}
+
 void Engine::requestCancelInit() {
     initCancelRequested_.store(true);
 }
@@ -785,11 +796,11 @@ bool Engine::processFrame(const cv::Mat& rawFrame, double decodeMs) {
     }
 
     // 兼容路径：检测 + 识别（委托 BioAuth，LBPH）
-    std::vector<BioAuth::FaceAuthResult> results;
     const auto inferStart = std::chrono::steady_clock::now();
-    bioAuth_->verifyMulti(processedFrame_, results, 4, true);
+    const auto authOutcome = bioAuth_->verifyMulti(processedFrame_, 4, true);
     const auto postStart = std::chrono::steady_clock::now();
     currentStats_.inferMs = std::chrono::duration<double, std::milli>(postStart - inferStart).count();
+    const auto& results = authOutcome.faces;
 
     // 5. 转化为 DetectedFace + 跟踪（委托 TrackCoordinator）
     std::vector<pipeline::DetectedFace> faces;
@@ -967,7 +978,9 @@ void Engine::revokeTrackIdentitiesLocked(const std::vector<std::string>& keepIds
         trackCoordinator_->resetIdentitiesExcept(keepIds);
         // 同步候选与稳定身份；只更新现存可见轨迹，不能复活检测失败时已隐藏的历史框。
         const auto revoked = trackCoordinator_->views();
-        for (auto& view : currentTracks_) {
+        // Task 1.3e：快照不可变——复制后修改并整体发布，避免无锁读端看到原地改写。
+        auto updated = std::make_shared<std::vector<pipeline::TrackView>>(*std::atomic_load(&currentTracks_));
+        for (auto& view : *updated) {
             const auto current = std::find_if(revoked.begin(), revoked.end(), [&view](const auto& track) {
                 return track.trackId == view.trackId;
             });
@@ -975,6 +988,8 @@ void Engine::revokeTrackIdentitiesLocked(const std::vector<std::string>& keepIds
             view.stableConfidence = current == revoked.end() ? 0.0f : current->stableConfidence;
             view.identityPending = current != revoked.end() && current->identityPending;
         }
+        std::atomic_store(&currentTracks_,
+                          std::shared_ptr<const std::vector<pipeline::TrackView>>(std::move(updated)));
     }
     // 身份已（可能）变更：递增身份版本号，使在途 renderResults 在发布点作废旧快照身份
     //（发布路径 P1）。调用方持 tracksMu_，与本函数内所有身份改动同临界区，保证版本与身份
@@ -1214,11 +1229,10 @@ bool Engine::getRealtimeEffective() const {
 }
 
 std::vector<pipeline::TrackView> Engine::getTrackViews() const {
-    // FACE-PIPE-015：本 API 会取 tracksMu_。若从结果回调（持发射门）同步重入，将并入 ABBA 死锁环；
-    // 入口检测命中即返回空快照（明确的失败结果），不取锁。
+    // FACE-PIPE-015：若从结果回调（持发射门）同步重入，将并入 ABBA 死锁环；
+    // 入口检测命中即返回空快照（明确的失败结果）。Task 1.3e：正常路径读原子快照，不再取锁。
     if (reenteredFromIdentityEmitGate(__func__)) return {};
-    std::lock_guard<std::mutex> lock(tracksMu_);
-    return currentTracks_;
+    return *std::atomic_load(&currentTracks_);
 }
 
 bool Engine::processFrameOnce(const cv::Mat& rawFrame, double decodeMs) {
@@ -1244,7 +1258,7 @@ bool Engine::processFrameRealtime(double decodeMs) {
         // 模型/管线不可用：继续预览（发布当前帧）但显式 reason（missing_model 等），
         // 清空对外轨迹以避免展示过期身份；不调用 BioAuth（禁止回退），也不新建/删除轨迹。
         std::lock_guard<std::mutex> lock(tracksMu_);
-        currentTracks_.clear();
+        std::atomic_store(&currentTracks_, std::make_shared<const std::vector<pipeline::TrackView>>());
     }
     currentStats_.postMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - postStart).count();
@@ -1525,7 +1539,7 @@ void Engine::trackFaces(const std::vector<pipeline::DetectedFace>& faces, bool d
     }
     const std::vector<pipeline::TrackView> views =
         trackCoordinator_->update(*effective, nowMs(), detectionRan);
-    currentTracks_ = views;
+    std::atomic_store(&currentTracks_, std::make_shared<const std::vector<pipeline::TrackView>>(views));
 }
 
 namespace {
@@ -1562,7 +1576,7 @@ void Engine::renderResults() {
     uint64_t snapshotIdentityVer = 0;
     {
         std::lock_guard<std::mutex> lock(tracksMu_);
-        outcome.tracks = currentTracks_;
+        outcome.tracks = *std::atomic_load(&currentTracks_);
         // 记录快照时刻的身份版本：与拷贝同锁读取，保证「身份内容」与「版本」一致。
         snapshotIdentityVer = identityVersion_.load(std::memory_order_acquire);
     }

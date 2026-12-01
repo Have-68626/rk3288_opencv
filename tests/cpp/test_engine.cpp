@@ -542,6 +542,56 @@ TEST(EngineTest, MaxFramesStopsRunAndKeepsInitializedState) {
     EXPECT_EQ(det->calls.load(), 3);
 }
 
+// Task 1.3e（P-CPP-09）：Engine::Options 聚合初始化。
+// 负例：坏 cascade 必须失败，且不得因 Options 路由而假成功。
+TEST(EngineTest, OptionsInitializationRejectsBadCascade) {
+    Engine engine;
+    Engine::Options opt;
+    opt.cascadePath = "bad_cascade_path.xml";
+    opt.storagePath = "";
+    opt.cameraId = -1;
+    EXPECT_FALSE(engine.initialize(opt));
+}
+
+// 正例：maxFrames 与 externalInputEnabled 必须由 initialize(Options) 自行应用——
+// 本用例**不调用** setMaxFrames/setExternalInputEnabled，缺失任一项都会超时或推帧失败。
+TEST(EngineTest, OptionsInitializationAppliesMaxFramesAndExternalInput) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("rk_engine_options_" + uniqueSuffix());
+    const auto cascade = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() /
+        "app/src/main/assets/lbpcascade_frontalface.xml";
+    ASSERT_TRUE(std::filesystem::is_regular_file(cascade));
+
+    Engine engine;
+    auto det = std::make_shared<CountingDetector>();
+    ASSERT_TRUE(engine.setRealtimePipeline(makeRtPipeline(det)));
+
+    Engine::Options opt;
+    opt.cascadePath = cascade.string();
+    opt.storagePath = directory.string();
+    opt.cameraId = -1;
+    opt.maxFrames = 3;
+    opt.externalInputEnabled = true;
+    ASSERT_TRUE(engine.initialize(opt));
+    ASSERT_TRUE(engine.isInitialized());
+
+    std::atomic<bool> finished{false};
+    RunningEngineGuard running(engine, &finished);
+
+    uint64_t sequence = 0;
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+
+    const auto until = std::chrono::steady_clock::now() + kInterleaveWait;
+    while (!finished.load() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(finished.load()) << "Options.maxFrames 未应用：run() 未在 3 帧后自行返回";
+    running.join();
+    EXPECT_EQ(det->calls.load(), 3);
+}
+
 // Task 1.1 红线回归：MOTION_TRIGGERED 的 WAITING 帧必须计入帧数上限。
 // 若 WAITING 分支被改回 continue，processedFrames 永不前进，run() 不会退出，本用例超时失败。
 TEST(EngineTest, MotionTriggeredWaitingFramesCountTowardMaxFrames) {

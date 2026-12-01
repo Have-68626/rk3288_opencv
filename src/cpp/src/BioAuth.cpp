@@ -141,8 +141,8 @@ bool BioAuth::verify(const cv::Mat& frame,
     return true;
 }
 
-bool BioAuth::verifyMulti(const cv::Mat& frame, std::vector<FaceAuthResult>& outResults, int maxFaces, bool enableRecognition) {
-    outResults.clear();
+BioAuth::AuthOutcome BioAuth::verifyMulti(const cv::Mat& frame, int maxFaces, bool enableRecognition) {
+    AuthOutcome outcome;
 
     std::vector<cv::Rect> faces;
     cv::Mat gray;
@@ -155,8 +155,9 @@ bool BioAuth::verifyMulti(const cv::Mat& frame, std::vector<FaceAuthResult>& out
     }
 
     if (faces.empty()) {
-        return false;
+        return outcome;
     }
+    outcome.detected = true;
 
     cv::Rect largestFace = faces[0];
     for (const auto& face : faces) {
@@ -196,7 +197,7 @@ bool BioAuth::verifyMulti(const cv::Mat& frame, std::vector<FaceAuthResult>& out
         faces.push_back(ir.rect);
     }
 
-    outResults.reserve(faces.size());
+    outcome.faces.reserve(faces.size());
     for (const auto& face : faces) {
         FaceAuthResult r;
         r.face = face;
@@ -229,8 +230,8 @@ bool BioAuth::verifyMulti(const cv::Mat& frame, std::vector<FaceAuthResult>& out
             r.identity.isAuthenticated = false;
         }
 
-        outResults.push_back(std::move(r));
+        outcome.faces.push_back(std::move(r));
     }
 
-    return true;
+    return outcome;
 }
