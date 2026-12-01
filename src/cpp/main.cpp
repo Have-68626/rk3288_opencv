@@ -27,6 +27,7 @@
 #include <atomic>
 #include <sstream>
 #include <string>
+#include <stdexcept>
 #include <chrono>
 #include <filesystem>
 #include <vector>
@@ -1376,9 +1377,26 @@ int main(int argc, char** argv) {
 
     int maxFrames = 0;
     if (argc > 4) {
+        const std::string rawMaxFrames = argv[4];
         try {
-            maxFrames = std::stoi(argv[4]);
-        } catch (...) {}
+            // 显式只接受纯数字：std::stoi 会跳过前导空白并接受 '+' 号，单靠 pos==size 拦不住。
+            if (rawMaxFrames.empty() ||
+                rawMaxFrames.find_first_not_of("0123456789") != std::string::npos) {
+                throw std::invalid_argument("max frames must be a positive integer");
+            }
+            std::size_t parsed = 0;
+            const int parsedFrames = std::stoi(rawMaxFrames, &parsed);
+            if (parsed != rawMaxFrames.size() || parsedFrames <= 0) {
+                throw std::invalid_argument("max frames must be a positive integer");
+            }
+            maxFrames = parsedFrames;
+        } catch (const std::exception&) {
+            std::cerr << "Invalid max-frames value: '" << rawMaxFrames
+                      << "' (expected a positive integer)" << std::endl;
+            std::cerr << "Usage: rk3288_cli [cameraId|filePath] [cascadePath] [storagePath] [maxFrames]"
+                      << std::endl;
+            return 2;
+        }
     }
 
     std::cout << "Cascade Path: " << cascadePath << std::endl;

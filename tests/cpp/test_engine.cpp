@@ -78,6 +78,16 @@ public:
     const char* name() const override { return "scripted"; }
 };
 
+// 计数检测器：统计 detect 调用次数（Task 1.1 的帧上限与运动门用例共用）。
+class CountingDetector : public ScriptedDetector {
+public:
+    std::atomic<int> calls{0};
+    bool detect(const cv::Mat& frame, std::vector<RealtimeFaceBox>& out, std::string& err) override {
+        calls.fetch_add(1);
+        return ScriptedDetector::detect(frame, out, err);
+    }
+};
+
 class BlockingDetector : public ScriptedDetector {
 public:
     std::mutex mutex;
@@ -276,6 +286,45 @@ bool latestRender(Engine& engine, cv::Mat& out) {
     return engine.getRenderFrame(out, seq);
 }
 
+// 有界运行的引擎守卫：析构时 stop()+join，保证任一断言失败时不会因 joinable std::thread
+// 析构触发 std::terminate（本文件跨线程用例的统一约定）。finished 非空时在 run() 返回后置位。
+struct RunningEngineGuard {
+    Engine& engine;
+    std::thread worker;
+    explicit RunningEngineGuard(Engine& value, std::atomic<bool>* finished = nullptr)
+        : engine(value),
+          worker([&value, finished] {
+              value.run();
+              if (finished) finished->store(true);
+          }) {}
+    ~RunningEngineGuard() {
+        engine.stop();
+        if (worker.joinable()) worker.join();
+    }
+    void join() {
+        if (worker.joinable()) worker.join();
+    }
+};
+
+// Task 1.1：推送一帧 NV21 并等待其发布（有界）；返回是否在超时内观察到新的发布序号。
+bool feedExternalFrameAndWait(Engine& engine, uint64_t& sequence, int width = 4, int height = 6) {
+    ExternalFrame input;
+    input.format = ExternalFrameFormat::NV21;
+    input.width = width;
+    input.height = height;
+    input.nv21RowStrideY = width;
+    const std::size_t ySize = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    input.nv21.assign(ySize + ySize / 2, 128);
+    engine.pushExternalFrame(std::move(input));
+    const auto until = std::chrono::steady_clock::now() + kInterleaveWait;
+    while (std::chrono::steady_clock::now() < until) {
+        cv::Mat rendered;
+        if (engine.getRenderFrame(rendered, sequence)) return true;
+        std::this_thread::yield();
+    }
+    return false;
+}
+
 // 测试子类：覆写发布前钩子（Engine::onBeforeRenderPublish，protected virtual），把引擎线程
 // **确定性钉在**「快照拷贝后、发布前」窗口，供测试在该窗口内撤销身份。
 // 第四轮审查 M3：以 protected virtual 空钩子取代此前公有的 setRenderPublishBarrier——后者注入
@@ -437,6 +486,121 @@ TEST(EngineTest, OddNv21FrameRejected) {
     runner.join();
     // 到达此处即证明：奇数帧未崩溃进程、未摧毁 run 循环
     SUCCEED();
+}
+
+// Task 1.1（P-CPP-01）：setMaxFrames 已实装为 run() 的真实帧数上限。
+// 达上限必须自行返回且不调用 stop()：initialized_ 必须保持 true（stop() 会清零，本断言可判别）。
+TEST(EngineTest, MaxFramesStopsRunAndKeepsInitializedState) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("rk_engine_max_frames_" + uniqueSuffix());
+    const auto cascade = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() /
+        "app/src/main/assets/lbpcascade_frontalface.xml";
+    ASSERT_TRUE(std::filesystem::is_regular_file(cascade));
+
+    Engine engine;
+    ASSERT_TRUE(engine.initialize(-1, cascade.string(), directory.string()));
+    ASSERT_TRUE(engine.isInitialized());
+    auto det = std::make_shared<CountingDetector>();
+    ASSERT_TRUE(engine.setRealtimePipeline(makeRtPipeline(det)));
+    engine.setExternalInputEnabled(true);
+    engine.setMaxFrames(3);
+
+    std::atomic<bool> finished{false};
+    RunningEngineGuard running(engine, &finished);
+
+    uint64_t sequence = 0;
+    // run 期间提供 3 帧并驱动发布；返回后再推 2 帧验证不再处理。
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+
+    const auto until = std::chrono::steady_clock::now() + kInterleaveWait;
+    while (!finished.load() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(finished.load()) << "run() 未在 setMaxFrames(3) 后自行返回";
+    running.join();
+
+    EXPECT_EQ(det->calls.load(), 3);
+    EXPECT_EQ(sequence, 3u);
+    // 红线：达上限不得调用 stop()——stop() 会清零 initialized_。
+    EXPECT_TRUE(engine.isInitialized()) << "达上限退出调用了 stop() 或丢失初始化状态";
+    EXPECT_NO_THROW({
+        const auto tracks = engine.getTrackViews();
+        (void)tracks;
+    });
+
+    for (int i = 0; i < 2; ++i) {
+        ExternalFrame extra;
+        extra.format = ExternalFrameFormat::NV21;
+        extra.width = 4;
+        extra.height = 6;
+        extra.nv21RowStrideY = 4;
+        extra.nv21.assign(36, 128);
+        EXPECT_TRUE(engine.pushExternalFrame(std::move(extra)));
+    }
+    EXPECT_EQ(det->calls.load(), 3);
+}
+
+// Task 1.1 红线回归：MOTION_TRIGGERED 的 WAITING 帧必须计入帧数上限。
+// 若 WAITING 分支被改回 continue，processedFrames 永不前进，run() 不会退出，本用例超时失败。
+TEST(EngineTest, MotionTriggeredWaitingFramesCountTowardMaxFrames) {
+    Engine engine;
+    auto det = std::make_shared<CountingDetector>();
+    ASSERT_TRUE(engine.setRealtimePipeline(makeRtPipeline(det)));
+    engine.setExternalInputEnabled(true);
+    engine.setMode(MonitoringMode::MOTION_TRIGGERED);
+    engine.setMaxFrames(3);
+
+    std::atomic<bool> finished{false};
+    RunningEngineGuard running(engine, &finished);
+
+    uint64_t sequence = 0;
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence, 64, 48));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence, 64, 48));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence, 64, 48));
+
+    const auto until = std::chrono::steady_clock::now() + kInterleaveWait;
+    while (!finished.load() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(finished.load()) << "WAITING 帧未计入帧数上限";
+    running.join();
+
+    EXPECT_EQ(sequence, 3u);
+    EXPECT_EQ(det->calls.load(), 0) << "静止帧在 MOTION_TRIGGERED 下不应进入检测";
+}
+
+// Task 1.1：0/负数归一化为不限帧；运行中热更新上限按总处理数生效。
+TEST(EngineTest, MaxFramesZeroUnlimitedAndHotUpdateApplies) {
+    Engine engine;
+    auto det = std::make_shared<CountingDetector>();
+    ASSERT_TRUE(engine.setRealtimePipeline(makeRtPipeline(det)));
+    engine.setExternalInputEnabled(true);
+    engine.setMaxFrames(-3);  // 归一化为 0（不限）
+
+    std::atomic<bool> finished{false};
+    RunningEngineGuard running(engine, &finished);
+
+    uint64_t sequence = 0;
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    EXPECT_FALSE(finished.load()) << "0/负数应表示不限帧数";
+    EXPECT_EQ(det->calls.load(), 3);
+
+    engine.setMaxFrames(1);  // 热更新：总处理数达 4 时，下一轮处理后退出
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+
+    const auto until = std::chrono::steady_clock::now() + kInterleaveWait;
+    while (!finished.load() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(finished.load()) << "热更新上限未生效";
+    running.join();
+
+    EXPECT_EQ(det->calls.load(), 4);
+    EXPECT_EQ(sequence, 4u);
 }
 
 // 镜像翻转不原地修改输入帧（RK3288 高频来回翻转回归）。

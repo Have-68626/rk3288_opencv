@@ -340,10 +340,13 @@ public:
     InferenceThrottleMode getRecognitionThrottleMode() const;
     int getRecognitionIntervalMs() const;
 
-    // ⚠️ 如实标注：maxFrames_ 目前是**只写不读**的字段——Engine 内无任何读取方（run() 的主循环
-    // 不含帧数上限判断），故本 setter 不产生任何效果。CLI 的 --max-frames 经 main.cpp 调用本
-    // 接口，同样不生效。改动前请先确认该事实是否已变。
-    void setMaxFrames(int max) { maxFrames_ = max; }
+    // 设置本次 run() 生命周期内最多处理的帧数；0 表示不限制。
+    // run() 在每处理一帧后读取该值，达到上限时仅置 isRunning_=false 并退出循环（不调用 stop()，
+    // 保留初始化状态与可复用的外部输入通道）。可在运行中热更新；上限按 run() 开始后的总处理数计。
+    void setMaxFrames(int max) { maxFrames_.store(max > 0 ? max : 0, std::memory_order_relaxed); }
+
+    /** @brief 是否已完成初始化（initialize 成功）；stop() 会将其置回 false。 */
+    bool isInitialized() const { return initialized_.load(); }
 
     void setOnResultCallback(std::function<void(std::string)> callback);
 
@@ -575,13 +578,8 @@ private:
     // 节流
     std::atomic<InferenceThrottleMode> detThrottleMode_{InferenceThrottleMode::Off};
     std::atomic<int> detIntervalMs_{kDetectionIntervalDefaultMs};
-    // ⚠️ 如实标注（同 maxFrames_ 的处理方式）：lastDetStartMs_ / lastRecStartMs_ 目前是**从未被
-    // 写入也从未被读取**的残留字段——全仓无任何引用（节流的时间推进不靠它们）。保留仅为不改布局，
-    // 不得据此推断存在「上次检测/识别起始时刻」的记账逻辑。
-    std::atomic<long long> lastDetStartMs_{0};
     std::atomic<InferenceThrottleMode> recThrottleMode_{InferenceThrottleMode::Off};
     std::atomic<int> recIntervalMs_{kRecognitionIntervalDefaultMs};
-    std::atomic<long long> lastRecStartMs_{0};
 
     // === processFrame 子方法间共享状态 ===
     cv::Mat processedFrame_;
@@ -592,7 +590,7 @@ private:
 
     // 其他
     std::string storagePath_;
-    int maxFrames_ = 0;
+    std::atomic<int> maxFrames_{0};
 };
 
 } // namespace rk_core

@@ -675,6 +675,7 @@ void Engine::run() {
     RKLOG_ENTER("Engine");
     isRunning_ = true;
     cv::Mat frame;
+    std::uint64_t processedFrames = 0;
     // 连续异常退避（本 run() 生命周期）：超过阈值后短睡抑制错误日志风暴（Q-CQ-B06-007）
     int consecutiveErrors = 0;
     constexpr int kErrorBackoffThreshold = 50;
@@ -739,13 +740,22 @@ void Engine::run() {
                 cv::putText(outcome.renderFrame, "WAITING", cv::Point(20, 40),
                     cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 255, 0), 2);
                 publisher_->publish(std::move(outcome));
-                continue;
+            } else {
+                // 3-7. 委托 processFrame 管线
+                processFrame(frame, decodeMs);
             }
-
-            // 3-7. 委托 processFrame 管线
-            processFrame(frame, decodeMs);
-            // 正常走完一轮视为异常已恢复，清零连续异常计数（continue 路径不计数也不清零，无影响）
+            // 正常走完一轮视为异常已恢复，清零连续异常计数（取帧失败 continue 的路径不经过此处）
             consecutiveErrors = 0;
+            // 计数口径（与计划一致）：取到帧即计数，含 MOTION_TRIGGERED 的 WAITING 帧与
+            // processFrame 返回 false 的帧；用无符号 64 位避免不限帧（limit=0）时的符号溢出 UB。
+            ++processedFrames;
+            // 帧数上限（setMaxFrames / CLI 位置参数 maxFrames）：达上限只退出循环，不调用 stop()，
+            // 以免清空 initialized_ 或关闭可复用的外部输入通道。
+            const int limit = maxFrames_.load(std::memory_order_relaxed);
+            if (limit > 0 && processedFrames >= static_cast<std::uint64_t>(limit)) {
+                isRunning_ = false;
+                break;
+            }
         } catch (const std::exception& e) {
             rklog::logError("Engine", __func__, "处理循环异常被捕获: " + std::string(e.what()));
             backoffOnError();
