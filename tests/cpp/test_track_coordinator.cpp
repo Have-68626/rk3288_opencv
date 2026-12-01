@@ -852,12 +852,12 @@ TEST(EngineStructuralGuard, AllTracksMuEntryPointsCallEmitGateReentryGuard) {
     }
 }
 
-// FACE-TRACK-002：`trackFaces` 的 `detectionRan` 实参白名单。
+// FACE-TRACK-002 / Task 1.2.4：`trackFaces` 的 `detectionRan` 实参白名单。
 //
-// 为什么需要：生产侧该参数**恒为 true**——唯一来源是 runRealtimeDetect 的成功出口（含 boxes 为空的
-// **实际空检测**），兼容路径显式传 true；模型/管线不可用时根本不调用 trackFaces。由此
-// TrackCoordinator 的 `if (!detectionRan) return views();` 早退分支在生产路径上**不可达**，
-// 「实际空检测 → 连续缺失 2 次删框」的消失语义才成立。
+// 为什么需要：Task 1.2.4 起实时路径有两种合法来源——「真实检测已执行」传 true；
+// **显式的检测节流跳过**（runRealtimeDetect 返回 true 且 detectionRan=false）传 false，
+// 跳过时 TrackCoordinator 走 `if (!detectionRan) return views();` 早退以保留既有轨迹
+// （不得按空检测删除）。模型/管线不可用时仍根本不调用 trackFaces。
 //
 // 白名单**只放两种形态**（其余一律视为可疑）：
 //   · 字面 `true`            —— 兼容路径显式声明「本次确实执行了检测」；
@@ -867,7 +867,7 @@ TEST(EngineStructuralGuard, AllTracksMuEntryPointsCallEmitGateReentryGuard) {
 //
 // 判别点：把任一调用点的第 2 实参换成别的表达式（例如把 `detThrottleMode_` 的判定接进来）
 //        ⇒ 本用例翻红。行为侧对应覆盖见 test_engine.cpp 的
-//        DetectionThrottleModeDoesNotSuppressRealDetection。
+//        DetectionThrottleSkipIsNotTreatedAsEmptyDetection。
 // ⚠️ 脆弱面（如实登记，勿当作强保证）：跳过**定义体**靠的是**硬编码前缀** `"voidEngine::"`
 //    （去空白后的 `void Engine::trackFaces(`）。一旦 `trackFaces` 的返回类型改成
 //    非 `void`（如 `bool`/`auto`）或改用别的限定写法（如 `Engine::trackFaces` 前加 inline/宏），
@@ -919,47 +919,52 @@ TEST(EngineStructuralGuard, TrackFacesDetectionRanArgumentStaysTriviallyTrue) {
     EXPECT_GE(callSites, 1) << "未在 Engine.cpp 中扫到任何 trackFaces 调用点（符号改名或路径变化？）";
 }
 
-// FACE-TRACK-002：检测节流模式**不得**接入检测执行路径。
+// Task 1.2.4：检测节流**合法接线**于 runRealtimeDetect（窗口内跳过检测但保留轨迹），
+// 且必须排在模型/快照可用性检查之后；processFrameRealtime 仍不得出现节流判定
+// （状态展示另经 getDetectionThrottleMode）。
 //
-// 上面那条「恒传 true」不变量还有一半前提未被任何断言覆盖：**没有任何生产代码把节流判定接到检测
-// 门控上**。本用例把该前提写成可执行约束——在 runRealtimeDetect 与 processFrameRealtime 的函数体
-// 内不得出现 `detThrottleMode_`（它的合法触点只有配置写入 updateDetectionThrottle /
-// updateInferenceThrottle 与状态展示 getDetectionThrottleMode）。
-//
-// 判别点：在 runRealtimeDetect 内加节流门（例如节流窗内 `detectionRan = false; return true;`）
-//        ⇒ 本用例翻红；行为侧对应覆盖见 test_engine.cpp 的
-//        DetectionThrottleModeDoesNotSuppressRealDetection。
-// ⚠️ 脆弱性（如实登记）：这是**白名单式**结构断言——将来若合法地在这两个函数体内读一次
-//    `detThrottleMode_`（例如加一行诊断日志），本用例会假红，届时须**连同行为用例一起**复核是否
-//    真的接线了节流语义，再调整白名单，而不是直接删断言。
-// ⚠️ 切片边界（已加固，但仍是字符级近似）：切片终点原为 `code.find("\n}\n", brace)`，依赖「顶层
-//    函数收尾 `}` 独占一行」这一 Allman 风格；内层块若把闭合 `}` 顶格写，切片会**早截**（这两个
-//    函数体当前各约 440 / 约 1110 字符，早截后仍 >200 故 `ASSERT_GT` 放行），此后在**真**函数体内读
-//    `detThrottleMode_` 就不再翻红（假通过）。现改为 `matchBrace` 花括号配对计数，不再依赖缩进风格；
-//    代价是该计数为**纯字符计数**，函数体内出现字面量 '{'/'}' 会失准（失准 ⇒ 断言失败，属假红而非
-//    假通过，见 matchBrace 的注记）。
-TEST(EngineStructuralGuard, DetectionThrottleModeIsNotWiredIntoDetectPath) {
+// 判别点：删掉 runRealtimeDetect 的 detThrottleMode_/detThrottleGen_ 读取 ⇒ 本用例翻红；
+//        在 processFrameRealtime 内加节流判定 ⇒ 本用例翻红。
+TEST(EngineStructuralGuard, DetectionThrottleModeIsWiredOnlyInRunRealtimeDetect) {
     const std::string raw = readRepoFile("src/cpp/src/Engine.cpp");
     ASSERT_FALSE(raw.empty()) << "无法读取 src/cpp/src/Engine.cpp";
     const std::string code = stripComments(raw);  // 保留原始换行（切片边界见下方 matchBrace 说明）
 
-    const char* const kFns[] = {"Engine::runRealtimeDetect(", "Engine::processFrameRealtime("};
-    for (const char* fn : kFns) {
+    const auto bodyOf = [&](const char* fn) -> std::string {
         const std::size_t at = code.find(fn);
-        ASSERT_NE(at, std::string::npos) << "Engine.cpp 中找不到函数定义: " << fn;
+        EXPECT_NE(at, std::string::npos) << "Engine.cpp 中找不到函数定义: " << fn;
+        if (at == std::string::npos) return {};
         const std::size_t brace = code.find('{', at);
-        ASSERT_NE(brace, std::string::npos) << "找不到函数体起始: " << fn;
-        // 按**花括号配对**取整个函数体（不再用 `\n}\n` 那类依赖缩进风格的锚点，见上方脆弱性登记）。
+        EXPECT_NE(brace, std::string::npos) << "找不到函数体起始: " << fn;
+        if (brace == std::string::npos) return {};
         const std::size_t end = matchBrace(code, brace);
-        ASSERT_NE(end, std::string::npos)
+        EXPECT_NE(end, std::string::npos)
                 << fn << " 的函数体花括号未配对到收尾（格式变化或计数失准？）: " << fn;
+        if (end == std::string::npos) return {};
         const std::string fnBody = code.substr(brace, end - brace);
-        ASSERT_GT(fnBody.size(), 200u)
+        EXPECT_GT(fnBody.size(), 200u)
                 << fn << " 的切片过短（切片判据可能已失效，勿让空切片伪装成通过）";
-        EXPECT_EQ(fnBody.find("detThrottleMode_"), std::string::npos)
-                << fn << " 内出现 detThrottleMode_：检测门控已被节流模式接线，"
-                   "「生产恒传 detectionRan=true」不变量失效";
-    }
+        return fnBody;
+    };
+
+    const std::string detectBody = bodyOf("Engine::runRealtimeDetect(");
+    ASSERT_FALSE(detectBody.empty());
+    const std::size_t modelGuard = detectBody.find("snap->detector");
+    const std::size_t throttleAt = detectBody.find("detThrottleMode_");
+    ASSERT_NE(throttleAt, std::string::npos)
+            << "runRealtimeDetect 未接入 detThrottleMode_（Task 1.2.4 要求真正接线）";
+    EXPECT_NE(detectBody.find("detThrottleGen_"), std::string::npos)
+            << "检测节流代次未接线";
+    EXPECT_NE(detectBody.find("detectionRan = false;"), std::string::npos)
+            << "跳过分支必须显式置 detectionRan=false（不得按实际空检测处理）";
+    ASSERT_NE(modelGuard, std::string::npos) << "未找到模型/快照可用性检查";
+    EXPECT_LT(modelGuard, throttleAt)
+            << "模型/快照检查必须先于节流判定（模型缺失不得走节流返回）";
+
+    const std::string frameBody = bodyOf("Engine::processFrameRealtime(");
+    ASSERT_FALSE(frameBody.empty());
+    EXPECT_EQ(frameBody.find("detThrottleMode_"), std::string::npos)
+            << "processFrameRealtime 内出现 detThrottleMode_：节流判定应只在 runRealtimeDetect 内";
 }
 
 #else

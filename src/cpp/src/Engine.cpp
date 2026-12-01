@@ -493,6 +493,7 @@ void Engine::updateInferenceThrottle(const std::string& mode, int intervalMs) {
     detIntervalMs_.store(clampDetectionIntervalMs(intervalMs));
     recThrottleMode_.store(m);
     recIntervalMs_.store(clampRecognitionIntervalMs(intervalMs));
+    detThrottleGen_.fetch_add(1, std::memory_order_release);
     rklog::logInfo(
         "Engine",
         "updateInferenceThrottle",
@@ -526,6 +527,7 @@ int Engine::getInferenceIntervalMs() const {
 void Engine::updateDetectionThrottle(const std::string& mode, int intervalMs) {
     detThrottleMode_.store(parseInferenceThrottleMode(mode));
     detIntervalMs_.store(clampDetectionIntervalMs(intervalMs));
+    detThrottleGen_.fetch_add(1, std::memory_order_release);
     const auto current = detThrottleMode_.load();
     rklog::logInfo(
         "Engine",
@@ -696,6 +698,7 @@ void Engine::run() {
 
     std::cout << "Engine started." << std::endl;
 
+    if (externalInput_) externalInput_->reopen();
     while (isRunning_) {
         try {
             // 1. 取帧：优先消费外部帧通道，其次回退到 VideoManager
@@ -1284,12 +1287,34 @@ bool Engine::runRealtimeDetect(const cv::Mat& frame,
         return false;
     }
 
+    // Task 1.2.4：检测节流。必须先完成模型/快照检查（上方），模型缺失绝不能走节流返回。
+    // Manual 与 Auto 均按 detIntervalMs_ 统一节流（自适应算法在 Java 侧），不在此自造动态帧率。
+    const std::uint64_t throttleGen = detThrottleGen_.load(std::memory_order_acquire);
+    if (throttleGen != appliedDetThrottleGen_) {
+        hasLastDetTime_ = false;  // 节流配置变更后立即恢复一次检测
+        appliedDetThrottleGen_ = throttleGen;
+    }
+    const InferenceThrottleMode detMode = detThrottleMode_.load(std::memory_order_relaxed);
+    const long long nowDetMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (detMode != InferenceThrottleMode::Off && hasLastDetTime_ &&
+        nowDetMs - lastDetSteadyMs_ < detIntervalMs_.load(std::memory_order_relaxed)) {
+        // 跳过检测但返回 true、detectionRan=false：保留既有轨迹。
+        // 严禁返回 false——processFrameRealtime 会在 false 分支清空 currentTracks_ 造成闪框。
+        setRealtimeReason("ok");
+        outFaces.clear();
+        detectionRan = false;
+        return true;
+    }
+
     std::vector<RealtimeFaceBox> boxes;
     std::string err;
     if (!snap->detector->detect(frame, boxes, err)) {
         setRealtimeReason(err.empty() ? "runtime_init_failed" : err);
         return false;
     }
+    hasLastDetTime_ = true;
+    lastDetSteadyMs_ = nowDetMs;
 
     // 真实检测已执行：即使 boxes 为空也置 detectionRan=true，使「实际空检测」按
     // 任务5 规则让旧框在连续缺失 2 次后消失（区别于模型缺失的跳过语义）。
@@ -1469,20 +1494,18 @@ bool Engine::preprocessFrame(const cv::Mat& frame) {
 
 void Engine::trackFaces(const std::vector<pipeline::DetectedFace>& faces, bool detectionRan,
                         uint64_t frameGalleryGen) {
-    // 任务5/12：detectionRan = 本次是否实际执行检测。
-    // ⚠️ 生产路径**恒传 true**，本参数当前是恒真入参，理由有三：
-    //   ① 实时路径只在 runRealtimeDetect 成功时调用本函数，而该函数仅在「真实检测已执行」
-    //      的唯一成功出口把 detectionRan 置 true（含 boxes 为空的**实际空检测**，使旧框按
-    //      连续缺失规则消失，区别于「跳过检测」）；
-    //   ② 兼容路径显式传 true；
-    //   ③ 模型缺失 / 管线不可用 → runRealtimeDetect 返回 false，**根本不调用本函数**，而是走
-    //      processFrameRealtime 的 currentTracks_.clear()（清空**对外视图**；coordinator 内部
-    //      轨迹不动，仍受 TTL 约束）。故**不存在**「模型缺失时 detectionRan=false」这条路径。
-    // 由此：TrackCoordinator::update 中 `if (!detectionRan) return views();` 的早退分支在生产
-    // 路径上不可达，仅测试可构造。**该早退与 TTL 清理的相对顺序已被用例双向钉住**：
-    // tests/cpp/test_track_coordinator.cpp 的 TtlStillCullsTracksAsFallback 与 TtlBoundaryIsEnforced
-    // 都在 detectionRan=false 且超 ttlMs 时断言轨迹被清理——把早退上移到 TTL 之前即令二者翻红，
-    // 故顺序不变量不是「仅靠注释自觉」。改动调用点前请先确认这三条是否仍成立。
+    // 任务5/12 + Task 1.2.4：detectionRan = 本次是否实际执行检测。
+    // 生产路径现有两种合法来源：
+    //   ① runRealtimeDetect 真实检测成功（含 boxes 为空的**实际空检测**）⇒ true，旧框按连续缺失
+    //      规则消失；
+    //   ② 检测节流窗口内跳过检测（runRealtimeDetect 返回 true 且 detectionRan=false）⇒ false，
+    //      TrackCoordinator::update 的 `if (!detectionRan) return views();` 早退被**有意**走到，
+    //      以保留既有轨迹（不得按空检测删除）——该分支自 Task 1.2.4 起在生产可达。
+    //   兼容路径显式传 true；模型缺失 / 管线不可用 → runRealtimeDetect 返回 false，根本不调用
+    //   本函数，而是走 processFrameRealtime 的 currentTracks_.clear()（清空对外视图）。
+    // 早退与 TTL 清理的相对顺序仍被用例双向钉住：tests/cpp/test_track_coordinator.cpp 的
+    // TtlStillCullsTracksAsFallback 与 TtlBoundaryIsEnforced 在 detectionRan=false 且超 ttlMs
+    // 时断言轨迹被清理；把早退上移到 TTL 之前即令二者翻红。
     // 持 tracksMu_ 覆盖 trackCoordinator_->update 与 currentTracks_ 的更新：update 读写
     // coordinator 内部轨迹，而 applyGalleryUpdate()（JNI 线程）会在同一把锁下换库并精准改身份，
     // 二者必须互斥，否则对 tracks_ 形成数据竞争（第三波审查 #2）。
@@ -1623,6 +1646,8 @@ void Engine::stop() {
     isRunning_ = false;
     if (videoManager_) videoManager_->close();
     if (externalInput_) {
+        // Task 1.2.3：先关闭唤醒阻塞在 waitPop 的 run 线程，再清空队列。
+        externalInput_->close();
         externalInput_->clear();
     }
 }

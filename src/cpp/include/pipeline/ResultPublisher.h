@@ -53,7 +53,13 @@ private:
     std::mutex cbMu_;
     TextCallback callback_;
 
-    // 节流计时器
+    // 节流计时器（Task 1.2.3：时间基准为单调钟毫秒；hasLast* 保证首帧必发，
+    // 避免「last=0 哨兵 + steady_clock」在开机/容器启动不足一个窗口时吞掉首帧回调）
+    bool hasLastNoFace_ = false;
+    bool hasLastUnknown_ = false;
+    bool hasLastVerified_ = false;
+    bool hasLastPending_ = false;
+    bool hasLastMulti_ = false;
     long long lastNoFaceMs_ = 0;
     long long lastUnknownMs_ = 0;
     long long lastVerifiedMs_ = 0;

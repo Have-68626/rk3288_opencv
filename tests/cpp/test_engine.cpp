@@ -603,6 +603,40 @@ TEST(EngineTest, MaxFramesZeroUnlimitedAndHotUpdateApplies) {
     EXPECT_EQ(sequence, 4u);
 }
 
+// Task 1.2.4（P-CPP-14）：detThrottleMode_ 真正生效——窗口内跳过检测但保留轨迹；切回 off 恢复。
+TEST(EngineTest, DetectionThrottleSkipsDetectButKeepsTracks) {
+    Engine engine;
+    auto det = std::make_shared<CountingDetector>();
+    det->boxes = {boxOf(cv::Rect(100, 100, 200, 200))};
+    ASSERT_TRUE(engine.setRealtimePipeline(makeRtPipeline(det)));
+    engine.setExternalInputEnabled(true);
+    engine.updateDetectionThrottle("off", 500);
+
+    std::atomic<bool> finished{false};
+    RunningEngineGuard running(engine, &finished);
+
+    uint64_t sequence = 0;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    }
+    ASSERT_EQ(det->calls.load(), 3);
+    const auto tracksBefore = engine.getTrackViews();
+    ASSERT_FALSE(tracksBefore.empty());
+
+    // 配置变更（代次递增）：变更后的第一帧立即恢复检测，第二帧在 500ms 窗口内跳过。
+    engine.updateDetectionThrottle("manual", 500);
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    EXPECT_EQ(det->calls.load(), 4);
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    EXPECT_EQ(det->calls.load(), 4) << "节流窗口内仍执行了检测";
+    EXPECT_EQ(engine.getTrackViews().size(), tracksBefore.size()) << "跳过检测不得清空轨迹";
+
+    // 切回 off 立即恢复检测。
+    engine.updateDetectionThrottle("off", 500);
+    ASSERT_TRUE(feedExternalFrameAndWait(engine, sequence));
+    EXPECT_EQ(det->calls.load(), 5);
+}
+
 // 镜像翻转不原地修改输入帧（RK3288 高频来回翻转回归）。
 // 修复前：preprocessFrame 尺寸匹配时 processedFrame_=frame 浅拷贝后原地
 // cv::flip(processedFrame_,processedFrame_,code) 修改共享缓冲 → 输入帧被翻转（RED）；
@@ -876,20 +910,10 @@ TEST(EngineTest, RealtimeEmptyDetectionRemovesTrackPerRule) {
     EXPECT_EQ(engine.getTrackViews().size(), 0u);  // 缺失 2 次：删除
 }
 
-// FACE-TRACK-002（生产恒传 detectionRan=true 的行为面）：检测节流模式**不得**让帧循环跳过真实检测。
-// 前置断言把「确实处于节流模式」钉住，否则本用例与所测命题无关（节流未启用时当然照常检测）。
-// 期望：节流只影响配置与展示，帧循环仍每帧真实调用检测 ⇒ 实际空检测照常累计缺失，已确认轨迹在
-// 连续 2 次空检测后消失。
-// 判别点：把 detThrottleMode_ / detIntervalMs_ 接进 runRealtimeDetect，在节流窗内返回
-//        detectionRan=false ⇒ TrackCoordinator::update 走 `if (!detectionRan) return views();` 早退，
-//        旧轨迹永不消失 ⇒ 末条断言（size()==0）翻红。
-// 源文本侧的对应守卫见 test_track_coordinator.cpp 的 EngineStructuralGuard 用例。
-TEST(EngineTest, DetectionThrottleModeDoesNotSuppressRealDetection) {
+// Task 1.2.4（P-CPP-14）：节流跳过不得被当作「实际空检测」删除轨迹；关闭节流后真实空检测
+// 仍按「连续缺失 2 次」规则删除（保留原 FACE-TRACK-002 的消失语义覆盖，契约随计划更新）。
+TEST(EngineTest, DetectionThrottleSkipIsNotTreatedAsEmptyDetection) {
     Engine engine;
-    engine.updateDetectionThrottle("manual", 10000);  // 10s 间隔：若真接线，本帧必被「跳过」
-    ASSERT_NE(engine.getDetectionThrottleMode(), InferenceThrottleMode::Off)
-            << "前置：节流模式必须已置为非 Off，否则本用例不覆盖任何东西";
-
     auto det = std::make_shared<ScriptedDetector>();
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det));
@@ -899,12 +923,17 @@ TEST(EngineTest, DetectionThrottleModeDoesNotSuppressRealDetection) {
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
 
-    det->boxes.clear();  // 实际空检测
-    engine.processFrameOnce(frame);
-    EXPECT_EQ(engine.getTrackViews().size(), 1u) << "缺失 1 次：已确认轨迹保留";
-    engine.processFrameOnce(frame);
-    EXPECT_EQ(engine.getTrackViews().size(), 0u)
-            << "缺失 2 次必须删除：节流模式不得把本帧变成「跳过检测」而让旧框长生";
+    engine.updateDetectionThrottle("manual", 10000);
+    engine.processFrameOnce(frame);  // 代次变更：立即真实检测一次
+    det->boxes.clear();
+    engine.processFrameOnce(frame);  // 窗口内：跳过检测，不得按空检测删除轨迹
+    EXPECT_EQ(engine.getTrackViews().size(), 1u) << "跳过检测不得删除轨迹";
+
+    engine.updateDetectionThrottle("off", 10000);
+    engine.processFrameOnce(frame);  // 真实空检测：缺失 1 次
+    EXPECT_EQ(engine.getTrackViews().size(), 1u);
+    engine.processFrameOnce(frame);  // 缺失 2 次：删除
+    EXPECT_EQ(engine.getTrackViews().size(), 0u);
 }
 
 // 模型不可用：继续预览（发布帧）但显式 missing_model，且不产生任何轨迹，

@@ -578,6 +578,11 @@ private:
     // 节流
     std::atomic<InferenceThrottleMode> detThrottleMode_{InferenceThrottleMode::Off};
     std::atomic<int> detIntervalMs_{kDetectionIntervalDefaultMs};
+    // Task 1.2.4：检测节流代次（配置变更时递增）+ 推理线程局部计时状态（仅 runRealtimeDetect 读写）。
+    std::atomic<std::uint64_t> detThrottleGen_{0};
+    bool hasLastDetTime_ = false;
+    long long lastDetSteadyMs_ = 0;
+    std::uint64_t appliedDetThrottleGen_ = 0;
     std::atomic<InferenceThrottleMode> recThrottleMode_{InferenceThrottleMode::Off};
     std::atomic<int> recIntervalMs_{kRecognitionIntervalDefaultMs};
 

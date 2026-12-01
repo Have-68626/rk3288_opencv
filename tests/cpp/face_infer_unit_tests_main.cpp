@@ -98,6 +98,7 @@ bool test_gallery_cache_repeated_call();
 bool test_publisher_emits_no_face_on_empty_tracks();
 bool test_publisher_throttles_repeated_calls();
 bool test_publisher_concurrent_set_and_publish();
+bool test_publisher_monotonic_first_frame_emits();
 bool test_publisher_distinguishes_pending_identity_from_auth_failure();
 bool test_face_infer_rejects_multiframe_consecutive_requirement();
 // §I3 单次管线统一装配的判别用例（见 test_face_infer_pipeline.cpp）。
@@ -112,6 +113,7 @@ bool test_face_infer_embedder_cache_reinstalls_on_option_change();
 bool test_face_infer_wrong_backend_for_filetype_fails();
 bool test_face_infer_profile_apply_derives_and_reaches_config();
 bool test_face_infer_profile_failure_leaves_request_unchanged();
+bool test_face_infer_profile_host_abi_and_foreign_abi();
 // FACE-TEST-005①：embed 失败的 err 必须带出差异化文本（不得回落成固定文案）。
 bool test_face_infer_embed_failure_carries_differential_err();
 // 统一 Embedder 接口不得把「输出维度不符」当成功（失败静默）。
@@ -197,6 +199,7 @@ int main() {
         {"publisher_emits_no_face_on_empty_tracks", test_publisher_emits_no_face_on_empty_tracks},
         {"publisher_throttles_repeated_calls", test_publisher_throttles_repeated_calls},
         {"publisher_concurrent_set_and_publish", test_publisher_concurrent_set_and_publish},
+        {"publisher_monotonic_first_frame_emits", test_publisher_monotonic_first_frame_emits},
         {"video_manager_is_url_source_valid_urls", test_video_manager_is_url_source_valid_urls},
         {"video_manager_consumes_latest_frame_once", test_video_manager_consumes_latest_frame_once},
         {"video_manager_close_discards_pending_frame", test_video_manager_close_discards_pending_frame},
@@ -230,6 +233,8 @@ int main() {
          test_face_infer_profile_apply_derives_and_reaches_config},
         {"face_infer_profile_failure_leaves_request_unchanged",
          test_face_infer_profile_failure_leaves_request_unchanged},
+        {"face_infer_profile_host_abi_and_foreign_abi",
+         test_face_infer_profile_host_abi_and_foreign_abi},
         {"face_infer_embed_failure_carries_differential_err",
          test_face_infer_embed_failure_carries_differential_err},
         {"face_infer_embedder_dim_mismatch_is_not_silent",

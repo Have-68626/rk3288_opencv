@@ -30,6 +30,22 @@ using namespace rk_core;
 #include <vector>
 
 namespace {
+// Task 1.2.2：本机编译 ABI（与 FaceInferencePipeline.cpp 的 currentAbiString 同口径）。
+constexpr const char* kHostAbi =
+#if defined(_WIN32)
+    "windows-x64";
+#elif defined(__aarch64__)
+    "arm64-v8a";
+#elif defined(__arm__)
+    "armeabi-v7a";
+#elif defined(__linux__) && defined(__x86_64__)
+    "x86_64";
+#else
+    "unknown";
+#endif
+}  // namespace
+
+namespace {
 
 static bool writeAllBytes(const std::filesystem::path& p, const std::vector<std::uint8_t>& bytes) {
     std::ofstream f(p, std::ios::binary);
@@ -871,9 +887,42 @@ bool test_face_infer_profile_failure_leaves_request_unchanged() {
     return true;
 }
 
+// Task 1.2.2（P-CPP-12）：本机编译 ABI 可加载 profile；异架构 ABI 必须被拒绝。
+bool test_face_infer_profile_host_abi_and_foreign_abi() {
+    const auto hostDir = makeTempDir("profile_host_abi");
+    if (!writeProfileDir(hostDir, kHostAbi, "fp32", "fp32")) return false;
+    FaceInferRequest hostReq;
+    hostReq.imagePath = writeTestImage(hostDir, "image.jpg").string();
+    hostReq.faceProfileDir = hostDir.string();
+    hostReq.fakeDetect = true;
+    hostReq.fakeEmbedding = true;
+    const auto hostOut = runFaceInferOnce(hostReq);
+    if (!hostOut.ok) {
+        std::cerr << "[profile_host_abi] 本机 ABI=" << kHostAbi << " 被拒: "
+                  << hostOut.stage << " / " << hostOut.message << std::endl;
+        return false;
+    }
+
+    const std::string foreign = std::string(kHostAbi) == "armeabi-v7a" ? "arm64-v8a" : "armeabi-v7a";
+    const auto foreignDir = makeTempDir("profile_foreign_abi");
+    if (!writeProfileDir(foreignDir, foreign, "fp32", "fp32")) return false;
+    FaceInferRequest foreignReq;
+    foreignReq.imagePath = writeTestImage(foreignDir, "image.jpg").string();
+    foreignReq.faceProfileDir = foreignDir.string();
+    foreignReq.fakeDetect = true;
+    foreignReq.fakeEmbedding = true;
+    const auto foreignOut = runFaceInferOnce(foreignReq);
+    if (foreignOut.ok || foreignOut.stage != "face_profile") {
+        std::cerr << "[profile_foreign_abi] 异架构 ABI=" << foreign
+                  << " 未被拒: " << foreignOut.stage << std::endl;
+        return false;
+    }
+    return true;
+}
+
 bool test_face_infer_profile_uses_manifest_identity_threshold() {
     const auto dir = makeTempDir("profile_identity_threshold");
-    if (!writeProfileDir(dir, "windows-x64", "fp32", "fp32")) return false;
+    if (!writeProfileDir(dir, kHostAbi, "fp32", "fp32")) return false;
     FaceInferRequest req;
     req.imagePath = writeTestImage(dir, "image.jpg").string();
     req.faceProfileDir = dir.string();
@@ -929,7 +978,7 @@ bool test_face_infer_profile_uses_manifest_identity_threshold() {
 
 bool test_face_infer_profile_rejects_anonymous_gallery_snapshot() {
     const auto dir = makeTempDir("profile_gallery_space");
-    if (!writeProfileDir(dir, "windows-x64", "fp32", "fp32")) return false;
+    if (!writeProfileDir(dir, kHostAbi, "fp32", "fp32")) return false;
     const auto manifestPath = dir / "manifest.json";
     std::ifstream input(manifestPath);
     std::string manifest((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
@@ -1078,7 +1127,7 @@ bool writeScrfdCacheProfile(const std::filesystem::path& dir, const std::string&
                            int anchors = 2, const std::string& layout = "nchw", int missingNode = -1) {
     std::ofstream manifest(dir / "manifest.json");
     manifest << "{\"schemaVersion\":1,\"profileId\":\"cache_contract\",\"displayName\":\"测试\","
-             << "\"supportedAbis\":[\"windows-x64\"],\"detector\":{\"param\":{\"path\":\"scrfd.param\"},"
+             << "\"supportedAbis\":[\"" << kHostAbi << "\"],\"detector\":{\"param\":{\"path\":\"scrfd.param\"},"
              << "\"bin\":{\"path\":\"scrfd.bin\"},\"input\":\"input.1\",\"inputWidth\":320,\"inputHeight\":320,"
              << "\"decodeMode\":\"" << decode << "\",\"anchorsPerPos\":[" << anchors << ',' << anchors << ',' << anchors
              << "],\"outputLayout\":\"" << layout << "\",\"outputs\":[";

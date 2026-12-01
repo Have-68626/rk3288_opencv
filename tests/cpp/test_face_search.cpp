@@ -178,6 +178,38 @@ TEST(FaceSearch, StableTopK) {
     EXPECT_EQ(hitsTop2[1].id, "B");
 }
 
+// Task 1.2.1（P-CPP-11）：tieEpsilon>0 时比较器必须是严格弱序。
+// 构造相邻分数差约 0.6*eps 的 A/B/C（A~B、B~C 判并列，但 A 与 C 相差 1.2*eps 判出众）——
+// 直接按差值比较会构成 A<B、B<C、C<A 的环（std::sort UB）。量化桶方案输出应为 B、C、A
+// （B/C 同桶按 index，A 的桶最小）。
+TEST(FaceSearch, TieEpsilonComparatorIsStrictWeakOrder) {
+    FaceSearchLinearIndex index;
+
+    std::vector<FaceSearchEntry> entries;
+    entries.push_back(FaceSearchEntry{"A", {0.0f, 1.0f}});   // score 0.0
+    entries.push_back(FaceSearchEntry{"B", {0.6f, 1.0f}});   // score 0.6
+    entries.push_back(FaceSearchEntry{"C", {1.2f, 1.0f}});   // score 1.2
+
+    std::string err;
+    ASSERT_TRUE(index.reset(std::move(entries), 2, err));
+
+    FaceSearchOptions opt;
+    opt.tieEpsilon = 1.0f;
+    opt.assumeL2Normalized = true;
+
+    const std::vector<float> query = {1.0f, 0.0f};
+    for (int round = 0; round < 5; ++round) {
+        const auto hits = index.searchTopK(query, 3, opt, err);
+        ASSERT_TRUE(err.empty());
+        ASSERT_EQ(hits.size(), 3);
+        // B(0.6) 与 C(1.2) 同桶（llround(0.6)=1、llround(1.2)=1），按 index：B 在前；
+        // A(0.0) 桶为 0，排在最后。
+        EXPECT_EQ(hits[0].id, "B");
+        EXPECT_EQ(hits[1].id, "C");
+        EXPECT_EQ(hits[2].id, "A");
+    }
+}
+
 TEST(FaceSearch, CosineWithoutNormalization) {
     FaceSearchLinearIndex index;
 

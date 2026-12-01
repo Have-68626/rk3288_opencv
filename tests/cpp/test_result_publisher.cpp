@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 #include "pipeline/ResultPublisher.h"
 
 bool test_publisher_distinguishes_pending_identity_from_auth_failure() {
@@ -146,4 +147,25 @@ bool test_publisher_concurrent_set_and_publish() {
 
     // 修复后：每次触发发布恰好调用一次完整回调（锁内快照，无丢失/撕裂）
     return published.load() > 0 && calls->load() == published.load() && badMsgs->load() == 0;
+}
+
+// Task 1.2.3（P-CPP-08）：首帧必须发出（0 哨兵不得吞帧，开机/容器启动不足 2000ms 也成立），
+// 节流窗口按传入的单调时间戳计算。
+bool test_publisher_monotonic_first_frame_emits() {
+    pipeline::ResultPublisher pub;
+    std::vector<std::string> msgs;
+    pub.setCallback([&](const std::string& msg) { msgs.push_back(msg); });
+    const auto publishAt = [&](long long ts) {
+        pipeline::FrameOutcome outcome;
+        outcome.events.push_back({"", "", ts});
+        pub.publish(std::move(outcome));
+    };
+    publishAt(100);   // 首帧：按 now-0>2000 判据会被吞掉，hasLast* 保证发出
+    publishAt(200);   // 窗口内：节流
+    publishAt(2300);  // 超过 2000ms：再次发出
+    if (msgs.size() != 2 || msgs[0] != "NO_FACE" || msgs[1] != "NO_FACE") {
+        std::cerr << "publisher: monotonic first frame expected 2 NO_FACE, got " << msgs.size() << std::endl;
+        return false;
+    }
+    return true;
 }

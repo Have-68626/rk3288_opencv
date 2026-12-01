@@ -95,13 +95,10 @@ std::vector<TrackView> TrackCoordinator::update(
     //    该顺序**已被用例双向钉住，不是「仅靠注释自觉」**：tests/cpp/test_track_coordinator.cpp 的
     //    TtlStillCullsTracksAsFallback 与 TtlBoundaryIsEnforced 均在 detectionRan=false 且超
     //    ttlMs 时断言轨迹被清理——把本早退上移到 TTL 之前即令二者翻红。
-    //    真正**无覆盖**的是另一半：「生产侧恒传 detectionRan=true」。`detThrottleMode_` 的**全部**
-    //    触碰点共三类，没有一类参与「本帧是否跳过检测」：① **store**——Engine::updateInferenceThrottle
-    //    与 Engine::updateDetectionThrottle 各写一次；② **日志取值**——updateDetectionThrottle 内为拼
-    //    `formatSelfCheckLine` 做的一次 load；③ **getter 的 load**——Engine::getDetectionThrottleMode。
-    //    （原注释只举了 ①③ 两类，漏了 ② 这类日志取值，本批补齐。）故 `detThrottleMode_` **未接线**
-    //    去跳过检测（Engine::trackFaces 处有同口径说明）⇒ **本早退分支在生产不可达**——不可达的是
-    //    这条分支，而不是上面那个顺序；false 仅测试可构造。
+    //    另一半「detectionRan=false 的生产可达性」自 Task 1.2.4 起已成立：Engine::runRealtimeDetect
+    //    在检测节流窗口内返回 true 且 detectionRan=false，经 processFrameRealtime 透传到本函数；
+    //    该路径的语义由行为用例 DetectionThrottleSkipIsNotTreatedAsEmptyDetection 钉住
+    //    （跳过帧不删轨迹、切回 off 后空检测仍按连续缺失 2 次删除）。
     if (!detectionRan) {
         return views();
     }

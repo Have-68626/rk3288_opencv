@@ -14,9 +14,9 @@ void ResultPublisher::setCallback(TextCallback cb) {
 void ResultPublisher::publish(FrameOutcome&& outcome) {
     long long now = outcome.events.empty() ? 0 : outcome.events[0].timestampMs;
     if (now == 0) {
-        // 尝试从 stats 推断或使用当前时间
+        // Task 1.2.3：改用单调钟，避免 system_clock 回拨导致节流静默；首帧由 hasLast* 兜底。
         now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
+            std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 
     // 锁内复制回调快照、锁外调用：换回调与发布并发时，正在执行的回调不被 setCallback 销毁
@@ -27,13 +27,15 @@ void ResultPublisher::publish(FrameOutcome&& outcome) {
     }
     if (cb) {
         if (outcome.tracks.empty()) {
-            if (now - lastNoFaceMs_ > 2000) {
+            if (!hasLastNoFace_ || now - lastNoFaceMs_ > 2000) {
                 lastNoFaceMs_ = now;
+                hasLastNoFace_ = true;
                 cb("NO_FACE");
             }
         } else if (outcome.tracks.size() > 1) {
-            if (now - lastMultiMs_ > 650) {
+            if (!hasLastMulti_ || now - lastMultiMs_ > 650) {
                 lastMultiMs_ = now;
+                hasLastMulti_ = true;
                 std::string msg = "FACES " + std::to_string(outcome.tracks.size());
                 for (const auto& t : outcome.tracks) {
                     msg += " T" + std::to_string(t.trackId) + "=" + t.stableId;
@@ -46,19 +48,22 @@ void ResultPublisher::publish(FrameOutcome&& outcome) {
         } else {
             const auto& t = outcome.tracks[0];
             if (t.identityPending) {
-                if (now - lastPendingMs_ > 800) {
+                if (!hasLastPending_ || now - lastPendingMs_ > 800) {
                     lastPendingMs_ = now;
+                    hasLastPending_ = true;
                     cb("RECOGNIZING");
                 }
             } else if (t.stableId != "Unknown") {
-                if (now - lastVerifiedMs_ > 800) {
+                if (!hasLastVerified_ || now - lastVerifiedMs_ > 800) {
                     lastVerifiedMs_ = now;
+                    hasLastVerified_ = true;
                     cb("VERIFIED " + t.stableId + " " +
                         std::to_string(static_cast<int>(t.stableConfidence * 100)) + "%");
                 }
             } else {
-                if (now - lastUnknownMs_ > 1200) {
+                if (!hasLastUnknown_ || now - lastUnknownMs_ > 1200) {
                     lastUnknownMs_ = now;
+                    hasLastUnknown_ = true;
                     cb("AUTH_FAIL Unknown");
                 }
             }
