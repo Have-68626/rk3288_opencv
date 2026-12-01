@@ -8,49 +8,32 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-// 仅替换 Android 与 JNI 边界；推流方法由测试运行器直接载入当前生产源码。
-public final class MainActivity {
+// 仅替换 Android 与 JNI 边界；推流方法由测试运行器直接载入当前生产源码
+//（Task 2.1b 起宿主为 RtmpStreamCoordinator：套壳提供 Host 与旧 MainActivity 的等价桩）。
+public final class RtmpStreamCoordinator {
     private final FfmpegRtmpPusher rtmpPusher = new FfmpegRtmpPusher();
     private RtmpCameraInput rtmpCameraInput;
     private long rtmpUiGeneration;
-    private EditText etRtmpUrl = new EditText();
-    private String selectedCameraId;
-    private String mockFilePath = "synthetic.mp4";
-    private boolean engineInitialized = true;
-    private boolean isRunning = true;
-    private boolean isFinishing() { return false; }
-    private boolean isDestroyed() { return false; }
-    private boolean deferUi;
-    private final List<Runnable> pendingUi = new ArrayList<>();
-    private void runOnUiThread(Runnable callback) {
-        if (deferUi) pendingUi.add(callback);
-        else callback.run();
-    }
-    private void flushUi() {
-        for (Runnable callback : new ArrayList<>(pendingUi)) callback.run();
-        pendingUi.clear();
-    }
-    private boolean nativeGetRtmpFrame(Bitmap bitmap) {
-        Arrays.fill(bitmap.pixels, (byte) 42);
-        return true;
-    }
-    private boolean nativeGetFrame(Bitmap bitmap) {
-        throw new AssertionError("RTMP 不得消耗 Bitmap 预览序列");
-    }
+    private final Host host;
 
-    private static final class EditText {
-        String text = "rtmp://synthetic-user:synthetic-value@localhost/live/synthetic-key?token=synthetic";
-        String getText() { return text; }
+    public RtmpStreamCoordinator(Host host) { this.host = host; }
+
+    interface Host {
+        boolean isFinishing();
+        boolean isDestroyed();
+        void runOnUiThread(Runnable callback);
+        void showToast(String message, boolean longDuration);
+        String rtmpUrl();
+        String selectedCameraId();
+        String mockFilePath();
+        boolean engineInitialized();
+        boolean isRunning();
+        boolean nativeGetRtmpFrame(Bitmap bitmap);
     }
 
     private static final class Toast {
-        static final int LENGTH_SHORT = 0;
-        static final int LENGTH_LONG = 1;
         static final List<String> messages = new ArrayList<>();
-        final String message;
-        private Toast(String message) { this.message = message; }
-        static Toast makeText(MainActivity activity, String message, int duration) { return new Toast(message); }
-        void show() { messages.add(message); }
+        static void record(String message) { messages.add(message); }
     }
 
     private static final class Bitmap {
@@ -64,29 +47,61 @@ public final class MainActivity {
 
 __RTMP_METHODS__
 
+    private static final class HarnessHost implements Host {
+        String url = "rtmp://synthetic-user:synthetic-value@localhost/live/synthetic-key?token=synthetic";
+        String selectedCameraId;
+        String mockFilePath = "synthetic.mp4";
+        boolean engineInitialized = true;
+        boolean isRunning = true;
+        boolean deferUi;
+        private final List<Runnable> pendingUi = new ArrayList<>();
+
+        @Override public boolean isFinishing() { return false; }
+        @Override public boolean isDestroyed() { return false; }
+        @Override public void runOnUiThread(Runnable callback) {
+            if (deferUi) pendingUi.add(callback);
+            else callback.run();
+        }
+        @Override public void showToast(String message, boolean longDuration) { Toast.record(message); }
+        @Override public String rtmpUrl() { return url; }
+        @Override public String selectedCameraId() { return selectedCameraId; }
+        @Override public String mockFilePath() { return mockFilePath; }
+        @Override public boolean engineInitialized() { return engineInitialized; }
+        @Override public boolean isRunning() { return isRunning; }
+        @Override public boolean nativeGetRtmpFrame(Bitmap bitmap) {
+            Arrays.fill(bitmap.pixels, (byte) 42);
+            return true;
+        }
+        void flushUi() {
+            for (Runnable callback : new ArrayList<>(pendingUi)) callback.run();
+            pendingUi.clear();
+        }
+    }
+
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
 
     public static void main(String[] args) throws Exception {
-        MainActivity activity = new MainActivity();
-        activity.startRtmpPush();
+        HarnessHost host = new HarnessHost();
+        RtmpStreamCoordinator coordinator = new RtmpStreamCoordinator(host);
+        coordinator.startRtmpPush();
         check(Toast.messages.size() == 1, "UI 必须等待实际会话结束");
         FFmpegKit.session.result = 7;
         FFmpegKit.callback.apply(FFmpegKit.session);
         check(Toast.messages.get(1).contains("success=false") && Toast.messages.get(1).contains("code=7"),
                 "UI 必须显示真实会话失败");
-        activity.deferUi = true;
-        activity.startRtmpPush();
+        host.deferUi = true;
+        coordinator.startRtmpPush();
         FFmpegKit.session.result = 0;
         FFmpegKit.callback.apply(FFmpegKit.session);
         int beforeRestart = Toast.messages.size();
-        activity.startRtmpPush();
-        activity.flushUi();
+        coordinator.startRtmpPush();
+        host.flushUi();
         check(Toast.messages.size() == beforeRestart + 1, "陈旧完成不得污染重启后的 UI");
-        activity.deferUi = false;
-        activity.selectedCameraId = "synthetic-camera";
-        activity.startRtmpPush();
+        host.deferUi = false;
+        host.selectedCameraId = "synthetic-camera";
+        coordinator.startRtmpPush();
         List<String> command = Arrays.asList(FFmpegKit.arguments);
         check(command.contains("rgba") && command.contains("640x480") && command.contains("15"),
                 "相机参数必须与实际 RGBA 帧匹配");
@@ -95,8 +110,8 @@ __RTMP_METHODS__
             consumer.setSoTimeout(2000);
             byte[] frame = consumer.getInputStream().readNBytes(640 * 480 * 4);
             check(frame.length == 640 * 480 * 4 && frame[0] == 42 && frame[frame.length - 1] == 42,
-                    "MainActivity 必须把实际采集帧交给推流输入器");
-            activity.stopRtmpPush();
+                    "RtmpStreamCoordinator 必须把实际采集帧交给推流输入器");
+            coordinator.stopRtmpPush();
         }
         for (String message : Toast.messages) {
             check(!message.contains("synthetic-user") && !message.contains("synthetic-value")

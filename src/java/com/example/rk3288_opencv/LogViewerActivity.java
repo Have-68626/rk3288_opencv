@@ -340,8 +340,8 @@ public class LogViewerActivity extends AppCompatActivity implements LogAdapter.O
                 success = true;
 
             } catch (IOException e) {
-                e.printStackTrace();
-            }
+                // 导出失败经既有成功/失败 UI 通道反馈；此处补一条脱敏日志（仅异常类型与消息）。
+                AppLog.e("LogViewer", "exportZip", "导出证据包失败: " + e.getMessage(), e);            }
 
             boolean finalSuccess = success;
             handler.post(() -> {

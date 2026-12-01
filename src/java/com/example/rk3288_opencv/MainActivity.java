@@ -190,9 +190,25 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private EditText etRtmpUrl;
     private Button btnPushRtmp;
     private Button btnStopRtmp;
-    private final FfmpegRtmpPusher rtmpPusher = new FfmpegRtmpPusher();
-    private RtmpCameraInput rtmpCameraInput;
-    private long rtmpUiGeneration;
+    /** Task 2.1b：RTMP 推流状态/相机输入/UI 统计迁入协调器（见 RtmpStreamCoordinator）。 */
+    private final RtmpStreamCoordinator rtmpStream = new RtmpStreamCoordinator(new RtmpStreamCoordinator.Host() {
+        @Override public boolean isFinishing() { return MainActivity.this.isFinishing(); }
+        @Override public boolean isDestroyed() { return MainActivity.this.isDestroyed(); }
+        @Override public void runOnUiThread(Runnable callback) { MainActivity.this.runOnUiThread(callback); }
+        @Override public void showToast(String message, boolean longDuration) {
+            Toast.makeText(MainActivity.this, message,
+                    longDuration ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
+        }
+        @Override public String rtmpUrl() {
+            if (etRtmpUrl == null || etRtmpUrl.getText() == null) return "";
+            return etRtmpUrl.getText().toString().trim();
+        }
+        @Override public String selectedCameraId() { return selectedCameraId; }
+        @Override public String mockFilePath() { return mockFilePath; }
+        @Override public boolean engineInitialized() { return engineInitialized; }
+        @Override public boolean isRunning() { return isRunning; }
+        @Override public boolean nativeGetRtmpFrame(Bitmap bitmap) { return MainActivity.this.nativeGetRtmpFrame(bitmap); }
+    });
 
     // 任务18 / #1 的视图与状态（按钮/TextView/未决替换 profileId/注册采集会话等）已随
     // Task 2.1a 迁入 EnrollmentAndModelUiController；Activity 只保留与其余区段共享的字段。
@@ -311,7 +327,6 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
     private boolean captureAutoEnabled = true;
     private CaptureScheme preferredCaptureScheme = CaptureScheme.CAMERA2;
-    private CaptureScheme activeCaptureScheme = CaptureScheme.CAMERA2;
 
     private String detectionThrottleMode = "auto";
     private int detectionIntervalMs = DETECTION_INTERVAL_DEFAULT_MS;
@@ -326,7 +341,8 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
     private CaptureController camera2Capture;
     private CaptureController cameraXCapture;
-    private CaptureController activeCapture;
+    /** Task 2.1b：双采集控制器的选择/启动门槛/停止迁入协调器（activeCapture 已由其持有）。 */
+    private CameraSessionCoordinator cameraSession;
 
     private volatile boolean captureEverPushed = false;
     private volatile long lastPushOkRealtimeMs = 0L;
@@ -398,12 +414,12 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
         @Override
         public void onPushRtmpClicked() {
-            startRtmpPush();
+            rtmpStream.startRtmpPush();
         }
 
         @Override
         public void onStopRtmpClicked() {
-            stopRtmpPush();
+            rtmpStream.stopRtmpPush();
         }
 
         @Override
@@ -579,7 +595,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private void updateDiagnosticsText() {
         if (tvDiagnostics == null) return;
         String cam = selectedCameraId != null ? selectedCameraId : "?";
-        long srcEpoch = (activeCapture != null) ? activeCapture.currentSourceEpoch() : 0L;
+        long srcEpoch = cameraSession != null ? cameraSession.sourceEpoch() : 0L;
         long flipGen = nativeGetFlipGeneration();
         String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?";
         // 双保险：本方法也会被低频统计循环调用，这里再走一次 2s 节流（非强制）。
@@ -1080,13 +1096,11 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             lastPushOkRealtimeMs = 0L;
 
             nativeConfigureExternalInput(true, 0, 1);
-            activeCaptureScheme = s.schemeOrNull == null ? CaptureScheme.CAMERA2 : s.schemeOrNull;
-            activeCapture = (activeCaptureScheme == CaptureScheme.CAMERAX) ? cameraXCapture : camera2Capture;
-            boolean started = activeCapture != null && activeCapture.start(selectedCameraId);
+            boolean started = cameraSession.start(selectedCameraId, s.schemeOrNull);
             if (!started) {
-                String capName = activeCapture == null ? "N/A" : activeCapture.name();
+                String capName = cameraSession.activeName();
                 nativeConfigureExternalInput(false, 0, 1);
-                activeCapture = null;
+                cameraSession.reset();
                 updateSystemReadyUi("采集启动失败");
                 return monitoringCoordinator.onMonitoringStartFailed(snapshotMonitoringInputs(), "启动采集失败: " + capName);
             }
@@ -1115,8 +1129,8 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         return monitoringCoordinator.onMonitoringStarted(
                 snapshotMonitoringInputs(),
                 wantCamera,
-                activeCapture != null ? activeCapture.name() : null,
-                activeCaptureScheme
+                cameraSession.hasActive() ? cameraSession.activeName() : null,
+                cameraSession.scheme()
         );
     }
 
@@ -1126,13 +1140,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         mockFallbackHandler.removeCallbacks(mockFallbackRunnable);
         stopCaptureWatchdog();
         stopPreviewWatchdog();
-        if (activeCapture != null) {
-            try {
-                activeCapture.stop();
-            } catch (Exception ignored) {
-            }
-            activeCapture = null;
-        }
+        cameraSession.stop();
         if (engineInitialized) {
             try {
                 nativeConfigureExternalInput(false, 0, 1);
@@ -1143,7 +1151,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             frameHandler.removeCallbacks(frameUpdater);
         }
         nativeStop();
-        rtmpPusher.stop();
+        rtmpStream.onMonitoringStopped();
         updateSystemReadyUi("停止监控");
     }
 
@@ -1644,6 +1652,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         ExternalFrameSink sink = this::pushExternalYuv420888;
         camera2Capture = new Camera2CaptureController(this, sink, this, () -> getDeviceRotationDegrees());
         cameraXCapture = new CameraXCaptureController(this, this, sink, this, () -> getDeviceRotationDegrees());
+        cameraSession = new CameraSessionCoordinator(camera2Capture, cameraXCapture);
 
         cameraFragment.setCallback(new CameraFragment.Callback() {
             @Override
@@ -2038,24 +2047,17 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             try {
                 String displayName = "mock_source";
                 long totalBytes = -1L;
-                try {
-                    Cursor c = getContentResolver().query(uri, null, null, null, null);
-                    if (c != null) {
-                        try {
-                            if (c.moveToFirst()) {
-                                int nameIndex = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                                if (nameIndex >= 0) {
-                                    String n = c.getString(nameIndex);
-                                    if (n != null && !n.trim().isEmpty()) displayName = n.trim();
-                                }
-                                int sizeIndex = c.getColumnIndex(OpenableColumns.SIZE);
-                                if (sizeIndex >= 0) {
-                                    long s = c.getLong(sizeIndex);
-                                    if (s > 0) totalBytes = s;
-                                }
-                            }
-                        } finally {
-                            try { c.close(); } catch (Throwable ignored) {}
+                try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        int nameIndex = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (nameIndex >= 0) {
+                            String n = c.getString(nameIndex);
+                            if (n != null && !n.trim().isEmpty()) displayName = n.trim();
+                        }
+                        int sizeIndex = c.getColumnIndex(OpenableColumns.SIZE);
+                        if (sizeIndex >= 0) {
+                            long s = c.getLong(sizeIndex);
+                            if (s > 0) totalBytes = s;
                         }
                     }
                 } catch (Throwable ignored) {
@@ -2073,24 +2075,19 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
                 // ---- Magic number pre-check ----
                 String magicCheckErr = null;
-                try {
-                    java.io.InputStream magicIs = getContentResolver().openInputStream(uri);
+                try (java.io.InputStream magicIs = getContentResolver().openInputStream(uri)) {
                     if (magicIs != null) {
-                        try {
-                            byte[] magic = new byte[16];
-                            int magicN = magicIs.read(magic);
-                            String hexMagic = CameraFragment.bytesToHex(magic, Math.max(0, magicN));
-                            AppLog.i("MockMode", "handleMockFileSelection", "Magic bytes: " + hexMagic + " ext=" + ext);
-                            if (!CameraFragment.isValidMagicNumber(magic, magicN, ext)) {
-                                magicCheckErr = "不支持的文件格式或文件已损坏（魔数校验失败）";
-                                AppLog.w("MockMode", "handleMockFileSelection",
-                                    "Magic check REJECTED: " + hexMagic + " ext=" + ext);
-                            } else {
-                                AppLog.i("MockMode", "handleMockFileSelection",
-                                    "Magic check PASSED: " + hexMagic + " ext=" + ext);
-                            }
-                        } finally {
-                            try { magicIs.close(); } catch (Throwable ignored) {}
+                        byte[] magic = new byte[16];
+                        int magicN = magicIs.read(magic);
+                        String hexMagic = CameraFragment.bytesToHex(magic, Math.max(0, magicN));
+                        AppLog.i("MockMode", "handleMockFileSelection", "Magic bytes: " + hexMagic + " ext=" + ext);
+                        if (!CameraFragment.isValidMagicNumber(magic, magicN, ext)) {
+                            magicCheckErr = "不支持的文件格式或文件已损坏（魔数校验失败）";
+                            AppLog.w("MockMode", "handleMockFileSelection",
+                                "Magic check REJECTED: " + hexMagic + " ext=" + ext);
+                        } else {
+                            AppLog.i("MockMode", "handleMockFileSelection",
+                                "Magic check PASSED: " + hexMagic + " ext=" + ext);
                         }
                     }
                 } catch (Throwable t) {
@@ -2126,68 +2123,61 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
                     "Copy start: name=" + saveName + " ext=" + ext +
                     " totalBytes=" + totalBytes + " dest=" + outFile.getAbsolutePath());
 
-                java.io.InputStream is = null;
-                java.io.BufferedInputStream bis = null;
-                java.io.FileOutputStream fos = null;
                 // totalBytes 在查询块内被重赋值，故为进度回调取一份 final 快照（仅用于展示）。
                 final long totalForProgress = totalBytes;
-                try {
-                    is = getContentResolver().openInputStream(uri);
+                try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
                     if (is == null) throw new IOException("无法打开输入流");
-                    bis = new java.io.BufferedInputStream(is, 1024 * 1024);
-                    fos = new java.io.FileOutputStream(outFile);
+                    try (java.io.BufferedInputStream bis = new java.io.BufferedInputStream(is, 1024 * 1024);
+                         java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
 
-                    if (totalBytes > 0) {
-                        final int maxKb = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, totalBytes / 1024L));
-                        int finalMaxKb = maxKb;
-                        runOnUiThread(() -> {
-                            progressDialog.setIndeterminate(false);
-                            progressDialog.setMax(finalMaxKb);
-                        });
-                    }
-
-                    byte[] buffer = new byte[1024 * 1024];
-                    CameraFragment.BoundedStreamCopy.Result r = CameraFragment.BoundedStreamCopy.copy(
-                            bis, fos, buffer,
-                            CameraFragment.MAX_MOCK_IMPORT_BYTES,
-                            CameraFragment.MAX_MOCK_IMPORT_MILLIS,
-                            cancelled::get,
-                            SystemClock::elapsedRealtime,
-                            p -> {
-                                long nowMs = SystemClock.elapsedRealtime();
-                                if (nowMs - lastUiMs[0] >= 350) {
-                                    lastUiMs[0] = nowMs;
-                                    long elapsedMs = Math.max(1L, nowMs - startMs);
-                                    double speed = (p.bytesCopied / 1024.0) / (elapsedMs / 1000.0);
-                                    String msg = "已复制 " + CameraFragment.formatBytes(p.bytesCopied) +
-                                            (totalForProgress > 0 ? (" / " + CameraFragment.formatBytes(totalForProgress)) : "") +
-                                            "  速度 " + String.format(Locale.US, "%.1f", speed) + " KB/s";
-                                    int progressKb = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, p.bytesCopied / 1024L));
-                                    runOnUiThread(() -> {
-                                        try {
-                                            progressDialog.setMessage(msg);
-                                            if (!progressDialog.isIndeterminate()) {
-                                                progressDialog.setProgress(progressKb);
-                                            }
-                                        } catch (Throwable ignored) {
-                                        }
-                                    });
-                                }
+                        if (totalBytes > 0) {
+                            final int maxKb = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, totalBytes / 1024L));
+                            int finalMaxKb = maxKb;
+                            runOnUiThread(() -> {
+                                progressDialog.setIndeterminate(false);
+                                progressDialog.setMax(finalMaxKb);
                             });
+                        }
 
-                    fos.flush();
-                    copied = r.bytesCopied;
-                    if (r.status == CameraFragment.BoundedStreamCopy.Status.OK) {
-                        ok = true;
-                    } else {
-                        err = CameraFragment.BoundedStreamCopy.messageFor(r.status);
+                        byte[] buffer = new byte[1024 * 1024];
+                        CameraFragment.BoundedStreamCopy.Result r = CameraFragment.BoundedStreamCopy.copy(
+                                bis, fos, buffer,
+                                CameraFragment.MAX_MOCK_IMPORT_BYTES,
+                                CameraFragment.MAX_MOCK_IMPORT_MILLIS,
+                                cancelled::get,
+                                SystemClock::elapsedRealtime,
+                                p -> {
+                                    long nowMs = SystemClock.elapsedRealtime();
+                                    if (nowMs - lastUiMs[0] >= 350) {
+                                        lastUiMs[0] = nowMs;
+                                        long elapsedMs = Math.max(1L, nowMs - startMs);
+                                        double speed = (p.bytesCopied / 1024.0) / (elapsedMs / 1000.0);
+                                        String msg = "已复制 " + CameraFragment.formatBytes(p.bytesCopied) +
+                                                (totalForProgress > 0 ? (" / " + CameraFragment.formatBytes(totalForProgress)) : "") +
+                                                "  速度 " + String.format(Locale.US, "%.1f", speed) + " KB/s";
+                                        int progressKb = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, p.bytesCopied / 1024L));
+                                        runOnUiThread(() -> {
+                                            try {
+                                                progressDialog.setMessage(msg);
+                                                if (!progressDialog.isIndeterminate()) {
+                                                    progressDialog.setProgress(progressKb);
+                                                }
+                                            } catch (Throwable ignored) {
+                                            }
+                                        });
+                                    }
+                                });
+
+                        fos.flush();
+                        copied = r.bytesCopied;
+                        if (r.status == CameraFragment.BoundedStreamCopy.Status.OK) {
+                            ok = true;
+                        } else {
+                            err = CameraFragment.BoundedStreamCopy.messageFor(r.status);
+                        }
                     }
                 } catch (Throwable t) {
                     err = t.getMessage();
-                } finally {
-                    try { if (fos != null) fos.close(); } catch (Throwable ignored) {}
-                    try { if (bis != null) bis.close(); } catch (Throwable ignored) {}
-                    try { if (is != null) is.close(); } catch (Throwable ignored) {}
                 }
 
                 long elapsedMs = Math.max(1L, SystemClock.elapsedRealtime() - startMs);
@@ -2920,7 +2910,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         long ts = timestampNs > 0 ? timestampNs : System.nanoTime();
         StatsRepository.getInstance().reportCaptureFrameTimestampNs(ts);
         if (first) {
-            String src = activeCapture != null ? activeCapture.name() : "N/A";
+            String src = cameraSession != null ? cameraSession.activeName() : "N/A";
             AppLog.i("MainActivity", "capture", "首帧推入 ok tsNs=" + ts + " src=" + src + " camId=" + (selectedCameraId != null ? selectedCameraId : "null"));
         }
     }
@@ -2940,7 +2930,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             @Override
             public void run() {
                 if (!isRunning) return;
-                if (activeCapture == null) return;
+                if (cameraSession == null || !cameraSession.hasActive()) return;
                 long now = SystemClock.elapsedRealtime();
                 if (!captureEverPushed && now - startMs > 2500) {
                     handleCaptureFailure("首帧超时");
@@ -3046,7 +3036,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         long now = SystemClock.elapsedRealtime();
         long capAge = lastPushOkRealtimeMs > 0 ? (now - lastPushOkRealtimeMs) : -1L;
         long rendAge = lastPreviewRenderOkRealtimeMs > 0 ? (now - lastPreviewRenderOkRealtimeMs) : -1L;
-        String src = activeCapture != null ? activeCapture.name() : "N/A";
+        String src = cameraSession != null ? cameraSession.activeName() : "N/A";
         return "reason=" + reason +
                 " previewSurfaceReady=" + previewSurfaceReady +
                 " renderFailStreak=" + previewRenderFailStreak +
@@ -3078,7 +3068,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         handler.postDelayed(() -> {
             try {
                 if (dialog.isShowing()) dialog.dismiss();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                // 窗口可能已销毁（Activity 结束/配置变更）：如实记录，不静默吞掉。
+                AppLog.w("MainActivity", "hotRestart", "对话框关闭失败: " + e.getClass().getSimpleName());
+            }
         }, 1500);
     }
 
@@ -3341,77 +3334,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         initEngine();
     }
 
-    private void startRtmpPush() {
-        if (etRtmpUrl == null) return;
-        String url = etRtmpUrl.getText() == null ? "" : etRtmpUrl.getText().toString().trim();
-        if (url.isEmpty()) {
-            Toast.makeText(this, "请输入 RTMP URL", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        
-        final long generation = ++rtmpUiGeneration;
-        stopRtmpCameraInput();
-        rtmpPusher.stop();
-        final RtmpCameraInput cameraInput;
-        final String input;
-        if (selectedCameraId == null && mockFilePath != null) {
-            input = mockFilePath;
-            cameraInput = null;
-        } else {
-            if (selectedCameraId == null || !engineInitialized || !isRunning) {
-                Toast.makeText(this, "请先启动摄像头或设置 Mock 源", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            try {
-                cameraInput = new RtmpCameraInput(new RtmpCameraInput.FrameSource() {
-                    private final Bitmap bitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
-                    @Override public boolean readFrame(byte[] rgba) {
-                        if (!nativeGetRtmpFrame(bitmap)) return false;
-                        bitmap.copyPixelsToBuffer(ByteBuffer.wrap(rgba));
-                        return true;
-                    }
-                    @Override public void close() { bitmap.recycle(); }
-                }, 640, 480, 15, () -> runOnUiThread(() -> {
-                    RtmpCameraInput current = rtmpCameraInput;
-                    if (generation == rtmpUiGeneration && current != null && current.hasFailed()) rtmpPusher.stop();
-                }));
-                rtmpCameraInput = cameraInput;
-                input = cameraInput.inputUrl();
-            } catch (java.io.IOException | RuntimeException | LinkageError e) {
-                Toast.makeText(this, "相机推流初始化失败", Toast.LENGTH_LONG).show();
-                return;
-            }
-        }
-
-        // 地址中的 userinfo、路径流密钥和查询参数均可能敏感，界面不回显目标地址。
-        Toast.makeText(this, cameraInput == null ? "正在启动推流"
-                : "正在启动相机画面推流（含当前叠加，无音频）", Toast.LENGTH_SHORT).show();
-        FfmpegRtmpPusher.Callback completion = (success, code) -> runOnUiThread(() -> {
-            if (cameraInput != null) {
-                cameraInput.close();
-                if (rtmpCameraInput == cameraInput) rtmpCameraInput = null;
-            }
-            if (generation != rtmpUiGeneration || isFinishing() || isDestroyed()) return;
-            boolean inputFailed = cameraInput != null && cameraInput.hasFailed();
-            Toast.makeText(this, "推流结束 success=" + (success && !inputFailed)
-                    + " code=" + (inputFailed ? "CAMERA_INPUT_FAILED" : code), Toast.LENGTH_LONG).show();
-        });
-        if (cameraInput == null) rtmpPusher.start(input, url, completion);
-        else rtmpPusher.startCamera(input, 640, 480, 15, url, completion);
-    }
-
-    private void stopRtmpPush() {
-        ++rtmpUiGeneration;
-        stopRtmpCameraInput();
-        rtmpPusher.stop();
-        Toast.makeText(this, "已请求停止推流", Toast.LENGTH_SHORT).show();
-    }
-
-    private void stopRtmpCameraInput() {
-        RtmpCameraInput current = rtmpCameraInput;
-        rtmpCameraInput = null;
-        if (current != null) current.close();
-    }
+    // RTMP 推流实现已迁入 RtmpStreamCoordinator（Task 2.1b）；入口见 mainScreenCallbacks。
 
     private void toggleFullscreen() {
         isFullscreen = !isFullscreen;
@@ -3631,13 +3554,9 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     protected void onPause() {
         super.onPause();
         // Release camera resources but keep Engine initialized
-        if (activeCapture != null) {
-            try {
-                activeCapture.stop();
-                AppLog.d("MainActivity", "onPause", "Camera released, Engine kept initialized");
-            } catch (Exception ignored) {
-            }
-            activeCapture = null;
+        if (cameraSession != null && cameraSession.hasActive()) {
+            cameraSession.stop();
+            AppLog.d("MainActivity", "onPause", "Camera released, Engine kept initialized");
         }
         pendingResumeStart = (isRunning && selectedCameraId != null);
     }
@@ -3709,9 +3628,8 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        ++rtmpUiGeneration;
-        stopRtmpCameraInput();
-        rtmpPusher.stop();
+        // Task 2.1b：RTMP 状态归 RtmpStreamCoordinator（作废在途回调、断开相机输入并停止推流）。
+        rtmpStream.onHostDestroyed();
         // 任务 B + 任务18：采集期内存显示名、注册轮询、native 采集缓冲与会话统一由控制器清理
         //（Task 2.1a 起状态归 EnrollmentAndModelUiController 所有）。
         monitoringCoordinator.onActivityDestroyed(snapshotMonitoringInputs());  // 递增代次使排程任务失效
