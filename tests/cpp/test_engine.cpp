@@ -1920,6 +1920,16 @@ TEST(EngineTest, RevocationCannotReturnBetweenFinalCheckAndEmit) {
         EXPECT_GT(static_cast<int>(border[2]), 200)
                 << "发布帧像素与视图层不自相矛盾：门内校验②命中后必须同步重绘为未认证红框";
         EXPECT_LT(static_cast<int>(border[1]), 100);
+        // Task 1.3a（P-CPP-02）：旧实现门外先画 3px 绿框、门内再画 2px 红框，绿框剩余 1px 会
+        // 残留在红框紧邻的内/外侧。新实现门内只按最终轨迹绘制一次，两侧均不得出现绿色。
+        const int aboveY = sy > 0 ? sy - 1 : sy;
+        const int belowY = std::min(sy + 2, published.rows - 1);
+        const cv::Vec3b above = published.at<cv::Vec3b>(aboveY, sx);
+        const cv::Vec3b below = published.at<cv::Vec3b>(belowY, sx);
+        EXPECT_LT(static_cast<int>(above[1]), 100)
+                << "红框外侧残留绿框像素（门外旧绘制未清除）";
+        EXPECT_LT(static_cast<int>(below[1]), 100)
+                << "红框内侧残留绿框像素（双绘制残留）";
     }
 
     // 撤销返回后**再驱动一帧**，并用**确定性**断言锁住「该身份不会回来」。此前这里是一条恒空转的

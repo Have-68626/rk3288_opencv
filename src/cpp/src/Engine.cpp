@@ -1545,6 +1545,22 @@ void clearStableIdentities(std::vector<pipeline::TrackView>& tracks) {
 }
 }  // namespace
 
+namespace {
+// Task 1.3a（P-CPP-02）：渲染合成为纯函数——门内按最终（校验②之后）轨迹只绘制一次。
+// preClonedBuffer 非空时复用门外已克隆的底图（临界区内不再分配/拷贝），否则按需 clone。
+cv::Mat compositeFrame(const cv::Mat& baseFrame, const std::vector<pipeline::TrackView>& tracks,
+                       cv::Mat* preClonedBuffer = nullptr) {
+    if (tracks.empty()) return baseFrame;
+    if (preClonedBuffer && !preClonedBuffer->empty()) {
+        Engine::drawTracks(*preClonedBuffer, tracks);
+        return *preClonedBuffer;
+    }
+    cv::Mat out = baseFrame.clone();
+    Engine::drawTracks(out, tracks);
+    return out;
+}
+}  // namespace
+
 void Engine::renderResults() {
     pipeline::FrameOutcome outcome;
     uint64_t snapshotIdentityVer = 0;
@@ -1562,21 +1578,19 @@ void Engine::renderResults() {
 #endif
 
     // 发布前校验①（绘制前）：若版本已变，说明撤销发生在拷贝之后，本次快照的稳定身份已失效；
-    // 先清为 Unknown 再绘制，避免已撤销身份被画进 renderFrame（发布路径 P1：拷贝在 tracksMu_
-    // 内、绘制/发布在锁外）。
+    // 先清为 Unknown，门内按最终轨迹绘制时直接画红框（发布路径 P1：拷贝在 tracksMu_ 内、
+    // 绘制/发布在锁外）。
     if (snapshotIdentityVer != identityVersion_.load(std::memory_order_acquire)) {
         clearStableIdentities(outcome.tracks);
     }
+    // 门外只做底图克隆（仅人脸帧；无脸路径保持零拷贝），不在门外绘制：绘制统一放到门内
+    // 校验②之后，按最终轨迹只画一次，避免旧实现「门外 3px 绿框 + 门内 2px 红框」的 1px 残留。
+    cv::Mat drawBuf;
     if (!outcome.tracks.empty()) {
         // 绘制前断开与输入帧的共享：无 flip 时 processedFrame_ 别名输入帧（浅拷贝），
-        // 就地画框会写共享缓冲，与渲染线程 copyTo 并发撕裂（A1/A2 审计）；仅有人脸帧
-        // 才 clone，无脸路径保持零拷贝
-        processedFrame_ = processedFrame_.clone();
-        // 在发布帧上绘制人脸检测框（认证绿框/未认证红框 + 标签）——
-        // 三层重构（029e43f）删除内联绘制后运行时无任何检测框，此处恢复
-        drawTracks(processedFrame_, outcome.tracks);
+        // 就地画框会写共享缓冲，与渲染线程 copyTo 并发撕裂（A1/A2 审计）。
+        drawBuf = processedFrame_.clone();
     }
-    outcome.renderFrame = processedFrame_;
     outcome.stats = currentStats_;
     // 发布前校验② + 事件发射（第五轮审查 P1）：二者必须在**同一 identityEmitMu_ 临界区**内完成。
     // 此前只做「检后再发」，JNI 线程可插在检查与 publish 之间完成 applyGalleryUpdate 并**返回**，
@@ -1594,28 +1608,14 @@ void Engine::renderResults() {
         // 测试接缝：钉在发射临界区内（见 onBeforePublishLocked 注释）。
         onBeforePublishLocked();
 #endif
+        // 发布前校验②：撤销必须与身份清理、像素输出同处这一不可分窗口。
         if (snapshotIdentityVer != identityVersion_.load(std::memory_order_acquire)) {
             clearStableIdentities(outcome.tracks);
-            // FACE-PIPE-017：校验② 只在绘制**之后**才清身份——若不重绘，上面 drawTracks
-            //（本函数内 `drawTracks(processedFrame_, outcome.tracks)`）已画上的认证**绿框**会随
-            // 发布帧发出，而对外视图已变 Unknown，形成同帧「绿框 + AUTH_FAIL Unknown」的自相矛盾。此处
-            // 就地重绘，令**发布帧像素**与对外视图在本帧内一致。放门内，是因为校验② 是发布前最后一道
-            // 判定：撤销必须在 publish 返回前就不残留旧 VERIFIED，重绘必须与清身份同处这一不可分的窗口。
-            // 必须与绘制路径（本函数内 `if (!outcome.tracks.empty()) { processedFrame_ = processedFrame_.clone();
-            // drawTracks(...); }`）同条件：仅人脸帧才 clone 出独立缓冲，重绘才安全；无脸帧
-            // （tracks.empty()）的 renderFrame 仍与输入帧别名（浅拷贝），就地绘制会写共享缓冲、与渲染
-            // 线程并发撕裂（见该处 clone 的理由注释）。故此处**不 clone**——只覆写已 clone 的那块缓冲，
-            // 保持临界区轻量。
-            // ⚠️ 本段**刻意以符号 / 代码片段而非行号作锚点**：本仓已有「注释因行号漂移而失真」的先例
-            //    （见 native_face_bridge.cpp 中同类说明），且本文件刚因增行让旧锚点（1407/1400/1404 等）
-            //    全部失准，本批一并订正。
-            // ⚠️ 不追求像素级还原：drawTracks 对未认证身份用较细线宽（2，认证为 3）且标签更短，故原认证框
-            //    的最外 1px 与更长标签的残余可能留下。本重绘消除的是「被读成已认证」的误导，不是把该区域
-            //    恢复成绘制前的像素——那需要门内 clone，与上面的轻量约束冲突。
-            if (!outcome.tracks.empty()) {
-                drawTracks(outcome.renderFrame, outcome.tracks);
-            }
         }
+        // Task 1.3a：门内按**最终**轨迹绘制一次。校验② 若已把身份清为 Unknown，则直接画红框，
+        // 不会像旧实现那样残留门外先画的 3px 绿框外圈。无脸路径不做任何绘制，renderFrame 仍与
+        // processedFrame_ 别名（零拷贝）；人脸路径复用门外克隆的 drawBuf（临界区内零分配）。
+        outcome.renderFrame = compositeFrame(processedFrame_, outcome.tracks, &drawBuf);
         publisher_->publish(std::move(outcome));
     }
 }
