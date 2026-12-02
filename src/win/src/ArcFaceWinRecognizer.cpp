@@ -1,5 +1,6 @@
 #include "rk_win/ArcFaceWinRecognizer.h"
 #include "rk_win/FaceRecognizer.h"
+#include "NativeLog.h"
 
 using namespace rk_core;
 
@@ -7,7 +8,6 @@ using namespace rk_core;
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <limits>
 
 namespace rk_win {
@@ -77,7 +77,7 @@ bool ArcFaceWinRecognizer::initialize(const std::string& cascadePath, const std:
 
     std::string err;
     if (!embedder_.initialize(embedderCfg_, &err)) {
-        std::cerr << "[ArcFaceWinRecognizer] initialize failed: " << err << std::endl;
+        rklog::logError("ArcFaceWinRecognizer", __func__, "initialize failed: " + err);
         return false;
     }
 
@@ -97,8 +97,8 @@ bool ArcFaceWinRecognizer::initialize(const std::string& cascadePath, const std:
         std::string selfCheckErr;
         auto selfCheck = embedder_.embedAlignedFaceBgr(selfCheckProbe, &selfCheckErr);
         if (!selfCheck.has_value()) {
-            std::cerr << "[ArcFaceWinRecognizer] 初始化自检失败（节点名或模型不可用）: "
-                      << selfCheckErr << std::endl;
+            rklog::logError("ArcFaceWinRecognizer", __func__,
+                            "初始化自检失败（节点名或模型不可用）: " + selfCheckErr);
             return false;
         }
     }

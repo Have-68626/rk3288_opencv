@@ -15,6 +15,9 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         "src/win/src/JsonLite.cpp"
         "src/win/src/WinCrypto.cpp"
         "src/win/src/WinJsonConfig.cpp"
+        "src/win/src/ConfigFileOps.cpp"
+        "src/win/src/ConfigCryptoCodec.cpp"
+        "src/win/src/ConfigValidator.cpp"
         "src/win/src/JsonSchemaValidator.cpp"
         "src/win/src/StructuredLogger.cpp"
         "src/win/src/MfCamera.cpp"
@@ -125,6 +128,9 @@ add_executable(win_face_eval_cli
     "src/win/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
+    "src/win/src/ConfigFileOps.cpp"
+    "src/win/src/ConfigCryptoCodec.cpp"
+    "src/win/src/ConfigValidator.cpp"
     "src/win/src/JsonSchemaValidator.cpp"
     "src/win/src/FaceDetector.cpp"
     "src/win/src/LbphEmbedder.cpp"
@@ -135,6 +141,7 @@ add_executable(win_face_eval_cli
     # ⇒ 本 target 必须一并编译该 TU，否则链接期 LNK2019 未解析外部符号。
     # 此前这两个 CLI 长期缺这一行且 CI 不构建它们，故缺口一直未被发现。
     "src/cpp/src/FileHash.cpp"
+    "src/cpp/src/NativeLog.cpp"
 )
 target_include_directories(win_face_eval_cli PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
@@ -159,6 +166,9 @@ add_executable(win_face_bench_cli
     "src/win/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
+    "src/win/src/ConfigFileOps.cpp"
+    "src/win/src/ConfigCryptoCodec.cpp"
+    "src/win/src/ConfigValidator.cpp"
     "src/win/src/JsonSchemaValidator.cpp"
     "src/win/src/FaceDetector.cpp"
     "src/win/src/LbphEmbedder.cpp"
@@ -167,6 +177,7 @@ add_executable(win_face_bench_cli
     # FaceRecognizer.cpp 调用 rk_wcfr::calculateSHA256（定义在 src/cpp/src/FileHash.cpp 内）
     # ⇒ 本 target 必须一并编译该 TU，否则链接期 LNK2019 未解析外部符号。
     "src/cpp/src/FileHash.cpp"
+    "src/cpp/src/NativeLog.cpp"
 )
 target_include_directories(win_face_bench_cli PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
@@ -190,11 +201,15 @@ add_executable(win_replay_export_cli
     "src/win/tools/win_replay_export_cli.cpp"
     "src/cpp/src/pipeline/ReplayScriptWriter.cpp"
     "src/cpp/src/FileHash.cpp"
+    "src/cpp/src/NativeLog.cpp"
     "src/win/src/WinConfig.cpp"
         "src/win/src/Platform.cpp"
     "src/win/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
+    "src/win/src/ConfigFileOps.cpp"
+    "src/win/src/ConfigCryptoCodec.cpp"
+    "src/win/src/ConfigValidator.cpp"
     "src/win/src/JsonSchemaValidator.cpp"
     "src/win/src/FaceDetector.cpp"
     "src/win/src/LbphEmbedder.cpp"
@@ -235,6 +250,9 @@ add_executable(win_unit_tests
     "tests/win/test_endpoint_registry.cpp"
     "tests/win/test_frame_pipeline_reload.cpp"
     "tests/win/test_win_json_config.cpp"
+    "tests/win/test_win_json_config_validate.cpp"
+    "tests/win/test_win_json_config_recovery.cpp"
+    "tests/win/test_win_json_config_crypto.cpp"
     "tests/win/test_face_database_encryption.cpp"
     "src/win/src/RuntimeBootstrap.cpp"
     "src/win/src/FramePipeline.cpp"
@@ -259,6 +277,9 @@ add_executable(win_unit_tests
     "src/win/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
+    "src/win/src/ConfigFileOps.cpp"
+    "src/win/src/ConfigCryptoCodec.cpp"
+    "src/win/src/ConfigValidator.cpp"
     "src/win/src/JsonSchemaValidator.cpp"
     "src/win/src/FrameProcessor.cpp"
     "src/win/src/SideEffectSink.cpp"

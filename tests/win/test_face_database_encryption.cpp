@@ -75,10 +75,16 @@ bool writeKeyFile(const std::filesystem::path& keyPath, const std::vector<std::u
 
 struct LogCapture {
     std::ostringstream lines;
-    std::streambuf* previous;
+    std::streambuf* previousErr;
+    std::streambuf* previousOut;
 
-    LogCapture() : previous(std::cerr.rdbuf(lines.rdbuf())) {}
-    ~LogCapture() { std::cerr.rdbuf(previous); }
+    // Task 4b：FaceDatabase 的迁移告警已收敛到 rklog（桌面端经 std::cout 输出），
+    // 故同时捕获 cout 与 cerr，保持「告警必须可见」的判据不因日志通道迁移而失效。
+    LogCapture() : previousErr(std::cerr.rdbuf(lines.rdbuf())), previousOut(std::cout.rdbuf(lines.rdbuf())) {}
+    ~LogCapture() {
+        std::cerr.rdbuf(previousErr);
+        std::cout.rdbuf(previousOut);
+    }
 };
 
 }  // namespace

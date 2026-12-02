@@ -1,5 +1,6 @@
 #include "rk_win/FaceDatabase.h"
 
+#include "NativeLog.h"
 #include "rk_win/Platform.h"
 #include "rk_win/WinCrypto.h"
 
@@ -17,7 +18,6 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
-#include <iostream>
 #include <sstream>
 
 namespace rk_win {
@@ -68,7 +68,7 @@ void reportMigrationWarning(MigrationOutcome outcome) {
         default: return;
     }
     // 迁移结果必须可见；仅输出固定结果码，避免路径、人员或底层错误携带的敏感值进入日志。
-    std::cerr << "face_database_migration outcome=" << code << std::endl;
+    rklog::logWarn("FaceDatabase", __func__, std::string("face_database_migration outcome=") + code);
 }
 
 std::string makeHeader() {
