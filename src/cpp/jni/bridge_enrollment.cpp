@@ -61,12 +61,10 @@ JNIEnv* acquireThreadEnv(JavaVM* vm) {
     JNIEnv* env = nullptr;
     const jint st = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
     if (st == JNI_EDETACHED) {
-#ifdef __ANDROID__
+        // 本文件只由 Android 构建（cmake/android.cmake 的 native-lib）与 CI 的 NDK 头语法检查编译，
+        // 两处用的都是 NDK jni.h，其 C++ 重载为 AttachCurrentThread(JNIEnv**, void*)。CI 检查不定义
+        // __ANDROID__，旧代码按平台分支走 void** 会与 NDK 签名不匹配而编译失败（远端实测），故不再分支。
         const jint attached = vm->AttachCurrentThread(&env, nullptr);
-#else
-        // 桌面 JNI 宿主回归使用 JDK 头，其签名与 Android NDK 的 JNIEnv** 不同。
-        const jint attached = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
-#endif
         if (attached != JNI_OK || env == nullptr) return nullptr;
         cache.attachedByUs = true;
     } else if (st != JNI_OK || env == nullptr) {
