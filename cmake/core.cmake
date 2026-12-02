@@ -191,7 +191,7 @@ set(RK_SAFETY_EXCLUDED
     win_face_database_perf
 )
 # 需异常/RTTI 的目标：自身用 try/catch，或依赖 OpenCV 头（flann throw/typeid）
-# P3 ②：win_* 目标（win_local_service/win_camera_face_recognition 等）自身含 try/catch 源，
+# P3 ②：win_* 目标（win_local_service 等）自身含 try/catch 源，
 # 在 clang-cl（-fno-exceptions）下会编译失败；但 clang-cl 未在 CI/项目使用（Windows 均 MSVC），
 # 故不将其列入本列表，仅记录风险——未来启用 clang-cl 时需评估（RW8 低危遗留）。
 set(RK_EXCEPTIONS_REQUIRED

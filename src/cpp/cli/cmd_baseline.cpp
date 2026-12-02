@@ -125,13 +125,11 @@ static std::vector<std::string> listImagesInDir(const std::filesystem::path& dir
     return out;
 }
 
-// NOTE: 与 D3D11Renderer.cpp:percentileFromSorted **用途相同、算法不同**（原注释写「修改时请保持
-// 逻辑一致」，会把人引向「两者应算出同一数值」——不成立，已订正）：
-//   · 本函数 = **nearest-rank**（排序后取 ceil(q*n)-1，含端点），与
-//     RealtimeFacePipeline.cpp 的 percentile95 同族，是本仓 CLI/基准口径的真源；
-//   · D3D11Renderer 版 = **线性插值**（idx=(n-1)*q，在 i0/i1 间按 frac 插值），且 p<=0/>=1 分别
-//     返回 front/back。两者在 n 与 q 相同的情况下给出**不同数值**，不得互相替换或「对齐」。
-// main.cpp 需要独立实现（不依赖 Windows 渲染器）；若要统一，必须同时确认两侧用例与报告口径。
+// NOTE: 本函数 = **nearest-rank**（排序后取 ceil(q*n)-1，含端点），与
+//   RealtimeFacePipeline.cpp 的 percentile95 同族，是本仓 CLI/基准口径的真源。
+//   历史上旧 Win UI 的渲染器（D3D11Renderer，已随 Task 4a-2 下线）用的是**线性插值**
+//   （idx=(n-1)*q，在 i0/i1 间按 frac 插值），两者在 n 与 q 相同时会给出**不同数值**——
+//   不要据此再引入或「对齐」线性插值实现；若要统一，必须先确认报告口径与既有基准结论。
 static double percentileNearestRank(std::vector<double> v, double q) {
     if (v.empty()) return 0.0;
     if (q <= 0.0) q = 0.0;

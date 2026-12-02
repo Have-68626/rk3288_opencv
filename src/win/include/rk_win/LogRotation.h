@@ -13,7 +13,8 @@ namespace rk_win {
 // 的既有档位，返回实际删除个数。
 //
 // ── 为什么需要它 ──
-// 三个日志器（StructuredLogger / EventLogger / RenderMetricsLogger）的轮转循环都只做
+// 两个日志器（StructuredLogger / EventLogger；旧版 UI 的 RenderMetricsLogger 已随 Task 4a-2 下线）
+// 的轮转循环都只做
 // `path.(i) → path.(i+1)` 的**迁移**，起点是 `maxRollFiles - 1`。于是 `maxRollFiles` 一旦被
 // 运维从大调小（例如 20 → 3），索引 4…20 的既有档位**再也不会被任何一次轮转触及** ⇒ 永久滞留
 // 在磁盘上。后果是「maxFileBytes × (maxRollFiles + 1)」这条**预算记账在收缩之后不再成立**

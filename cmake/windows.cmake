@@ -116,102 +116,6 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
     endif()
 endif()
 
-if(RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION_UI)
-    add_executable(win_camera_face_recognition WIN32
-        "src/win/app/win_camera_face_recognition_main.cpp"
-        "src/win/src/WinConfig.cpp"
-        "src/win/src/Platform.cpp"
-        "src/win/src/PlatformNet.cpp"
-        "src/win/src/JsonLite.cpp"
-        "src/win/src/WinCrypto.cpp"
-        "src/win/src/WinJsonConfig.cpp"
-        "src/win/src/JsonSchemaValidator.cpp"
-        "src/win/src/StructuredLogger.cpp"
-        "src/win/src/MfCamera.cpp"
-        "src/win/src/FaceDetector.cpp"
-        "src/win/src/LbphEmbedder.cpp"
-        "src/win/src/FaceDatabase.cpp"
-        "src/win/src/FaceRecognizer.cpp"
-        "src/win/src/DnnSsdFaceDetector.cpp"
-        "src/win/src/OverlayRenderer.cpp"
-        "src/win/src/FacesJson.cpp"
-        "src/win/src/HttpFacesServer.cpp"
-        "src/win/src/StreamSessionRunner.cpp"
-        "src/win/src/StreamSession.cpp"
-        "src/win/src/HttpFacesServerPath.cpp"
-        "src/win/src/HttpFacesPoster.cpp"
-        "src/win/src/AbcTestRunner.cpp"
-        "src/win/src/FramePipeline.cpp"
-        "src/win/src/CameraSource.cpp"
-        "src/win/src/FrameProcessor.cpp"
-        "src/win/src/SideEffectSink.cpp"
-        "src/win/src/RuntimeBootstrap.cpp"
-        "src/win/src/EndpointRegistry.cpp"
-        "src/win/src/DisplaySettings.cpp"
-        "src/win/src/D3D11Renderer.cpp"
-        "src/win/src/RenderMetricsLogger.cpp"
-        "src/win/src/EventLogger.cpp"
-        "src/win/src/JsonEndpointHandlers.cpp"
-    )
-
-    target_include_directories(win_camera_face_recognition PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
-    )
-
-    target_compile_definitions(win_camera_face_recognition PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-    if(MSVC)
-        target_compile_options(win_camera_face_recognition PRIVATE /utf-8)
-    endif()
-
-    target_link_libraries(win_camera_face_recognition
-        ${RK_OPENCV_FULL_LIBS}
-        mfplat
-        mfreadwrite
-        mfuuid
-        mf
-        ole32
-        oleaut32
-        shlwapi
-        comctl32
-        user32
-        gdi32
-        shell32
-        d3d11
-        dxgi
-        dxguid
-        d3dcompiler
-        psapi
-        ws2_32
-        winhttp
-        bcrypt
-        crypt32
-    )
-
-    add_custom_command(TARGET win_camera_face_recognition POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-                ${CMAKE_CURRENT_SOURCE_DIR}/src/win/app/webroot
-                $<TARGET_FILE_DIR:win_camera_face_recognition>/webroot
-        COMMENT "Copy webroot for local HTTP static hosting"
-    )
-
-    # models/ 拷贝：与上方 win_local_service 的同名块保持一致（完整理由与该处的配置期守卫、
-    # 收益边界说明见其注释，此处不再复述以免两处漂移）。
-    # 简言之：`models/*` 为 gitignore 的二进制目录，开发机上可能不存在 ⇒ 必须先判存在再拷，
-    # 否则 copy_directory 会让构建失败；`if(EXISTS ...)` 是配置期求值，若 configure 时该目录不存在
-    # 则本 POST_BUILD 步骤不会被注册，需重新 configure 才会生效。
-    # ⚠️ 收益边界（如实）：本项**不会**让默认 ArcFace 权重变可用——`models/` 内并没有
-    #    `arcface_w600k_r50.onnx`（默认路径在 WinJsonConfig.cpp 指向它）。
-    if(RK_COPY_DEV_MODELS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/models")
-        add_custom_command(TARGET win_camera_face_recognition POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-                    ${CMAKE_CURRENT_SOURCE_DIR}/models
-                    $<TARGET_FILE_DIR:win_camera_face_recognition>/models
-            COMMENT "Copy models dir (best-effort) for win_camera_face_recognition UI"
-        )
-    endif()
-endif()
-
 # ── Windows CLI 工具 ──
 
 add_executable(win_face_eval_cli
@@ -366,12 +270,6 @@ add_executable(win_unit_tests
     # test_event_logger.cpp 要真正链接 EventLogger 的实现（轮转逻辑在 .cpp 内）。此前 win_unit_tests
     # 只编了 StructuredLogger.cpp —— 缺这一行会 LNK2019（EventLogger 的符号未解析）。
     "src/win/src/EventLogger.cpp"
-    # test_log_rotation.cpp 的 C 组要真正链接 RenderMetricsLogger 的实现（轮转逻辑在 .cpp 内）。
-    # 缺这一行会 LNK2019（RenderMetricsLogger::open / append 的符号未解析）。
-    # ⚠️ 该 .cpp 另需 psapi（GetProcessMemoryInfo —— 本 target 已链接）与 **dxgi**
-    #    （CreateDXGIFactory1，用于 gpuMemoryBytesBestEffort）——dxgi 已加入下方 target_link_libraries，
-    #    详见该处的实测更正说明。
-    "src/win/src/RenderMetricsLogger.cpp"
 )
 target_include_directories(win_unit_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
@@ -399,8 +297,7 @@ target_compile_definitions(win_unit_tests PRIVATE RK_TEST_SOURCE_ROOT="${CMAKE_C
 # 测试接缝编译期开关（FACE-CLEAN-019 同族，2026-09-29 项 B）：WinJsonConfigStore 的
 # setReloadTestHookForTesting / setRotateTestHookForTesting 两枚 std::function setter 与成员**仅**在
 # 定义了 RK_ENABLE_TEST_SEAMS 时参与编译（见 src/win/include/rk_win/WinJsonConfig.h）。其唯一测试调用点
-# tests/win/test_win_json_config.cpp 属本 target，故只在此定义。生产 target（win_local_service /
-# win_camera_face_recognition）不定义 ⇒ 两个 setter 与成员在生产二进制里**不存在**，误用是**编译错误**。
+# tests/win/test_win_json_config.cpp 属本 target，故只在此定义。生产 target（win_local_service）不定义 ⇒ 两个 setter 与成员在生产二进制里**不存在**，误用是**编译错误**。
 # 使用边界由 cmake/core.cmake 的 rk_assert_test_seam_boundary() 双向钉死（whitelist 已含 win_unit_tests）。
 # ⚠️ 复用 RK_ENABLE_TEST_SEAMS（而非自创宏）是刻意的：本仓只有这一套“测试接缝宏 + 配置期边界断言”机制，
 #    照既有范式可让边界断言自动覆盖本 target，无需另写一套。副作用：该宏在 core_gtest_tests 上原本还
@@ -419,13 +316,6 @@ target_link_libraries(win_unit_tests
     bcrypt
     crypt32
     ws2_32
-    # RenderMetricsLogger.cpp 的 gpuMemoryBytesBestEffort 调 CreateDXGIFactory1（见该 .cpp 的
-    # 该函数）；psapi 侧（GetProcessMemoryInfo）由既有链接面提供。缺 dxgi 会 LNK2019 + LNK1120。
-    # ⚠️ 实测更正：曾据「Release 下 /OPT:REF 会丢弃未被引用的 gpuMemoryBytesBestEffort COMDAT」
-    #   断言此处**无需** dxgi —— **该断言经真实构建证伪**（Release + VS2022 下确实报
-    #   `无法解析的外部符号 CreateDXGIFactory1`）。该函数是非 inline 的外部符号，不构成本可被
-    #   /OPT:REF 剥离的 COMDAT，故无论 Release / Debug 都必须显式链接。
-    dxgi
 )
 add_test(NAME win_unit_tests COMMAND win_unit_tests)
 # 超时保护：win_unit_tests 内的多线程 / 真实 socket 用例若阻塞，会**无限挂起** ctest，
@@ -486,9 +376,6 @@ add_test(NAME win_face_database_perf COMMAND win_face_database_perf)
 if(TARGET win_local_service)
     install(TARGETS win_local_service RUNTIME DESTINATION bin)
 endif()
-if(TARGET win_camera_face_recognition)
-    install(TARGETS win_camera_face_recognition RUNTIME DESTINATION bin)
-endif()
 if(TARGET rk3288_cli)
     install(TARGETS rk3288_cli RUNTIME DESTINATION bin)
 endif()
@@ -508,7 +395,7 @@ if(TARGET win_replay_export_cli)
     install(TARGETS win_replay_export_cli RUNTIME DESTINATION bin)
 endif()
 
-# profile 装配链供服务、旧版 UI 与同源单测复用；未启用 ncnn 时明确报告 build_disabled。
+# profile 装配链供服务与同源单测复用；未启用 ncnn 时明确报告 build_disabled。
 set(RK_WINDOWS_PROFILE_SOURCES
     "src/win/src/ProfileWinRecognizer.cpp"
     "src/cpp/src/FaceRuntimeProfile.cpp"
@@ -518,7 +405,7 @@ set(RK_WINDOWS_PROFILE_SOURCES
     "src/cpp/src/pipeline/FacePostProcessor.cpp"
     "src/cpp/src/adapters/ScrfdNcnnAdapter.cpp"
     "src/cpp/src/adapters/ArcFaceAdapter.cpp")
-foreach(profile_target win_local_service win_camera_face_recognition win_unit_tests)
+foreach(profile_target win_local_service win_unit_tests)
     if(TARGET ${profile_target})
         target_sources(${profile_target} PRIVATE ${RK_WINDOWS_PROFILE_SOURCES})
         target_compile_definitions(${profile_target} PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
@@ -527,11 +414,4 @@ foreach(profile_target win_local_service win_camera_face_recognition win_unit_te
         endif()
     endif()
 endforeach()
-if(TARGET win_camera_face_recognition)
-    target_sources(win_camera_face_recognition PRIVATE
-        "src/win/src/ArcFaceWinRecognizer.cpp"
-        "src/cpp/src/ArcFaceEmbedder.cpp"
-        "src/cpp/src/FileHash.cpp"
-        "src/cpp/src/NativeLog.cpp")
-endif()
 target_sources(win_unit_tests PRIVATE "tests/win/test_profile_runtime.cpp")

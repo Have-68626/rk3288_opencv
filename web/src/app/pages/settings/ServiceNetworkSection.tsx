@@ -32,7 +32,7 @@ export function ServiceNetworkSection({ section }: { section: 'http' | 'log' }) 
       <Form.Item
         label="单文件最大字节数"
         name={['log', 'maxFileBytes']}
-        tooltip="声明上界 1 GiB；生效上界 64 MiB —— 运行期按四份文件集（recognition.csv / recognition.jsonl / event_log.jsonl，以及旧版 UI 目标的 render_metrics.jsonl）合计 512 MiB 的总预算只钳不拒地下调（单份均分额 128 MiB，本键取其一半）。填更大的值不会报错，只会被下调并告警（configStatus 转 degraded）；后端返回的是钳后生效值。"
+        tooltip="声明上界 1 GiB；生效上界 64 MiB —— 运行期按 4 份文件集（recognition.csv / recognition.jsonl / event_log.jsonl，另 1 份为历史扩展预留；旧版 UI 的 render_metrics.jsonl 已随该目标下线）合计 512 MiB 的总预算只钳不拒地下调（单份均分额 128 MiB，本键取其一半）。填更大的值不会报错，只会被下调并告警（configStatus 转 degraded）；后端返回的是钳后生效值。"
       >
         <InputNumber min={1024} max={1024 * 1024 * 1024} style={{ width: '100%' }} />
       </Form.Item>

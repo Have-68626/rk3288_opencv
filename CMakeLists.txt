@@ -44,7 +44,6 @@ option(RK_BUILD_CORE_UNIT_TESTS "Build core unit tests" ON)
 
 option(RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION "Build Windows Camera Face Recognition Test System" ON)
 option(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE "Build Windows Local Web Service (no Win32 UI)" ON)
-option(RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION_UI "Build legacy Win32 UI app (rollback only)" OFF)
 
 # ── MPP 检测 ──────────────────────────────────────
 if(RK_ENABLE_MPP)
@@ -91,7 +90,7 @@ set(RK_COMMON_DEFS RK_HAVE_MPP=${RK_HAVE_MPP} RK_HAVE_QUALCOMM=${RK_HAVE_QUALCOM
 # Collect non-test engine target names for per-target include/dep application
 set(RK_ENGINE_TARGETS
     core_unit_tests rk3288_cli opencv_verify_cli native-lib
-    win_local_service win_camera_face_recognition
+    win_local_service
     face_infer_unit_tests ncnn_precision_test
     inference_bench_cli win_face_eval_cli win_face_bench_cli win_replay_export_cli
     win_unit_tests win_face_database_perf

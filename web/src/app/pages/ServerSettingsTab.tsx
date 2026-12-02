@@ -146,7 +146,7 @@ export function ServerSettingsTab() {
   // 归一化（哨兵/全 `*` 折回 baseline、删空 = 显式清空）+ 最小 patch + 提交与提示的**编排**都在
   //   makeSettingsSubmitHandler 内；本文件不再直接调用 buildSettingsSubmission，只经上方 effects 提供副作用。
   //
-  // Task 2.3：面板内容已按域拆入 settings/ 下四个受控子组件（只渲染 panel 内容，Form 上下文由本文件的
+  // Stage 3：面板内容已按域拆入 settings/ 下四个受控子组件（只渲染 panel 内容，Form 上下文由本文件的
   //   <Form> 提供）。**不添加 Collapse 的 forceRender**：本页提交读的是整份 store（见上），未展开面板
   //   无需挂载即可随 diffPatch 正确提交；强行全量挂载会改变既有惰性渲染语义。
 

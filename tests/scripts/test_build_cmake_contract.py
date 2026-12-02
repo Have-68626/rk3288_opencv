@@ -37,7 +37,7 @@ def copy_fixture(source, directory, enabled, target='win_local_service'):
 
 @pytest.mark.skipif(sys.platform != 'win32' or not shutil.which('cmake') or not shutil.which('ninja'), reason='需要本地Windows CMake和Ninja')
 @pytest.mark.parametrize('enabled,expected', [(None, True), (True, True), (False, False)])
-@pytest.mark.parametrize('target', ['win_local_service', 'win_camera_face_recognition'])
+@pytest.mark.parametrize('target', ['win_local_service'])
 def test_production_model_copy_switch(tmp_path, enabled, expected, target):
     source = (ROOT / 'cmake/windows.cmake').read_text(encoding='utf-8')
     assert copy_fixture(source, tmp_path / 'fixture', enabled, target) == expected

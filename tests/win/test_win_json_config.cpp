@@ -1973,15 +1973,11 @@ bool test_config_lbph_threshold_over_physical_max_clamped() {
 // ─────────────────────────────────────────────────────────────────────────────
 // FACE-CONFIG-017（S-3）：log 段的 maxFileBytes × maxRollFiles 超总预算时**就地钳制并告警**。
 //
-// 口径（本批由「×2 份文件集」订正为「×3 份」，再由「×3」订正为「×4」）：落盘总量 =
-// maxFileBytes × (maxRollFiles + 1)，而落盘面为**最多 4 份**文件集 —— recognition.csv 与
-// recognition.jsonl（StructuredLogger）、**event_log.jsonl**（EventLogger **复用同一对上限、同一目录**，
-// 三份由 win_local_service 写），以及 **render_metrics.jsonl**（RenderMetricsLogger，**仅旧版 UI 目标**
-// win_camera_face_recognition 写）⇒ 实占磁盘为上式 ×4，且四份**合计**受 kLogBudgetBytes = 512 MiB
-// 总预算约束（单份均分额 kLogPerSetBudgetBytes = kLogBudgetBytes / 4 = 134217728 B = 128 MiB）。
-// ⚠️ 除数取 4 而非 3 的推导见 WinConfig.h 的 kLogFileSetCount：两个可执行体写入的份数不同
-// （服务 3 份、旧版 UI 4 份），而 maxFileBytes / maxRollFiles 是**同一份 config.json 的两个键**、
-// 被两者共用 ⇒ 预算要成立就必须按**写得多**的那个分配。
+// 口径（Task 4a-2 后）：落盘总量 = maxFileBytes × (maxRollFiles + 1)；预算分母维持 **4 份**文件集
+// —— 服务进程实际写 recognition.csv、recognition.jsonl（StructuredLogger）与 event_log.jsonl
+// （EventLogger **复用同一对上限、同一目录**）= 3 份，第 4 份为历史扩展预留（旧版 UI 的
+// render_metrics.jsonl 已随该目标下线）。分母保持 4 是为让既有 config.json 的钳制结果不变
+// （kLogPerSetBudgetBytes = kLogBudgetBytes / 4 = 134217728 B = 128 MiB）。
 // schema 允许 1 GiB × 1001 ⇒ 乘以 4 份后最坏约 4 TiB ⇒ 可通过配置造成磁盘耗尽。
 // 判别点：删掉 normalizeLogBudgetKeys（或钳制函数退化为恒等）⇒ store.current() 仍是 1 GiB / 1000
 // ⇒ **值断言先行变红**（预算断言在其后，因 `return false` 短路而**不会被观测到**——两句是一起被该

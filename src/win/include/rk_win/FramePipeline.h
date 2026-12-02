@@ -62,15 +62,12 @@ struct RenderState {
     int stride = 1;
     std::uint64_t timestamp100ns = 0;
     // 人类可读的运行状态 / 告警文本（在 FramePipeline.cpp 内多处写入）。
-    // ⚠️ 如实口径（本次修复订正；原注释称「该字段**写而不读**——三处 tryGetRenderState 调用点都只
-    //    取帧、丢弃本字段，故装配告警**从不上线**」，**不实**）：全仓 tryGetRenderState 共 **4** 处
-    //    调用点，其中 3 处确实只取帧、丢弃本字段（JsonEndpointHandlers 的 handlePreviewJpg、
-    //    StreamSession 的帧提供器、AbcTestRunner），但**第 4 处会读它**——
-    //    win_camera_face_recognition_main.cpp 的 WM_TIMER 渲染分支（约 :1085-1093）里
-    //    `if (!rs.status.empty())` 把该文本拼进窗口标题（节流 250 ms）⇒ 本字段承载的装配告警在
-    //    **相机 UI 应用**里确实上线（只是不上 Web / health 通道）。
-    //    装配失败的正规发布通道另有下方的 DegradedState（经 /api/v1/health 只读发布），二者并列、
-    //    不替代；**不要**据旧注释以为本字段没有任何消费者，也不要以为它有统一的对外通道。
+    // ⚠️ 如实口径（Task 4a-2 后）：全仓 tryGetRenderState 共 **3** 处调用点，均只取帧、丢弃本字段
+    //    （JsonEndpointHandlers 的 handlePreviewJpg、StreamSession 的帧提供器、AbcTestRunner）；
+    //    原第 4 处消费者（旧版 UI `win_camera_face_recognition_main.cpp` 的 WM_TIMER 窗口标题）已随
+    //    该目标下线 ⇒ 本字段当前**写而不读**。
+    //    装配失败的正规发布通道是下方的 DegradedState（经 /api/v1/health 只读发布）；不要据旧注释
+    //    以为本字段仍有消费者，也不要为它新增对外通道而不先确认需求。
     std::string status;
 };
 
