@@ -130,8 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `native-lib.cpp` `sendRecognitionResult` 添加 ExceptionCheck（CR-07 ✅）
   - `Engine.cpp` 移除 `const_cast`，NV21 → BGR 改用本地副本（CR-03 ✅）
   - `Engine.cpp` `thread_local cv::Mat` 改为局部变量（CR-05 ✅）
-  - `web/http.ts` 缓存命中/API 响应添加 `isValidEnvelope` 运行时校验（CR-10/CR-11 ✅）
-  - `web/AppStore.tsx` `patch: unknown` 改为 `patch: Partial<ServerSettingsDoc>`（CR-12 ✅）
+  - Web 前端 HTTP 封装（历史路径 web/http.ts，现为 `web/src/app/api/http.ts`）缓存命中/API 响应添加 `isValidEnvelope` 运行时校验（CR-10/CR-11 ✅）
+  - Web 前端状态仓库（历史路径 web/AppStore.tsx，现为 `web/src/app/state/AppStore.tsx`）`patch: unknown` 改为 `patch: Partial<ServerSettingsDoc>`（CR-12 ✅）
 
 ### Refactored
 - **HttpFacesServer**: 端点注册表 + 流式会话抽象，`handleApi()` 从 348 行缩减至 24 行，总计 -343 行（`3c576bc`）
@@ -149,10 +149,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Model_Inventory.md`（内容已合并至 `CREDITS.md` 模型台账部分）
   - `win_cmake.txt` / `win_cmake2.txt`（CMake 代码已整合至 `CMakeLists.txt`）
   - `test_json.sh`（临时测试脚本）
-  - `docs/芯片调度优化与架构分析报告.md`（学术论文，与项目无关）
-  - `docs/ARM 平台加速方案与 OpenCV.md`（与 `acceleration_study.md` 重复）
-  - `docs/refactor-insights-audit-2026-05-16.md`（临时审计产物）
-  - `docs/perf/stutter-investigation-report.md`（临时调试产物）
+  - docs/芯片调度优化与架构分析报告.md（学术论文，与项目无关；历史路径，已删除）
+  - docs/ARM 平台加速方案与 OpenCV.md（与 `acceleration_study.md` 重复；历史路径，已删除）
+  - docs/refactor-insights-audit-2026-05-16.md（临时审计产物；历史路径，已删除）
+  - docs/perf/stutter-investigation-report.md（临时调试产物；历史路径，已删除）
   - `docs/documents/` 目录（重构洞察笔记，已归档）
   - `docs/superpowers/plans/` 目录（AI Agent 执行计划，已归档）
 
@@ -298,7 +298,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `07_camerax_jni_bridge.java`: Android CameraX 与 JNI 桥接实现零拷贝预览。
   - `07_jni_yuv_processor.cpp`: Native C++ 处理 CameraX YUV 流。
 - **Architecture**: 在 `DEVELOP.md` 中新增混合架构 (CameraX + Native) 章节。
-- **Checklists**: 新增 `docs/checklist/acceptance.md`，涵盖开发、测试与发布阶段验收清单。
+- **Checklists**: 新增验收清单 docs/checklist/acceptance.md（历史路径，已于后续清理中移除），涵盖开发、测试与发布阶段验收清单。
 - **Quick Start**: 在 `DEVELOP.md` 中新增快速开始脚本指南与依赖矩阵。
 
 ### Removed
