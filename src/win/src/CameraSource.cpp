@@ -220,7 +220,7 @@ std::vector<CameraDevice> enumerateCameraDevices() {
     for (int i = 0; i < 64; ++i) {
         const std::filesystem::path path = "/dev/video" + std::to_string(i);
         // 只读、非阻塞打开；ScopedFd 保证每个节点在继续前关闭。
-        rk_core::ScopedFd fd(::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+        rk_core::ScopedFd fd = rk_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (!fd) continue;
 
         v4l2_capability capability{};

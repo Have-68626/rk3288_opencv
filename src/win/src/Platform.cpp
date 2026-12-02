@@ -135,7 +135,7 @@ bool replaceFileWriteThrough(const std::filesystem::path& src,
     int syncErr = 0;
     {
         // 局部作用域强制「fsync → 关闭 fd → rename」顺序：守卫析构先于 rename 执行。
-        rk_core::ScopedFd srcFd(::open(src.c_str(), O_RDONLY | O_CLOEXEC));
+        rk_core::ScopedFd srcFd = rk_core::ScopedFd::open(src.c_str(), O_RDONLY | O_CLOEXEC);
         if (!srcFd) {
             errOut = std::string("open(src) 失败: ") + std::strerror(errno);
             return false;
@@ -153,7 +153,7 @@ bool replaceFileWriteThrough(const std::filesystem::path& src,
     }
     const auto parent = dst.parent_path();
     const std::string dir = parent.empty() ? std::string(".") : parent.string();
-    rk_core::ScopedFd dirFd(::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    rk_core::ScopedFd dirFd = rk_core::ScopedFd::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dirFd) {
         ::fsync(dirFd.get());
     }

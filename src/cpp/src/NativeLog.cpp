@@ -32,7 +32,6 @@
 #define O_WRONLY _O_WRONLY
 #define O_APPEND _O_APPEND
 #define O_RDWR _O_RDWR
-#define open _open
 #define write _write
 #define close _close
 #define unlink _unlink
@@ -132,7 +131,7 @@ void ensureFileOpen(const std::string& dir, rk_core::ScopedFd& fd) {
         ensureDir(dir);
         rotateIfNeeded(dir);
         std::string path = joinPath(dir, g_fileName.c_str());
-        fd.reset(open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND, 0660));
+        fd = rk_core::ScopedFd::open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND, 0660);
     }
 }
 

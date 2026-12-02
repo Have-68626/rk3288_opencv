@@ -30,3 +30,38 @@ def test_comments_strings_and_wrapper_body_are_not_false_positives(source):
 def test_unclosed_wrapper_is_visible_instead_of_silent_exemption():
     from testing.raii import scan
     assert scan('class ScopedWindowLock { void f(){ ANativeWindow_lock(w,b,0); }')[0]['reason']=='UNCLOSED_SCOPE'
+
+
+# Task 5c-1：文件句柄与 POSIX fd 族；成员方法/声明不误报，裸调用必报，同族包装体放行。
+def test_member_calls_are_not_bare():
+    from testing.raii import scan
+    src='void g(){ cap_.open(dev); obj->close(); file.open("x"); events.open(dir,1,2); }'
+    assert scan(src)==[]
+
+
+def test_bare_file_handle_and_posix_fd_are_reported():
+    from testing.raii import scan
+    src='void g(){ std::fopen("a","r"); std::fclose(f); int fd = ::open("/x",0); close(fd); }'
+    assert sorted(x['reason'] for x in scan(src))==[
+        'BARE_FILE_HANDLE','BARE_FILE_HANDLE','BARE_POSIX_FD','BARE_POSIX_FD']
+
+
+def test_wrappers_allow_same_family_only():
+    from testing.raii import scan
+    src='class ScopedFile { void f(){ std::fopen("a","r"); std::fclose(p); } }; void g(){ std::fopen("a","r"); }'
+    r=scan(src)
+    assert len(r)==1 and r[0]['reason']=='BARE_FILE_HANDLE'
+    src2='class ScopedFd { void f(){ int fd=::open("x",0); ::close(fd); } }; void g(){ int fd=::open("x",0); }'
+    r2=scan(src2)
+    assert len(r2)==1 and r2[0]['reason']=='BARE_POSIX_FD'
+
+
+def test_cross_family_wrapper_does_not_exempt():
+    from testing.raii import scan
+    assert len(scan('class ScopedFd { void f(){ std::fopen("a","r"); } };'))==1
+
+
+def test_declarations_and_qualified_definitions_are_not_calls():
+    from testing.raii import scan
+    src='class A { CameraOpenResult open(int w); }; bool MppDecoder::open(const std::string& p){ return true; }'
+    assert scan(src)==[]

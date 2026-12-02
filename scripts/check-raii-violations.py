@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""检查跟踪文件或改动文件内的Android裸锁调用；不覆盖open/close等其他族。"""
+"""检查生产目录内的裸锁/裸 fopen/裸 open 调用；仅词法判据，不证明资源配对。"""
 from pathlib import Path
 import subprocess
 import sys
 from audit._common import Parser
 from testing.raii import scan
+
+SCAN_ROOTS = ("src/cpp/", "src/win/")
+SKIP_PREFIXES = ("src/win/third_party/",)
 
 
 def main():
@@ -22,6 +25,10 @@ def main():
         names.update(subprocess.check_output(command,cwd=root).decode('utf-8').strip('\0').split('\0'))
     violations=0;count=0
     for name in sorted(names):
+        if not name.replace("\\", "/").startswith(SCAN_ROOTS):
+            continue
+        if name.replace("\\", "/").startswith(SKIP_PREFIXES):
+            continue
         path=root/name
         if path.suffix.lower() not in ('.cpp','.cc','.cxx','.h','.hpp') or not path.exists():continue
         if path.resolve()!=path.absolute() or not path.is_file():
@@ -30,7 +37,7 @@ def main():
         for item in scan(path.read_text(encoding='utf-8-sig')):
             print(f"{name}:{item['line']} {item['reason']}")
             violations+=1
-    print(f'RAII_SCAN files={count} violations={violations} scope=android_window_bitmap_lexical')
+    print(f'RAII_SCAN files={count} violations={violations} scope=android_window_bitmap+file_handle+posix_fd_lexical')
     return 1 if violations else 0
 
 

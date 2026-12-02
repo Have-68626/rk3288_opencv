@@ -26,6 +26,12 @@ public:
 
     std::FILE* get() const noexcept { return fp_; }
 
+    // Task 5c-1：静态打开工厂。本类是**唯一**允许直接调用 std::fopen 的包装作用域；
+    // 其余调用点须经该工厂，使 `scripts/testing/raii.py` 的裸 fopen/fclose 扫描可收敛到 0。
+    static ScopedFile open(const char* path, const char* mode) noexcept {
+        return ScopedFile(std::fopen(path, mode));
+    }
+
     void reset(std::FILE* fp = nullptr) noexcept {
         if (fp_) std::fclose(fp_);
         fp_ = fp;

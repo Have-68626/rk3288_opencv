@@ -101,7 +101,7 @@ bool MppDecoder::open(const std::string& filePath) {
     }
 
 #if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
-    mpp_->fileHandle.reset(std::fopen(filePath.c_str(), "rb"));
+    mpp_->fileHandle = rk_core::ScopedFile::open(filePath.c_str(), "rb");
     if (!mpp_->fileHandle) {
         rklog::logError("MppDecoder", "open", "Failed to open file: " + filePath);
         return false;

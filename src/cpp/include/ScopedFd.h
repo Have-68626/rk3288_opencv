@@ -6,6 +6,7 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -31,6 +32,23 @@ public:
 
     int get() const noexcept { return fd_; }
 
+    // Task 5c-1：静态打开工厂。POSIX 用 ::open、Windows 用 _open；flags/mode 语义与各平台
+    // 原生接口一致（O_CREAT 时必须用三参重载）。本类是**唯一**允许直接调用原生 open 的包装作用域。
+    static ScopedFd open(const char* path, int flags) noexcept {
+#if defined(_WIN32)
+        return ScopedFd(::_open(path, flags));
+#else
+        return ScopedFd(::open(path, flags));
+#endif
+    }
+    static ScopedFd open(const char* path, int flags, int mode) noexcept {
+#if defined(_WIN32)
+        return ScopedFd(::_open(path, flags, mode));
+#else
+        return ScopedFd(::open(path, flags, mode));
+#endif
+    }
+
     void reset(int fd = -1) noexcept {
         if (fd_ >= 0) {
 #if defined(_WIN32)
@@ -43,6 +61,14 @@ public:
     }
 
     explicit operator bool() const noexcept { return fd_ >= 0; }
+
+    // Task 5c-1：交出所有权（不关闭），用于把 fd 存入以 uintptr_t 表达的长生命周期句柄
+    // （如 StaticFileRoot 的根目录 fd）。调用方随后必须自行关闭。
+    int release() noexcept {
+        const int fd = fd_;
+        fd_ = -1;
+        return fd;
+    }
 
 private:
     int fd_ = -1;
