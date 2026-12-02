@@ -48,6 +48,8 @@ add_executable(linux_local_service
     "src/win/src/HttpFacesServerPath.cpp"
     "src/win/src/HttpFacesPoster.cpp"
     "src/win/src/FramePipeline.cpp"
+    "src/win/src/CameraSwitchCoordinator.cpp"
+    "src/win/src/RuntimeReloadCoordinator.cpp"
     "src/win/src/FrameProcessor.cpp"
     "src/win/src/SideEffectSink.cpp"
     "src/win/src/RuntimeBootstrap.cpp"
