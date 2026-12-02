@@ -315,24 +315,20 @@ function diffHead(repoRoot, frozenSha) {
 function printHelp() {
   process.stdout.write(
     [
-      "用法：node scripts/check-plan-freshness.js [--plan <abs path>] [--repo-root <dir>] [--quiet]",
+      "用法：node scripts/check-plan-freshness.js --plan <abs path> [--repo-root <dir>] [--quiet]",
       "",
-      "  --plan       计划清单路径（默认 C:\\Users\\19842\\.claude\\plans\\pending-only-2026-09-25.md）",
+      "  --plan       计划清单路径（**必填**；不再提供个人目录默认值）",
       "  --repo-root  仓库根（默认脚本所在目录的父目录）",
       "  --quiet      只打印汇总，不打印逐条结果",
       "",
-      "退出码：0 = 跑完（含存在 STALE/UNKNOWN）；1 = 执行性错误。",
+      "退出码：0 = 跑完（含存在 STALE/UNKNOWN）；1 = 执行性错误（含缺 --plan）。",
       "",
     ].join("\n")
   );
 }
 
-function resolveDefaultPlan() {
-  return "C:\\Users\\19842\\.claude\\plans\\pending-only-2026-09-25.md";
-}
-
 function main() {
-  let planPath = resolveDefaultPlan();
+  let planPath = null;
   let repoRoot = path.resolve(__dirname, "..");
   let quiet = false;
 
@@ -354,6 +350,12 @@ function main() {
       printHelp();
       process.exit(1);
     }
+  }
+
+  if (!planPath) {
+    process.stderr.write("缺少必填参数 --plan <path>\n");
+    printHelp();
+    process.exit(1);
   }
 
   if (!fs.existsSync(planPath)) {

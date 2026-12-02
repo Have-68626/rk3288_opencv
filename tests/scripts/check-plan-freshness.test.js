@@ -191,3 +191,13 @@ test("端到端（合成夹具）：解析 + 判定 + 汇总的串通", () => {
   assert.deepEqual(s, { ok: 2, stale: 1, unknown: 0, total: 3 });
   assert.equal(parseFreshnessBlock(md).verified_at_head.length, 40);
 });
+
+// Task 5b（P-TOOL-02）：CLI 不再使用个人目录默认值；缺少 --plan 必须报错退出（exit 1）。
+test("CLI：未传 --plan 报错并退出 1", () => {
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const script = path.join(__dirname, "..", "..", "scripts", "check-plan-freshness.js");
+  const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--plan/);
+});
