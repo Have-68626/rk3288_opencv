@@ -1,7 +1,9 @@
 """轻量C++词法边界检查，不证明资源配对或对象生命周期正确。
 
-Task 5c-1：按资源族拆分规则与包装作用域（同族包装体内放行），支持 FILE_HANDLE 与 POSIX_FD；
-词法器识别 `.`/`->`/`::`，成员方法调用（`cap_.open(...)`）与声明（`Type::open(...)`）不误报。
+Task 5c-1/5c-2：按资源族拆分规则与包装作用域（同族包装体内放行），覆盖 ANDROID_LOCK、
+FILE_HANDLE、POSIX_FD 与 SOCKET_HANDLE；词法器识别 `.`/`->`/`::`，成员方法调用与声明不误报。
+包装作用域有两类：同族包装类（`ScopedFile`/`ScopedFd`/`SocketGuard`…）与包装函数
+（`closeSocket` 的实现体内允许调用其底层 `closesocket`/`::close`）。
 """
 import re
 
@@ -11,10 +13,15 @@ FAMILIES={
                           {'ScopedWindowLock','ScopedBitmapLock'}),
     'BARE_FILE_HANDLE': ({'fopen','fclose'}, {'ScopedFile'}),
     'BARE_POSIX_FD': ({'open','close','_open','_close'}, {'ScopedFd'}),
+    'BARE_SOCKET_HANDLE': ({'socket','closesocket','closeSocket'}, {'SocketGuard'}),
 }
 WRAPPER_FAMILY={wrapper:family for family,(_,wrappers) in FAMILIES.items() for wrapper in wrappers}
 SYMBOL_FAMILY={symbol:family for family,(symbols,_) in FAMILIES.items() for symbol in symbols}
+# 包装函数的实现体内允许调用其底层原语；closeSocket 在两个平台分别落到 closesocket 与 ::close。
+FUNCTION_WRAPPER_FAMILIES={'closeSocket': {'BARE_SOCKET_HANDLE','BARE_POSIX_FD'}}
 CALL_KEYWORDS={'return','else','do','throw'}
+TYPE_KEYWORDS={'void','bool','int','char','short','long','float','double','unsigned','signed',
+               'size_t','ssize_t','auto','const','static','inline','virtual','explicit'}
 
 
 def _is_member_qualified(tokens,index,source,starts):
@@ -44,14 +51,52 @@ def _is_member_qualified(tokens,index,source,starts):
     return owner!='std'
 
 
-def _looks_like_declaration(tokens,index):
-    """`Type name(` / `Type* name(` / `Type& name(` 形如声明而非调用。"""
+def _looks_like_declaration(tokens,index,source,starts):
+    """`Type name(` / `Type* name(` / `Type& name(` 形如声明而非调用。
+
+    token 流不含 `=`，故还需看源码：若 `name` 左侧是表达式字符（`=`/`(`/`,`/`;`…），
+    `auto x = closeSocket(...)` 这类写法必须按调用处理。"""
     if index<=0:
         return False
     prev=tokens[index-1]
     if prev in ('*','&'):
         return True
-    return bool(re.match(r'[A-Za-z_]\w*$',prev)) and prev not in CALL_KEYWORDS
+    if not re.match(r'[A-Za-z_]\w*$',prev) or prev in CALL_KEYWORDS:
+        return False
+    if prev in TYPE_KEYWORDS:
+        return True
+    # token 流不含 `=`：prev 与 symbol 之间的原文若出现 `=`，是赋值表达式而非声明。
+    gap=source[starts[index-1]+len(prev):starts[index]]
+    if '=' in gap:
+        return False
+    left=starts[index-1]-1
+    while left>=0 and source[left] in ' \t\r\n':
+        left-=1
+    if left>=0 and source[left] in '=,![&|+*/<>':
+        return False
+    return True
+
+
+def _enclosing_call_name(tokens,index):
+    """`{` 之前的函数/方法名（跳过 const/noexcept 等限定符）；识别不出返回 None。"""
+    j=index-1
+    while j>=0 and tokens[j] in ('const','noexcept','override','final'):
+        j-=1
+    if j<0 or tokens[j]!=')':
+        return None
+    depth=0
+    while j>=0:
+        if tokens[j]==')':
+            depth+=1
+        elif tokens[j]=='(':
+            depth-=1
+            if depth==0:
+                break
+        j-=1
+    if j<=0:
+        return None
+    name=tokens[j-1]
+    return name if re.match(r'[A-Za-z_]\w*$',name) else None
 
 
 def scan(source):
@@ -65,21 +110,28 @@ def scan(source):
         elif token==';':
             pending=None
         elif token=='{':
-            scopes.append(pending);pending=None
+            families=None
+            if pending:
+                families={pending}
+            else:
+                name=_enclosing_call_name(tokens,index)
+                if name in FUNCTION_WRAPPER_FAMILIES:
+                    families=set(FUNCTION_WRAPPER_FAMILIES[name])
+            scopes.append(families);pending=None
         elif token=='}':
             if scopes:scopes.pop()
         elif token in SYMBOL_FAMILY and index+1<len(tokens) and tokens[index+1]=='(':
             family=SYMBOL_FAMILY[token]
-            if family in scopes:
+            if any(scope and family in scope for scope in scopes):
                 continue
-            # 无参调用（`close();`）只可能是类内成员/自调用：POSIX open/close 与 fopen 都必须带参数。
+            # 无参调用（`close();`）只可能是类内成员/自调用：这些 POSIX/CRT 原语都必须带参数。
             # 注意不能看 token 流（字符串/逗号会被词法过滤），必须看源码中 `(` 与下一个非空白字符。
             paren=starts[index+1]+1
             while paren<len(source) and source[paren] in ' \t\r\n':
                 paren+=1
             if paren<len(source) and source[paren]==')':
                 continue
-            if _is_member_qualified(tokens,index,source,starts) or _looks_like_declaration(tokens,index):
+            if _is_member_qualified(tokens,index,source,starts) or _looks_like_declaration(tokens,index,source,starts):
                 continue
             result.append(dict(line=source.count('\n',0,starts[index])+1,reason=family,symbol=token))
     if any(scopes):

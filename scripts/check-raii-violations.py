@@ -37,7 +37,7 @@ def main():
         for item in scan(path.read_text(encoding='utf-8-sig')):
             print(f"{name}:{item['line']} {item['reason']}")
             violations+=1
-    print(f'RAII_SCAN files={count} violations={violations} scope=android_window_bitmap+file_handle+posix_fd_lexical')
+    print(f'RAII_SCAN files={count} violations={violations} scope=android_window_bitmap+file_handle+posix_fd+socket_lexical')
     return 1 if violations else 0
 
 

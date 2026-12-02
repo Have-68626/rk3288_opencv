@@ -54,6 +54,8 @@ struct SocketGuard {
     SocketGuard(const SocketGuard&) = delete;
     SocketGuard& operator=(const SocketGuard&) = delete;
     SOCKET get() const { return s; }
+    // Task 5c-2：静态工厂（本结构是该文件内唯一允许裸 socket 的作用域）。
+    static SocketGuard createTcp() { return SocketGuard(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)); }
 };
 
 bool httpGetLocal(int port, const std::string& path, std::string& outResp) {
@@ -61,7 +63,7 @@ bool httpGetLocal(int port, const std::string& path, std::string& outResp) {
     WsaGuard wsa;
     if (!wsa.ok) return false;
 
-    SocketGuard sg(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    SocketGuard sg = SocketGuard::createTcp();
     if (sg.get() == INVALID_SOCKET) return false;
 
     DWORD recvTimeoutMs = 2000;
@@ -98,7 +100,7 @@ bool sseReadSome(int port, const std::string& path, int seconds, int& eventsOut)
     WsaGuard wsa;
     if (!wsa.ok) return false;
 
-    SocketGuard sg(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    SocketGuard sg = SocketGuard::createTcp();
     if (sg.get() == INVALID_SOCKET) return false;
 
     DWORD recvTimeoutMs = 2000;

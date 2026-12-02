@@ -65,3 +65,20 @@ def test_declarations_and_qualified_definitions_are_not_calls():
     from testing.raii import scan
     src='class A { CameraOpenResult open(int w); }; bool MppDecoder::open(const std::string& p){ return true; }'
     assert scan(src)==[]
+
+
+# Task 5c-2：SOCKET_HANDLE 族；SocketGuard 工厂体内放行，裸 socket/closesocket/closeSocket 必报，
+# closeSocket 包装函数实现体内的底层调用豁免。
+def test_socket_family():
+    from testing.raii import scan
+    src=('struct SocketGuard { SOCKET s; static SocketGuard createTcp()'
+         '{ return SocketGuard(socket(1,2,3)); } };'
+         ' void g(){ closesocket(s); auto x = closeSocket(s); }')
+    assert sorted(x['reason'] for x in scan(src))==['BARE_SOCKET_HANDLE','BARE_SOCKET_HANDLE']
+
+
+def test_closeSocket_wrapper_function_body_is_exempt():
+    from testing.raii import scan
+    src='void closeSocket(Socket s){ closesocket(s); } void g(){ closeSocket(x); }'
+    r=scan(src)
+    assert len(r)==1 and r[0]['reason']=='BARE_SOCKET_HANDLE'

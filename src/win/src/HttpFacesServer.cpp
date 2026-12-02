@@ -42,6 +42,13 @@ struct SocketGuard {
     SocketGuard(SocketGuard&& other) noexcept : s(other.s) { other.s = rk_win::net::kInvalidSocket; }
     SocketGuard& operator=(SocketGuard&& other) noexcept { if (this != &other) { if (s != rk_win::net::kInvalidSocket) rk_win::net::closeSocket(s); s = other.s; other.s = rk_win::net::kInvalidSocket; } return *this; }
     void release() { s = rk_win::net::kInvalidSocket; }
+    explicit operator bool() const { return s != rk_win::net::kInvalidSocket; }
+    // Task 5c-2：静态创建/接受工厂——SocketGuard 是**唯一**允许直接调用 socket/accept 的作用域，
+    // 其余调用点经工厂创建，使 `scripts/testing/raii.py` 的裸 socket 扫描可收敛到 0。
+    static SocketGuard createTcp() { return SocketGuard(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)); }
+    static SocketGuard acceptFrom(rk_win::net::Socket listenSock, sockaddr* addr, rk_win::net::SockLen* len) {
+        return SocketGuard(accept(listenSock, addr, len));
+    }
 };
 
 struct WsaGuard {
@@ -217,11 +224,12 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     static WsaGuard wsa;
     if (!wsa.ok) return false;
 
-    rk_win::net::Socket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == rk_win::net::kInvalidSocket) return false;
-    // Task 4a-1：监听 socket 自创建起由守卫接管；仅在线程启动成功、所有权移交
-    // listenSock_ 后 release，bind/listen/线程创建任一失败出口不再手工 closeSocket。
-    SocketGuard listenGuard(s);
+    // Task 5c-2：监听 socket 经 SocketGuard 静态工厂创建（无裸 socket 调用）。
+    // Task 4a-1：自创建起由守卫接管；仅在线程启动成功、所有权移交 listenSock_ 后 release，
+    // bind/listen/线程创建任一失败出口不再手工 closeSocket。
+    SocketGuard listenGuard = SocketGuard::createTcp();
+    if (!listenGuard) return false;
+    const rk_win::net::Socket s = listenGuard.s;
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -303,7 +311,9 @@ void HttpFacesServer::acceptLoop() {
     while (running_) {
         sockaddr_in caddr{};
         rk_win::net::SockLen clen = sizeof(caddr);
-        rk_win::net::Socket cs = accept(ls, reinterpret_cast<sockaddr*>(&caddr), &clen);
+        // Task 5c-2：accept 经 SocketGuard 工厂；无效结果由守卫空转，随后按既有重试逻辑处理。
+        SocketGuard csGuard = SocketGuard::acceptFrom(ls, reinterpret_cast<sockaddr*>(&caddr), &clen);
+        const rk_win::net::Socket cs = csGuard.s;
         if (cs == rk_win::net::kInvalidSocket) {
             if (!running_) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(kAcceptRetryMs));
@@ -312,7 +322,6 @@ void HttpFacesServer::acceptLoop() {
 
         // Task 4a-1：accepted socket 默认由本守卫兜底关闭；线程创建成功后 release，
         // 交由客户端线程里 handleClient 的 SocketGuard 接管。
-        SocketGuard csGuard(cs);
 
         auto lease = quota_.tryAcquire();
         if (!lease.has_value()) {
