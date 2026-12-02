@@ -378,6 +378,8 @@ set_tests_properties(win_unit_tests PROPERTIES TIMEOUT 180)
 add_executable(win_face_database_perf
     "tests/win/test_face_database_perf.cpp"
     "src/win/src/FaceDatabase.cpp"
+    # Task 4b 后 FaceDatabase.cpp 调用 rklog::logWarn，需要 NativeLog.cpp 参与链接。
+    "src/cpp/src/NativeLog.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/Platform.cpp"
 )

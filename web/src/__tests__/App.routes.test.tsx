@@ -416,9 +416,10 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
   // P3-4a：CVE-2026-40181 原语钉住 —— 直接调用 useNavigate()('//evil.example')，
   // 不经 App 路由/兜底（该回归用例覆盖的是"应用第二道防线"，本用例钉的是"原语本体"）。
   // 探针路由镜像 App 的兜底（* → <Navigate to="/" replace />）：navigate 收到
-  // `//` 协议相对路径时，修复版本（6.30.4+）将其视为站内 pathname（hash 历史以
-  // fragment 承载），再由兜底归一为 #/；若 react-router 降级 <6.30.4，navigate 会把
-  // `//evil.example` 当协议相对外部 URL 逃逸（桩模拟真实浏览器：href 变为外部源）→ RED。
+  // `//` 协议相对路径时，6.30.4 将其视为站内 pathname（hash 历史以 fragment 承载），
+  // 而 v7（7.18.7）的 validateNavigationTarget 更严格地直接拒绝并抛出
+  // `Error: External navigation is not allowed`；两种实现均不得把 location 带出站内
+  // （若回退至有漏洞版本将把 `//evil.example` 当协议相对外部 URL 逃逸 → href 变为外部源 → RED）。
   it('useNavigate 原语：navigate("//evil.example") 不得离开站内（CVE-2026-40181 本体）', async () => {
     const env = installHashEnvironment('/')
     const container = env.makeContainer()
@@ -436,13 +437,20 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
       )
     })
     expect(navigate).not.toBeNull()
+    let caught: unknown = null
     await act(async () => {
-      navigate!('//evil.example')
+      try {
+        navigate!('//evil.example')
+      } catch (err) {
+        caught = err
+      }
     })
     await act(async () => {})
     await act(async () => {})
-    // 判别点：hash 被兜底归一为站内 #/，href 始终停留在 http://localhost ——
-    // 原语不得把 location 带出站内（协议相对逃逸时 href 为外部源，下列断言 RED）。
+    // 判别点：v7 严格抛出 External navigation is not allowed 阻断外部跳转，
+    // 且 hash 与 href 始终停留在站内 http://localhost/#/。
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).message).toMatch(/External navigation is not allowed/i)
     expect(env.hash()).toBe('#/')
     expect(env.href()).toMatch(/^http:\/\/localhost\//)
     expect(env.href()).not.toContain('evil.example')
@@ -453,5 +461,9 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
   // 原语用例仍可能不 RED，但本用例直接断言安装版本 ≥ 6.30.4 即 RED。
   it('react-router-dom 安装版本 ≥ 6.30.4（CVE-2026-40181 修复版）', () => {
     expect(versionAtLeast(reactRouterDomPkg.version, '6.30.4')).toBe(true)
+  })
+
+  it('react-router-dom 安装版本 ≥ 7.18.3（GHSA-x8j4-g9rr-8j87 修复版）', () => {
+    expect(versionAtLeast(reactRouterDomPkg.version, '7.18.3')).toBe(true)
   })
 })
