@@ -7,6 +7,8 @@ Wants=network-online.target
 Type=simple
 User=rk-wcfr
 Group=rk-wcfr
+# Task 5a：V4L2 采集节点通常属 video 组；不依赖把 video 写进账号主组，由 systemd 附加。
+SupplementaryGroups=video
 ExecStart=/opt/rk_wcfr/linux_local_service
 Environment=XDG_CONFIG_HOME=/var/lib/rk-wcfr/.config
 Environment=HOME=/var/lib/rk-wcfr

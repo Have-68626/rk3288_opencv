@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-11-05
+as_of=2026-12-02
 -->
 
 # Linux 服务部署（初版）
@@ -13,6 +13,9 @@ as_of=2026-11-05
 - Ubuntu 24.04（GCC 13）、OpenCV 4.10 源码（`OPENCV_ROOT` / `OPENCV_CONTRIB_ROOT`）、`libssl-dev`、`libcurl4-openssl-dev`。
 - 安装位置建议 `/opt/rk_wcfr/`（二进制 + `webroot/`），配置文件放运行账号的 XDG 目录。
 - 服务默认只绑定 `127.0.0.1`；对外暴露须自行评估并在配置里显式设置 Token。
+- **摄像头权限**：V4L2 采集节点（`/dev/video*`）通常属 `video` 组。服务 unit 已用 `SupplementaryGroups=video` 附加该组；
+  部署前仍建议核验运行账号可见的采集节点：`sudo -u rk-wcfr ls -l /dev/video*`（或在 unit 生效后看
+  `journalctl -u rk-wcfr` 的枚举结果）。容器/最小发行版可能没有 `video` 组，此时需按实际设备节点属主调整。
 
 ## 构建与安装
 
@@ -49,6 +52,8 @@ Wants=network-online.target
 Type=simple
 User=rk-wcfr
 Group=rk-wcfr
+# Task 5a：V4L2 采集节点通常属 video 组；不依赖把 video 写进账号主组，由 systemd 附加。
+SupplementaryGroups=video
 ExecStart=/opt/rk_wcfr/linux_local_service
 Environment=XDG_CONFIG_HOME=/var/lib/rk-wcfr/.config
 Environment=HOME=/var/lib/rk-wcfr
@@ -81,4 +86,5 @@ curl -s http://127.0.0.1:8080/api/v1/health
 
 ## 未覆盖
 
-真实摄像头采集、ARM 实机运行、TLS 终止、多实例与文件锁、跨平台密文向量回归均未验证；不要把本页当作运行验收证据。
+真实摄像头采集、ARM 实机运行、TLS 终止、多实例与文件锁均未验证；不要把本页当作运行验收证据。
+设备枚举已按 `VIDIOC_QUERYCAP` 过滤非采集节点并枚举格式/帧率，但**未在实机**核对过具体设备的枚举结果。
