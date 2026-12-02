@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-10-20
 -->
 
 # 测试统筹第一批加固实施计划
 
-依据[已批准边界与设计](../specs/2026-10-20-test-suite-hardening-design.md)，当前会话内联执行；不提交、推送或修改核心配置。
+依据[已批准边界与设计](../../specs/2026-10-20-test-suite-hardening-design.md)，当前会话内联执行；不提交、推送或修改核心配置。
 
 ## R01：终态
 

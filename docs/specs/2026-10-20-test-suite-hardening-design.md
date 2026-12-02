@@ -22,4 +22,4 @@ R03：正式入口scripts/check-test-suite-mutations.py，固定六组变异，�
 
 先复现取消与异常边界，再修复。测试验证脱敏计划不泄露环境值、工具版本与输入摘要可区分、版本失败阻塞，六组变异真实检出；收集错误、存活和基线失败必须负向拒绝。通过相关完整Node/Python回归、文档H0/M0和源码差异检查。真实运行及证据另存本轮cache报告，不继承旧结果。
 
-[现有统筹设计](2026-10-20-test-suite-coordination-design.md) · [实施计划](../plans/2026-10-20-test-suite-hardening-plan.md)
+[现有统筹设计](2026-10-20-test-suite-coordination-design.md) · [实施计划](../plans/archive/2026-10-20-test-suite-hardening-plan.md)
