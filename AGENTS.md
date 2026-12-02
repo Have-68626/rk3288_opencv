@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-11-06
+as_of=2026-12-03
 -->
 
 # 项目 AI 助手协作指南
@@ -47,7 +47,7 @@ merge_strategy=squash_and_merge
 | 领域 | 源码与运行入口 | 验证入口 |
 |---|---|---|
 | Android | Gradle 装配 `app/`，生产 Java `src/java/`；JNI 在 `src/cpp/native-lib.cpp`、`src/cpp/jni/`，由 `JniMethodRegistry` 注册 | Java 单测 `tests/unit/java/` 经 Gradle；真实/桩通道分别验收 |
-| Windows | `src/win/app/win_local_service_main.cpp`；旧相机 UI 不是默认服务入口 | CMake 显式构建目标后，按名称筛选 CTest |
+| Windows | `src/win/app/win_local_service_main.cpp`；旧 Win32 相机 UI（`win_camera_face_recognition`）已下线 | CMake 显式构建目标后，按名称筛选 CTest |
 | Web | `web/src/`；Vite 开发代理，Windows 服务托管生产 webroot | lint、Vitest、build、Cypress 与覆盖率 |
 | C++ 核心 | 实时 `Engine::initialize()` / `Engine::run()`；单图 `runFaceInferOnce()` | `core_unit_tests`、`face_infer_unit_tests` 等；不要混淆是否需要 OpenCV |
 | Linux | `src/cpp` 的核心与 CLI；Linux 运行时服务初版复用 `src/win` 服务源码，经 `cmake/linux.cmake` 装配为 `linux_local_service`（未实机验收） | `linux` job；本地 WSL 命令见[构建与测试](docs/guides/build-and-test.md#linux-wsl) |
@@ -94,7 +94,7 @@ merge_strategy=squash_and_merge
 
 修改加速路径须核对实际生效状态与失败原因，不假定所有调用方都实现“请求与有效值不符即拒绝”。行为测试入口为 `tests/cpp/test_acceleration_contract.cpp`；单个 bench 的覆盖范围按其实际后端分支判断，不能推广到全部加速器。
 
-[架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有机械闭环只覆盖 `ANativeWindow` / `AndroidBitmap`；`open/close` 等族以及其他契约仍需按清单推进。`scripts/check-raii-violations.sh` 需手动运行，不在当前 CI 内，不把其通过写成全体资源族已闭环。
+[架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 4 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`，仅扫描生产目录 `src/cpp/` 与 `src/win/`，当前 0 违规）；该检查仍为手动运行、不在当前 CI 内，且 `allocate/free`、`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
 
 ## 测试和证据判读
 
@@ -137,8 +137,8 @@ merge_strategy=squash_and_merge
 | `linux-arm-cross` | 仅 PR/push 且非纯文档；armhf 与 aarch64 交叉编译核心/CLI/测试目标，只编不跑；job 级非阻断，非必需检查 |
 | `docs-audit` | high=0 且 medium=0；纯文档也运行。独立工作流另先执行审计器单测 |
 | `web` / `web-build-test` | pnpm 10.33.0 冻结安装、漏洞审计、lint、Vitest、build、显式安装 Cypress；E2E与覆盖率仍为非阻断步骤，须另读结果 |
-| `android` / `android-build-test` | Java 21 的桩 APK、模型禁入检查、单测、lint；另有非阻断的 JNI 语法检查及失败/未就绪可见化，不等于真实后端或真机验收 |
-| `windows` / `windows-build-test` | 仅 PR/push 且非纯文档；源码构建 OpenCV 和静态 CRT ncnn，构建选定目标、CTest、全目录 `tests/scripts/` 回归。独立 `rk3288_cli` 编译及按变更触发的 INT8 量化/精度步骤仍非阻断 |
+| `android` / `android-build-test` | Java 21 的桩 APK、模型禁入检查、单测、lint；11 个 JNI 源文件语法检查已为阻断门禁（附失败可见化），不等于真实后端或真机验收 |
+| `windows` / `windows-build-test` | 仅 PR/push 且非纯文档；源码构建 OpenCV 和静态 CRT ncnn，构建选定目标、CTest、全目录 `tests/scripts/` 回归。独立 `rk3288_cli` 编译已为阻断门禁；按变更触发的 INT8 量化/精度步骤仍非阻断 |
 
 纯文档时，主 CI 的分类与文档 job 保留，其他 job 跳过；独立文档工作流按自身触发规则执行。手动触发时 Windows job 不运行，不能把一次手动 workflow 全绿写成 Windows 检查通过。
 
