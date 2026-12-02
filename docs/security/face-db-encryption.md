@@ -188,13 +188,13 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   **`logDir` 下没有、也不会有 `rklog::` 日志**。`src/win/` **根本未接入 rklog**（全仓 `src/win/` 对
   `rklog` 只命中 `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），
   而 rklog 的文件落盘需先调 `rklog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android
-  JNI（`src/cpp/jni/config.cpp`）与两个测试 ⇒ `win_local_service` 下 `logDir` **只承载三份文件集**
+  JNI（`src/cpp/jni/config.cpp`）与两个测试 ⇒ `win_local_service` 下 `logDir` **承载三份文件集**
   （`recognition.csv` / `recognition.jsonl` / `event_log.jsonl`，另有各自 `.1`…`.N` 滚动档位）。
   ⚠️ **本批订正**：原文在此写「落盘面 = 3 份」「加 rklog 才是 4 份」——**该记账口径已不成立**。
-  第 4 份是 **`render_metrics.jsonl`**（`RenderMetricsLogger`），由**旧版 UI 目标**
-  `win_camera_face_recognition` 写进**同一个 `logDir`**（该目标同时写上述三份 ⇒ 它落 4 份），
-  与 rklog **无关**（rklog 在 `src/win/` 下仍完全不落盘，这一结论未变）。
-  `WinConfig.h` 的 `kLogFileSetCount` 已相应由 3 改为 **4**（预算按「写得多」的那个可执行体分配）。
+  历史上第 4 份是 **`render_metrics.jsonl`**（`RenderMetricsLogger`），由旧版 UI 目标
+  `win_camera_face_recognition` 写进同一个 `logDir`；该目标已随 Task 4a-2 下线，**当前没有可执行体
+  再写这份文件**。`WinConfig.h` 的 `kLogFileSetCount` **仍保持 4**（3 份核心 + 1 份历史扩展预留）：
+  这是为了让既有 `config.json` 的钳制结果不变，不表示第 4 份仍会落盘。
   ⇒ 「按敏感数据保护 `logDir`」仍**不**与 §7.1 那条 `rklog::` 掩码链重叠：它是一条只针对这些
   **明文结构性日志**的运维约束；本条只订正份数，不改该结论。
 

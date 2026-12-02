@@ -949,16 +949,15 @@ components:
           description: |
             单日志文件最大字节数（**声明值**）。
             ⚠️ 该值**可能被运行期按总预算静默下调**，`GET /api/v1/settings` 返回的是**钳后生效值**：
-            落盘面为 **4 份**文件集（`recognition.csv`、`recognition.jsonl`、`event_log.jsonl`，
-            以及**旧版 UI 目标**（`win_camera_face_recognition`）另写的 `render_metrics.jsonl`），
-            各占 `maxFileBytes × (maxRollFiles + 1)` 字节，四份**合计**受 512 MiB 总预算约束
+            落盘面为 **3 份**文件集（`recognition.csv`、`recognition.jsonl`、`event_log.jsonl`；
+            旧版 UI 的 `render_metrics.jsonl` 已随 Task 4a-2 下线，当前没有可执行体再写它），
+            各占 `maxFileBytes × (maxRollFiles + 1)` 字节，预算仍按 **4 份**记账
+            （3 份核心 + 1 份历史扩展预留），合计受 512 MiB 总预算约束
             （单份均分额 = 512 MiB / 4 = 128 MiB = 134217728 B），故本键生效上界取均分额的一半
             = **64 MiB**（67108864 B），以保证 `maxRollFiles` 取 schema 下界 1 时单份仍需
             `maxFileBytes × 2`。
-            ⚠️ 除数取 **4** 而非 3 的推导：`maxFileBytes` / `maxRollFiles` 是**同一份 `config.json`
-            的两个键**、被两个可执行体共用，而两者写入的文件集数不同（`win_local_service` 写 3 份；
-            `win_camera_face_recognition` 写 4 份）⇒ 预算要成立就必须按**写得多**的那个分配。
-            取大只让实际占用更小，方向安全。
+            ⚠️ 分母保持 **4** 而非 3：是为了维持既有 `config.json` 的钳制结果不变（改回 3 会让
+            老部署的生效值突然放大）；不表示第 4 份仍会落盘。
             下调只**告警**（`configStatus` 转 `degraded`）、不拒绝；`maximum` 保持 schema 契约值不变，
             **不要**据此收紧（收紧会让既有合法配置失效）。
             ⚠️ 上述「只**告警**（`configStatus` 转 `degraded`）、不拒绝」**只对启动装载
