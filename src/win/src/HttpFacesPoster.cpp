@@ -57,6 +57,18 @@ bool isValidDestination(const std::string& value) {
     return true;
 }
 
+// Task 4a-1：WinHTTP 句柄 RAII。WinHttpOpen/Connect/OpenRequest 三种句柄统一由
+// WinHttpCloseHandle 释放，局部守卫消除多出口手工释放遗漏。
+struct WinHttpHandleGuard {
+    HINTERNET h = nullptr;
+    explicit WinHttpHandleGuard(HINTERNET h_ = nullptr) noexcept : h(h_) {}
+    ~WinHttpHandleGuard() { if (h) WinHttpCloseHandle(h); }
+    WinHttpHandleGuard(const WinHttpHandleGuard&) = delete;
+    WinHttpHandleGuard& operator=(const WinHttpHandleGuard&) = delete;
+    HINTERNET get() const noexcept { return h; }
+    explicit operator bool() const noexcept { return h != nullptr; }
+};
+
 bool httpPostJson(const std::string& urlUtf8, const std::string& body, int timeoutMs, int& statusOut) {
     statusOut = 0;
     std::wstring url = wFromUtf8(urlUtf8);
@@ -74,38 +86,27 @@ bool httpPostJson(const std::string& urlUtf8, const std::string& body, int timeo
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
     const bool secure = (uc.nScheme == INTERNET_SCHEME_HTTPS);
 
-    HINTERNET sess = WinHttpOpen(L"rk_wcfr/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!sess) return false;
-    WinHttpSetTimeouts(sess, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    WinHttpHandleGuard sessGuard(WinHttpOpen(L"rk_wcfr/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    if (!sessGuard) return false;
+    WinHttpSetTimeouts(sessGuard.get(), timeoutMs, timeoutMs, timeoutMs, timeoutMs);
 
     std::wstring hostW(uc.lpszHostName, uc.dwHostNameLength);
     std::wstring pathW(uc.lpszUrlPath, uc.dwUrlPathLength);
-    HINTERNET conn = WinHttpConnect(sess, hostW.c_str(), uc.nPort, 0);
-    if (!conn) {
-        WinHttpCloseHandle(sess);
-        return false;
-    }
+    WinHttpHandleGuard connGuard(WinHttpConnect(sessGuard.get(), hostW.c_str(), uc.nPort, 0));
+    if (!connGuard) return false;
 
     DWORD flags = secure ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET req = WinHttpOpenRequest(conn, L"POST", pathW.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
-    if (!req) {
-        WinHttpCloseHandle(conn);
-        WinHttpCloseHandle(sess);
-        return false;
-    }
+    WinHttpHandleGuard reqGuard(WinHttpOpenRequest(connGuard.get(), L"POST", pathW.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
+    if (!reqGuard) return false;
 
     const wchar_t* hdr = L"Content-Type: application/json; charset=utf-8\r\n";
-    BOOL ok = WinHttpSendRequest(req, hdr, -1, const_cast<LPVOID>(static_cast<const void*>(body.data())), static_cast<DWORD>(body.size()), static_cast<DWORD>(body.size()), 0);
-    if (ok) ok = WinHttpReceiveResponse(req, nullptr);
+    BOOL ok = WinHttpSendRequest(reqGuard.get(), hdr, -1, const_cast<LPVOID>(static_cast<const void*>(body.data())), static_cast<DWORD>(body.size()), static_cast<DWORD>(body.size()), 0);
+    if (ok) ok = WinHttpReceiveResponse(reqGuard.get(), nullptr);
 
     DWORD status = 0;
     DWORD statusSize = sizeof(status);
-    if (ok) WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+    if (ok) WinHttpQueryHeaders(reqGuard.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
     statusOut = static_cast<int>(status);
-
-    WinHttpCloseHandle(req);
-    WinHttpCloseHandle(conn);
-    WinHttpCloseHandle(sess);
 
     return ok && (status >= 200 && status < 300);
 }
@@ -138,31 +139,49 @@ bool isValidDestination(const std::string& value) {
 std::once_flag g_curlOnce;
 std::size_t discardBody(char*, std::size_t size, std::size_t n, void*) { return size * n; }
 
+// Task 4a-1：libcurl 句柄与 header 链表 RAII，消除多出口手工释放遗漏。
+struct CurlEasyGuard {
+    CURL* h = nullptr;
+    explicit CurlEasyGuard(CURL* h_ = nullptr) noexcept : h(h_) {}
+    ~CurlEasyGuard() { if (h) curl_easy_cleanup(h); }
+    CurlEasyGuard(const CurlEasyGuard&) = delete;
+    CurlEasyGuard& operator=(const CurlEasyGuard&) = delete;
+    CURL* get() const noexcept { return h; }
+    explicit operator bool() const noexcept { return h != nullptr; }
+};
+
+struct CurlSlistGuard {
+    curl_slist* list = nullptr;
+    explicit CurlSlistGuard(curl_slist* l_ = nullptr) noexcept : list(l_) {}
+    ~CurlSlistGuard() { if (list) curl_slist_free_all(list); }
+    CurlSlistGuard(const CurlSlistGuard&) = delete;
+    CurlSlistGuard& operator=(const CurlSlistGuard&) = delete;
+    curl_slist* get() const noexcept { return list; }
+};
+
 bool httpPostJson(const std::string& urlUtf8, const std::string& body, int timeoutMs, int& statusOut) {
     statusOut = 0;
     std::call_once(g_curlOnce, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
-    CURL* h = curl_easy_init();
+    CurlEasyGuard h(curl_easy_init());
     if (!h) return false;
-    curl_slist* headers = curl_slist_append(nullptr, "Content-Type: application/json; charset=utf-8");
-    curl_easy_setopt(h, CURLOPT_URL, urlUtf8.c_str());
-    curl_easy_setopt(h, CURLOPT_POST, 1L);
-    curl_easy_setopt(h, CURLOPT_POSTFIELDS, body.data());
-    curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
-    curl_easy_setopt(h, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(h, CURLOPT_NOPROXY, "*");
-    curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeoutMs));
-    curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutMs));
-    curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
-    curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 1L);
-    curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 2L);
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, discardBody);
-    const CURLcode rc = curl_easy_perform(h);
+    CurlSlistGuard headers(curl_slist_append(nullptr, "Content-Type: application/json; charset=utf-8"));
+    curl_easy_setopt(h.get(), CURLOPT_URL, urlUtf8.c_str());
+    curl_easy_setopt(h.get(), CURLOPT_POST, 1L);
+    curl_easy_setopt(h.get(), CURLOPT_POSTFIELDS, body.data());
+    curl_easy_setopt(h.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+    curl_easy_setopt(h.get(), CURLOPT_HTTPHEADER, headers.get());
+    curl_easy_setopt(h.get(), CURLOPT_NOPROXY, "*");
+    curl_easy_setopt(h.get(), CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeoutMs));
+    curl_easy_setopt(h.get(), CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutMs));
+    curl_easy_setopt(h.get(), CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(h.get(), CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(h.get(), CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(h.get(), CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(h.get(), CURLOPT_WRITEFUNCTION, discardBody);
+    const CURLcode rc = curl_easy_perform(h.get());
     long status = 0;
-    curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
+    curl_easy_getinfo(h.get(), CURLINFO_RESPONSE_CODE, &status);
     statusOut = static_cast<int>(status);
-    curl_slist_free_all(headers);
-    curl_easy_cleanup(h);
     return rc == CURLE_OK && status >= 200 && status < 300;
 }
 #endif

@@ -10,6 +10,8 @@
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "ScopedFd.h"
 #endif
 
 namespace rk_win::platform {
@@ -129,14 +131,18 @@ bool replaceFileWriteThrough(const std::filesystem::path& src,
     return true;
 #else
     // 先 fsync 临时文件，保证 rename 之前数据已落盘；再 fsync 父目录，让目录项持久化。
-    const int fd = ::open(src.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        errOut = std::string("open(src) 失败: ") + std::strerror(errno);
-        return false;
+    int syncRc = 0;
+    int syncErr = 0;
+    {
+        // 局部作用域强制「fsync → 关闭 fd → rename」顺序：守卫析构先于 rename 执行。
+        rk_core::ScopedFd srcFd(::open(src.c_str(), O_RDONLY | O_CLOEXEC));
+        if (!srcFd) {
+            errOut = std::string("open(src) 失败: ") + std::strerror(errno);
+            return false;
+        }
+        syncRc = ::fsync(srcFd.get());
+        syncErr = errno;
     }
-    const int syncRc = ::fsync(fd);
-    const int syncErr = errno;
-    ::close(fd);
     if (syncRc != 0) {
         errOut = std::string("fsync(src) 失败: ") + std::strerror(syncErr);
         return false;
@@ -147,10 +153,9 @@ bool replaceFileWriteThrough(const std::filesystem::path& src,
     }
     const auto parent = dst.parent_path();
     const std::string dir = parent.empty() ? std::string(".") : parent.string();
-    const int dirFd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dirFd >= 0) {
-        ::fsync(dirFd);
-        ::close(dirFd);
+    rk_core::ScopedFd dirFd(::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (dirFd) {
+        ::fsync(dirFd.get());
     }
     return true;
 #endif
