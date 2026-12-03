@@ -12,7 +12,7 @@
 namespace rk_win {
 
 namespace detail {
-// 定义见 RuntimeReloadCoordinator.cpp（RuntimeSnapshot 完整定义所在 TU）。
+// 定义见 RuntimeReloadCoordinator.cpp（完整定义在 RuntimeSnapshotInternal.h）。
 void resetDetectorForStream(const std::shared_ptr<RuntimeSnapshot>& rt);
 }  // namespace detail
 
@@ -148,7 +148,7 @@ CameraSwitchResult FramePipeline::startCameraWithRollbackLocked(int deviceIndex,
     }
 
     const auto td0 = clock::now();
-    // Task 4c：快照解引用移入 RuntimeReloadCoordinator.cpp（RuntimeSnapshot 完整定义所在 TU），
+    // Task 4c：快照解引用移入 RuntimeReloadCoordinator.cpp（完整定义见 RuntimeSnapshotInternal.h），
     // 本 TU 只持有 shared_ptr 并转交，避免内部类型跨 TU 重复定义。
     detail::resetDetectorForStream(runtimeSnapshot());
     const auto td1 = clock::now();

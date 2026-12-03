@@ -272,8 +272,12 @@ std::string maskSensitiveData(const std::string& msg) {
 }
 
 std::string basenameForLog(const std::string& path) {
-    const size_t sep = path.find_last_of("/\\");
-    return sep == std::string::npos ? path : path.substr(sep + 1);
+    // 先剥离尾部分隔符：目录路径（如 Engine 的 ".../cache/"）应返回 "cache" 而不是空串。
+    const size_t end = path.find_last_not_of("/\\");
+    if (end == std::string::npos) return std::string();
+    const size_t sep = path.find_last_of("/\\", end);
+    const size_t begin = (sep == std::string::npos) ? 0 : sep + 1;
+    return path.substr(begin, end - begin + 1);
 }
 
 void setLogDirs(const std::string& internalDir, const std::string& externalDir, const std::string& filename) {

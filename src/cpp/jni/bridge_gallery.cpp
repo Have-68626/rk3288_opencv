@@ -57,7 +57,11 @@ jstring bridge_replaceGallery(JNIEnv* env, jclass /* clazz */,
         if (!templateSpaceId) {
             return toJString(env, errJson("FACE_GALLERY_SPACE_INVALID", "必须显式指定图库空间"));
         }
-        const std::string spaceId = readString(env, templateSpaceId);
+        std::string spaceId;
+        const auto status = readStringChecked(env, templateSpaceId, spaceId);
+        if (status == ReadStringStatus::Oom) {
+            return toJString(env, errJson("FACE_GALLERY_SPACE_OOM", "读取图库空间失败（内存不足）"));
+        }
         if (!spaceId.empty() && !rk_core::FaceRuntimeManifest::isValidTemplateSpaceId(spaceId)) {
             return toJString(env, errJson("FACE_GALLERY_SPACE_INVALID", "图库空间标识无效"));
         }

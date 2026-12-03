@@ -11,7 +11,7 @@ namespace pipeline {
 struct DomainEvent {
     std::string type;       // "VERIFIED" | "RECOGNIZING" | "AUTH_FAIL" | "NO_FACE" | "FACES"
     std::string message;
-    long long timestampMs = 0;
+    long long timestampMs = 0;  // 事件时间，仅供消费者使用；不参与 ResultPublisher 的节流判据
 };
 
 struct PerfStats {
@@ -49,6 +49,7 @@ public:
 
 #ifdef RK_ENABLE_TEST_SEAMS
     // 测试注入单调时钟（返回毫秒）。生产不设置 ⇒ 使用 steady_clock。
+    // 必须在任何 publish() 之前调用；发布期间不得替换（无同步保护）。
     void setNowFnForTest(std::function<long long()> fn);
 #endif
 

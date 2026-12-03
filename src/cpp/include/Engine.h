@@ -553,7 +553,7 @@ private:
     //     "re-entered from result callback while holding identity emit gate" 记录并**拒绝执行**——
     //     于是同步回入得到的是明确错误，而非 ABBA 死锁。
     //     ⚠️ 本条目**刻意以符号名而非行号作锚点**：行号在重构中极易漂移失准，本仓已有
-    //     「注释两次因行号漂移而失真」的先例（见 native_face_bridge.cpp 中同类说明）。
+    //     「注释两次因行号漂移而失真」的先例（见 bridge_runtime.cpp 中同类说明）。
     //   · 时间上**有界但非强制上界**：该上行受结果节流，观测量级为每秒 ≤1–1.5 次、单次 0.1–1 ms。
     //     节流参数可变，**不得**据此假定回调耗时不会增长；此处的「有界」纯属观测，不是硬保证。
     mutable std::mutex identityEmitMu_;

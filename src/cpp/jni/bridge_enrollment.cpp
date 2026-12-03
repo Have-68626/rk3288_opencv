@@ -12,6 +12,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -76,6 +77,7 @@ struct ThreadEnvCache {
  */
 JNIEnv* acquireThreadEnv(JavaVM* vm) {
     static thread_local ThreadEnvCache cache;
+    static thread_local bool failureLogged = false;
     if (vm == nullptr) return nullptr;
     if (cache.env != nullptr && cache.vm == vm) return cache.env;
     JNIEnv* env = nullptr;
@@ -85,9 +87,21 @@ JNIEnv* acquireThreadEnv(JavaVM* vm) {
         // 与宿主 JNI 探针编译；NDK 头为 AttachCurrentThread(JNIEnv**, void*)，桌面 JDK 为
         // void**，由 attachCurrentThread 的 SFINAE 在编译期选择。
         const jint attached = attachCurrentThread(vm, &env);
-        if (attached != JNI_OK || env == nullptr) return nullptr;
+        if (attached != JNI_OK || env == nullptr) {
+            if (!failureLogged) {
+                failureLogged = true;
+                rklog::logWarn(TAG, "acquireThreadEnv",
+                               "AttachCurrentThread failed status=" + std::to_string(static_cast<int>(attached)));
+            }
+            return nullptr;
+        }
         cache.attachedByUs = true;
     } else if (st != JNI_OK || env == nullptr) {
+        if (!failureLogged) {
+            failureLogged = true;
+            rklog::logWarn(TAG, "acquireThreadEnv",
+                           "GetEnv failed status=" + std::to_string(static_cast<int>(st)));
+        }
         return nullptr;  // 非 EDETACHED 的其他错误码：env 未初始化，直接放弃本帧
     } else {
         cache.attachedByUs = false;  // env 由 Java 线程自带，线程退出时不 Detach
@@ -106,7 +120,11 @@ thread_local bool t_inEnrollmentFrameCallback = false;
 jstring bridge_beginEnrollment(JNIEnv* env, jclass /* clazz */,
                                jstring personId, jobject embedding) {
     try {
-        const std::string id = readString(env, personId);
+        std::string id;
+        const auto readStatus = readStringChecked(env, personId, id);
+        if (readStatus == ReadStringStatus::Oom) {
+            return toJString(env, errJson("FACE_ENROLL_OOM", "读取 personId 失败（内存不足）"));
+        }
         if (id.empty()) {
             return toJString(env, errJson("FACE_ENROLL_BAD_ID", "personId 为空"));
         }
@@ -222,6 +240,7 @@ jbyteArray bridge_takeEnrollmentTemplate(JNIEnv* env, jclass /* clazz */) {
         jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
         if (!out) {
             if (env->ExceptionCheck()) env->ExceptionClear();
+            rklog::logWarn(TAG, __func__, "NewByteArray failed; enrollment template dropped");
             return nullptr;
         }
         env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
@@ -230,9 +249,11 @@ jbyteArray bridge_takeEnrollmentTemplate(JNIEnv* env, jclass /* clazz */) {
         // 仅记录“模板已取走”，不记录字节数之外的内容。
         rklog::logInfo(TAG, __func__, "enrollment template consumed");
         return out;
-    } catch (const std::exception&) {
+    } catch (const std::exception& e) {
+        rklog::logWarn(TAG, __func__, std::string("enrollment template serialize failed: ") + e.what());
         return nullptr;
     } catch (...) {
+        rklog::logWarn(TAG, __func__, "enrollment template serialize failed: unknown error");
         return nullptr;
     }
 }
@@ -312,6 +333,10 @@ void onEnrollmentCaptureSample(const rk_core::EnrollmentCaptureSample& s) {
         // OOM 时 NewFloatArray 会留下 OutOfMemoryError；本回调运行在 AttachCurrentThread 的
         // native 引擎线程，必须清除后才能继续下一帧的 JNI 调用（JNI 规范禁止带挂起异常调用）。
         if (env->ExceptionCheck()) env->ExceptionClear();
+        static std::atomic<unsigned> allocFailures{0};
+        if (allocFailures.fetch_add(1) % 100 == 0) {
+            rklog::logWarn(TAG, __func__, "metrics array allocation failed; sample dropped");
+        }
         return;
     }
     {

@@ -158,4 +158,15 @@ TEST(NativeLogRedaction, MaskSensitiveKvNoFalsePositive) {
     EXPECT_EQ(rklog::maskSensitiveData("authorization = "),
               "authorization = ");                       // 空值不掩
 }
+// basenameForLog：日志只保留路径末段，且必须处理尾部分隔符（Engine 的 ".../cache/"）。
+TEST(NativeLogRedaction, BasenameForLogHandlesTrailingSeparators) {
+    EXPECT_EQ(rklog::basenameForLog("C:\\models\\arcface.param"), "arcface.param");
+    EXPECT_EQ(rklog::basenameForLog("/opt/rk/models/yolo.param"), "yolo.param");
+    EXPECT_EQ(rklog::basenameForLog("/var/lib/rk/cache/"), "cache");
+    EXPECT_EQ(rklog::basenameForLog("cache\\"), "cache");
+    EXPECT_EQ(rklog::basenameForLog("plain.param"), "plain.param");
+    EXPECT_EQ(rklog::basenameForLog(""), "");
+    EXPECT_EQ(rklog::basenameForLog("/"), "");
+    EXPECT_EQ(rklog::basenameForLog("C:\\"), "C:");
+}
 }  // namespace

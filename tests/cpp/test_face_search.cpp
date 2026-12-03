@@ -302,7 +302,7 @@ TEST(FaceSearch, ResetFailureErasesBiometricTemplate) {
 // ⚠️ **覆盖缺口（如实标注而非掩盖）**：本用例**未**调用 `bridge_replaceGallery`，故
 //   · **不覆盖**桥接层 `entriesGuard`——它只在**循环内 early-return** 时才是真覆盖，那种场景本用例到不了；
 //   · 因此**若有人删坏桥接层那个 guard，本用例仍会绿**。这是**结构性推论**（本用例与桥接层无任何代码路径相连），
-//     不依赖任何带外观测或某轮会话的结论：`native_face_bridge.cpp` 只被 Android `native-lib` 编译
+//     不依赖任何带外观测或某轮会话的结论：bridge 层（bridge_runtime/gallery/enrollment.cpp）只被 Android `native-lib` 编译
 //     （`cmake/android.cmake`），`cmake/core.cmake` 的 `core_unit_tests` 源列表**不含它**，
 //     而本文件对 `entriesGuard` / `bridge_` 的引用**仅出现在注释里**。
 //   ⇒ 该层暂无法在本套件内补判别用例（亦无 JNI 夹具）。
@@ -382,7 +382,7 @@ static_assert(std::is_aggregate<FaceSearchEntry>::value,
 //    （探针实测 `is_trivially_destructible == 0`），即**永远拦不住任何东西**。
 //    「析构被默认化 ⇒ 红线清零静默消失」真正是被**运行期**用例 `EntryDestructorZeroizesInPlaceTemplateBytes`
 //    拦住的（RED 探针证其会红），不是编译期。**不要**再把那条空断言加回来。
-// 桥接层 native_face_bridge.cpp 以 `FaceSearchEntry entry;` 默认构造（该 TU 不在本 target，无法在此覆盖）。
+// 桥接层 bridge_gallery.cpp 以 `FaceSearchEntry entry;` 默认构造（该 TU 不在本 target，无法在此覆盖）。
 static_assert(std::is_default_constructible<FaceSearchEntry>::value,
               "FaceSearchEntry 必须可默认构造：桥接层依赖");
 static_assert(std::is_copy_constructible<FaceSearchLinearIndex>::value,

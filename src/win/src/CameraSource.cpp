@@ -12,10 +12,13 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <filesystem>
+#include <string>
 
 #include "ScopedFd.h"
+#include "NativeLog.h"
 #include "rk_win/CameraFormatEnumeration.h"
 #endif
 
@@ -55,63 +58,37 @@ int xioctl(int fd, unsigned long request, void* arg) {
 }
 
 detail::FrameInterval mapInterval(const v4l2_frmivalenum& in) {
-    detail::FrameInterval out;
-    switch (in.type) {
-        case V4L2_FRMIVAL_TYPE_DISCRETE:
-            out.type = detail::FrameIntervalType::Discrete;
-            out.numerator = static_cast<int>(in.discrete.numerator);
-            out.denominator = static_cast<int>(in.discrete.denominator);
-            break;
-        case V4L2_FRMIVAL_TYPE_CONTINUOUS:
-            out.type = detail::FrameIntervalType::Continuous;
-            out.minNumerator = static_cast<int>(in.stepwise.min.numerator);
-            out.minDenominator = static_cast<int>(in.stepwise.min.denominator);
-            out.maxNumerator = static_cast<int>(in.stepwise.max.numerator);
-            out.maxDenominator = static_cast<int>(in.stepwise.max.denominator);
-            out.stepNumerator = static_cast<int>(in.stepwise.step.numerator);
-            out.stepDenominator = static_cast<int>(in.stepwise.step.denominator);
-            break;
-        default:
-            out.type = detail::FrameIntervalType::Stepwise;
-            out.minNumerator = static_cast<int>(in.stepwise.min.numerator);
-            out.minDenominator = static_cast<int>(in.stepwise.min.denominator);
-            out.maxNumerator = static_cast<int>(in.stepwise.max.numerator);
-            out.maxDenominator = static_cast<int>(in.stepwise.max.denominator);
-            out.stepNumerator = static_cast<int>(in.stepwise.step.numerator);
-            out.stepDenominator = static_cast<int>(in.stepwise.step.denominator);
-            break;
+    if (in.type == V4L2_FRMIVAL_TYPE_DISCRETE) {
+        return detail::makeFrameInterval(in.type,
+            static_cast<int>(in.discrete.numerator),
+            static_cast<int>(in.discrete.denominator),
+            0, 0, 0, 0, 0, 0);
     }
-    return out;
+    return detail::makeFrameInterval(in.type,
+        0, 0,
+        static_cast<int>(in.stepwise.min.numerator),
+        static_cast<int>(in.stepwise.min.denominator),
+        static_cast<int>(in.stepwise.max.numerator),
+        static_cast<int>(in.stepwise.max.denominator),
+        static_cast<int>(in.stepwise.step.numerator),
+        static_cast<int>(in.stepwise.step.denominator));
 }
 
 detail::FrameSize mapSize(const v4l2_frmsizeenum& in) {
-    detail::FrameSize out;
-    switch (in.type) {
-        case V4L2_FRMSIZE_TYPE_DISCRETE:
-            out.type = detail::FrameSizeType::Discrete;
-            out.width = static_cast<int>(in.discrete.width);
-            out.height = static_cast<int>(in.discrete.height);
-            break;
-        case V4L2_FRMSIZE_TYPE_CONTINUOUS:
-            out.type = detail::FrameSizeType::Continuous;
-            out.minWidth = static_cast<int>(in.stepwise.min_width);
-            out.maxWidth = static_cast<int>(in.stepwise.max_width);
-            out.stepWidth = static_cast<int>(in.stepwise.step_width);
-            out.minHeight = static_cast<int>(in.stepwise.min_height);
-            out.maxHeight = static_cast<int>(in.stepwise.max_height);
-            out.stepHeight = static_cast<int>(in.stepwise.step_height);
-            break;
-        default:
-            out.type = detail::FrameSizeType::Stepwise;
-            out.minWidth = static_cast<int>(in.stepwise.min_width);
-            out.maxWidth = static_cast<int>(in.stepwise.max_width);
-            out.stepWidth = static_cast<int>(in.stepwise.step_width);
-            out.minHeight = static_cast<int>(in.stepwise.min_height);
-            out.maxHeight = static_cast<int>(in.stepwise.max_height);
-            out.stepHeight = static_cast<int>(in.stepwise.step_height);
-            break;
+    if (in.type == V4L2_FRMSIZE_TYPE_DISCRETE) {
+        return detail::makeFrameSize(in.type,
+            static_cast<int>(in.discrete.width),
+            static_cast<int>(in.discrete.height),
+            0, 0, 0, 0, 0, 0);
     }
-    return out;
+    return detail::makeFrameSize(in.type,
+        0, 0,
+        static_cast<int>(in.stepwise.min_width),
+        static_cast<int>(in.stepwise.max_width),
+        static_cast<int>(in.stepwise.step_width),
+        static_cast<int>(in.stepwise.min_height),
+        static_cast<int>(in.stepwise.max_height),
+        static_cast<int>(in.stepwise.step_height));
 }
 
 std::vector<CameraFormat> readFormats(int fd, std::uint32_t pixelFormat, const std::wstring& subtype) {
@@ -277,10 +254,20 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         if (!fd) {
             fd = rk_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         }
-        if (!fd) continue;
+        if (!fd) {
+            const int savedErrno = errno;
+            rklog::logWarn("CameraSource", __func__,
+                           "skip " + path.string() + " open failed errno=" + std::to_string(savedErrno));
+            continue;
+        }
 
         v4l2_capability capability{};
-        if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) continue;
+        if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) {
+            const int savedErrno = errno;
+            rklog::logWarn("CameraSource", __func__,
+                           "skip " + path.string() + " QUERYCAP failed errno=" + std::to_string(savedErrno));
+            continue;
+        }
         // 声明了 DEVICE_CAPS 时以 device_caps 为准（顶层 capabilities 可能是全能力合集）；
         // 纯元数据节点只声明 META_CAPTURE、不含 VIDEO_CAPTURE，随此判据一并排除。
         const std::uint32_t caps =
@@ -296,7 +283,11 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         device.name = platform::wideFromUtf8(display);
         appendFormats(fd.get(), device.formats);
         // 无法枚举出任何“尺寸+fps”的节点不加入列表：宁可少列，也不伪造 0x0 或 30fps。
-        if (device.formats.empty()) continue;
+        if (device.formats.empty()) {
+            rklog::logWarn("CameraSource", __func__,
+                           "skip " + path.string() + " no enumerable size/fps");
+            continue;
+        }
         devices.push_back(std::move(device));
     }
     return devices;

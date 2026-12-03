@@ -109,7 +109,7 @@ void eraseEntriesSecretsInPlace(std::vector<FaceSearchEntry>& entries) {
     for (auto& e : entries) eraseEntrySecretsInPlace(e);
 }
 
-// 作用域清零守卫（与 native_face_bridge.cpp 同款 RAII 模式）：覆盖所有提前 return 分支
+// 作用域清零守卫（与 native_face_bridge_internal.h 的 ScopeClearGuard 同款 RAII 模式）：覆盖所有提前 return 分支
 // 与异常展开路径，杜绝"手写漏一个 return"重新引入红线缺陷。
 template <typename Fn>
 class ScopeClearGuard {

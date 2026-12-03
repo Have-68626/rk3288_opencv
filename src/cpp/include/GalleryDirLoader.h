@@ -4,7 +4,8 @@
  * @file GalleryDirLoader.h
  * @brief 从目录加载明文模板图库（CLI 与 face-infer 管线共用）。
  *
- * 两处调用方此前各有一份逐字重复的实现；抽到本头后保持单一事实源。
+ * 两处调用方此前各有一份近似重复的实现；抽到本头后保持单一事实源。
+ * 统一取舍：0 字节模板返回 `id:io:empty_file`（旧 CLI 路径会交给反序列化报 `id:parse:*`）。
  * 安全约束：只读取文件字节并反序列化模板，不写日志、不回显内容。
  */
 
@@ -71,18 +72,47 @@ inline bool loadGalleryDir(const std::string& dir,
 
     std::filesystem::path root(dir);
     std::error_code ec;
-    if (!std::filesystem::exists(root, ec)) return true;
-    if (!std::filesystem::is_directory(root, ec)) {
+    const bool exists = std::filesystem::exists(root, ec);
+    if (ec) {
+        err = "gallery_stat_failed";
+        return false;
+    }
+    if (!exists) return true;
+    const bool isDir = std::filesystem::is_directory(root, ec);
+    if (ec) {
+        err = "gallery_stat_failed";
+        return false;
+    }
+    if (!isDir) {
         err = "gallery_not_directory";
         return false;
     }
 
-    for (const auto& it : std::filesystem::directory_iterator(root, ec)) {
+    std::filesystem::directory_iterator it(root, ec);
+    if (ec) {
+        err = "gallery_iter_failed";
+        return false;
+    }
+    const std::filesystem::directory_iterator end;
+    for (; it != end; it.increment(ec)) {
         if (ec) break;
-        if (!it.is_regular_file()) continue;
 
-        const auto p = it.path();
-        const std::string id = p.stem().string();
+        std::error_code entryEc;
+        const bool regular = it->is_regular_file(entryEc);
+        if (entryEc) {
+            warningsOut.push_back("?:io:stat_failed");
+            continue;
+        }
+        if (!regular) continue;
+
+        const auto p = it->path();
+        std::string id;
+        try {
+            id = p.stem().string();
+        } catch (const std::filesystem::filesystem_error&) {
+            warningsOut.push_back("?:io:path_encoding");
+            continue;
+        }
         if (id.empty()) continue;
 
         std::vector<std::uint8_t> bytes;

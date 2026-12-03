@@ -681,7 +681,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
      *   <li>{@code NativeFaceBridge.getRuntimeStatus()} 返回的 JSON（任务11/13）：读取顶层
      *       {@code ok/profileValidated/profileLoaded/profileId/embeddingDim/galleryLoaded/
      *       galleryCount/galleryDim/enrollmentState}，以及
-     *       {@code effective/reason}（**native 已输出**，见 {@code native_face_bridge.cpp} 的
+     *       {@code effective/reason}（**native 已输出**，见 {@code jni/bridge_runtime.cpp} 的
      *       {@code bridge_getRuntimeStatus}）。
      *       ⚠️ 同处更正（A1 审计指出）：此处原写「（若 native 侧后续暴露）{@code requested/
      *       effective/reason/evidence/benchmarkP95Ms}」，其中 {@code effective/reason} 早已输出，

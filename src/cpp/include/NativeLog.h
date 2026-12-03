@@ -15,7 +15,8 @@ void logError(const char* module, const char* function, const std::string& msg);
 std::string maskSensitiveData(const std::string& msg);
 
 // 取路径末段用于日志，避免把本机绝对路径写入日志（隐私与可移植性）。
-// 同时接受 `/` 与 `\` 分隔符；无分隔符时原样返回。
+// 同时接受 `/` 与 `\` 分隔符；尾部分隔符会被忽略（"/a/b/" → "b"）；
+// 无分隔符或全为分隔符时分别返回原串/空串。
 std::string basenameForLog(const std::string& path);
 }
 

@@ -12,8 +12,9 @@ class IRecognizer;
 class DnnSsdFaceDetector;
 class FrameProcessor;
 
-// 不可变运行时快照：recognizer/dnn/processor 共享所有权。
-// processLoop 与 applyCameraSettings 通过快照持有当前 runtime 整个调用期间，
+// 不可变运行时快照：recognizer/dnn 由快照持有所有权；processor 只借用同一快照中的 recognizer
+// （其构造函数接收裸指针），因此三者必须由同一工厂一次性构造并在同一快照内发布。
+// processLoop 在每次 run() 内持有；相机切换路径在 resetDetectorForStream 调用期间持有；
 // reloadRuntime 原子替换快照，已持快照者不受影响（并发 reload/enroll 无 UAF）。
 struct RuntimeSnapshot {
     std::shared_ptr<IRecognizer> recognizer;

@@ -51,7 +51,7 @@ namespace rk_win {
 
 class DnnSsdFaceDetector;
 class EventLogger;
-class RuntimeSnapshot;  // 运行时快照：recognizer/dnn/processor 共享所有权
+class RuntimeSnapshot;  // 运行时快照：持有 recognizer/dnn；processor 只借用 recognizer
 
 struct RenderState {
     cv::Mat bgr;

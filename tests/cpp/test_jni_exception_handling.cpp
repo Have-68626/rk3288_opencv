@@ -24,10 +24,17 @@ namespace {
 bool g_exceptionPending = false;
 bool g_exceptionCleared = false;
 int g_newFloatArrayCalls = 0;
+int g_newByteArrayCalls = 0;
 
 jfloatArray JNICALL fakeNewFloatArray(JNIEnv*, jsize) {
     ++g_newFloatArrayCalls;
     g_exceptionPending = true; // 模拟 OOM：返回 null 且留下挂起异常
+    return nullptr;
+}
+
+jbyteArray JNICALL fakeNewByteArray(JNIEnv*, jsize) {
+    ++g_newByteArrayCalls;
+    g_exceptionPending = true;
     return nullptr;
 }
 
@@ -109,6 +116,30 @@ TEST(JniExceptionHandling, EnrollmentCaptureOomClearsPendingException) {
     EXPECT_TRUE(g_exceptionCleared);
     EXPECT_FALSE(g_exceptionPending);
     slot.active = false;
+}
+
+TEST(JniExceptionHandling, TakeEnrollmentTemplateByteArrayOomClearsPendingException) {
+    g_exceptionPending = false;
+    g_exceptionCleared = false;
+    g_newByteArrayCalls = 0;
+
+    JNINativeInterface_ functions{};
+    functions.NewByteArray = fakeNewByteArray;
+    functions.ExceptionCheck = fakeExceptionCheck;
+    functions.ExceptionClear = fakeExceptionClear;
+    JNIEnv env{&functions};
+
+    auto& s = rk_facebridge::state();
+    s.enrollActive = true;
+    s.enrollPersonId = "person";
+    s.enrollEmbedding.assign(512, 0.25f);
+
+    EXPECT_EQ(rk_facebridge::bridge_takeEnrollmentTemplate(&env, nullptr), nullptr);
+    EXPECT_EQ(g_newByteArrayCalls, 1);
+    EXPECT_TRUE(g_exceptionCleared);
+    EXPECT_FALSE(g_exceptionPending);
+    EXPECT_FALSE(s.enrollActive);
+    EXPECT_TRUE(s.enrollEmbedding.empty());
 }
 
 }  // namespace

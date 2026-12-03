@@ -32,7 +32,7 @@ void ResultPublisher::setCallback(TextCallback cb) {
 }
 
 void ResultPublisher::publish(FrameOutcome&& outcome) {
-    // 节流只依赖单调钟：事件时间戳来自 system_clock（可回拨），不得参与判据。
+    // 节流只依赖单调钟：即使调用方在 events 中携带 system_clock 时间戳，也不得参与判据。
     const long long now = nowMs();
 
     // 锁内复制回调快照、锁外调用：换回调与发布并发时，正在执行的回调不被 setCallback 销毁

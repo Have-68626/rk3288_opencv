@@ -206,7 +206,7 @@ private:
 //      · job `windows` 的 CMake configure 只传 OPENCV_ROOT / OPENCV_CONTRIB_ROOT /
 //        BUILD_LIST，**未传 `-DRK_ENABLE_NCNN=ON`**，而该选项默认 OFF（CMakeLists.txt）⇒
 //        `RK_HAVE_NCNN=0` ⇒ 命中 `RK_HAVE_NCNN` 为假。
-//    又因两个 `load*` 钩子只被本函数（默认构造函数）与 native_face_bridge.cpp 的生产装配
+//    又因两个 `load*` 钩子只被本函数（默认构造函数）与 bridge_runtime.cpp 的生产装配
 //    引用，**无任何测试调用默认钩子的这两个 lambda**（测试一律注入自定义钩子）。
 //    ⇒ 「manifest → SCRFD/ArcFace 装配」这段真实接线在 CI 内**零覆盖**。
 //    不打算在 CI 里打开 ncnn 来补（需拉 ncnn 且模型二进制不入库，成本高于收益），
@@ -491,7 +491,7 @@ RealtimeReloadResult RealtimeFacePipeline::buildAndPublishLocked(
             // missing_model（FACE-PIPE-010 ②）。
             // ⚠️ 现状**生产不可达**（如实记录，勿高估其价值）：本仓 loadGallery 的赋值点
             //    都不写 err —— 默认钩子见本文件 makeDefaultRealtimePipelineHooks（err.clear()
-            //    后返回 nullptr），Android 生产钩子见 native_face_bridge.cpp 的
+            //    后返回 nullptr），Android 生产钩子见 bridge_runtime.cpp 的
             //    makeActivatedHooks（err.clear() 后返回内存图库快照）。
             //    故本分支目前只在「自定义 loadGallery 主动写 err」时才触发，属**防御性一致性**
             //    改动，不是活跃缺陷；将来若有钩子开始写 err，reason 才不会退化成硬编码值。

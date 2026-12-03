@@ -140,17 +140,26 @@ inline jstring toJString(JNIEnv* env, const std::string& s) {
     return env->NewStringUTF(s.c_str());
 }
 
-inline std::string readString(JNIEnv* env, jstring s) {
-    if (!s) return std::string();
+enum class ReadStringStatus { Ok, Null, Oom };
+
+// 读取 jstring 并区分「空引用 / OOM / 成功」。OOM 时清除挂起异常并返回 Oom，
+// 调用方可据 status 返回 *_OOM，而不是把失败误报成「入参为空」。
+inline ReadStringStatus readStringChecked(JNIEnv* env, jstring s, std::string& out) {
+    out.clear();
+    if (!s) return ReadStringStatus::Null;
     const char* c = env->GetStringUTFChars(s, nullptr);
     if (!c) {
-        // OOM 时 GetStringUTFChars 返回空并留下挂起异常；清除后按空串处理，避免后续 JNI 调用
-        // 在挂起异常状态下进行（JNI 规范要求先 ExceptionClear）。
         if (env->ExceptionCheck()) env->ExceptionClear();
-        return std::string();
+        return ReadStringStatus::Oom;
     }
-    std::string out(c);
+    out.assign(c);
     env->ReleaseStringUTFChars(s, c);
+    return ReadStringStatus::Ok;
+}
+
+inline std::string readString(JNIEnv* env, jstring s) {
+    std::string out;
+    readStringChecked(env, s, out);
     return out;
 }
 

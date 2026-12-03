@@ -54,6 +54,58 @@ struct FrameFormatSource {
     std::function<bool(int& width, int& height, int& fps)> current;
 };
 
+// V4L2 的 *_TYPE_* 取值（linux/videodev2.h）：1=DISCRETE、2=CONTINUOUS、3=STEPWISE。
+// 用无符号整数接收而非包含 v4l2 头，便于在 Windows/宿主测试中验证映射。
+inline FrameSizeType frameSizeTypeFromV4l2(unsigned type) {
+    switch (type) {
+        case 2: return FrameSizeType::Continuous;
+        case 3: return FrameSizeType::Stepwise;
+        default: return FrameSizeType::Discrete;
+    }
+}
+
+inline FrameIntervalType frameIntervalTypeFromV4l2(unsigned type) {
+    switch (type) {
+        case 2: return FrameIntervalType::Continuous;
+        case 3: return FrameIntervalType::Stepwise;
+        default: return FrameIntervalType::Discrete;
+    }
+}
+
+inline FrameSize makeFrameSize(unsigned type, int width, int height,
+                               int minWidth, int maxWidth, int stepWidth,
+                               int minHeight, int maxHeight, int stepHeight) {
+    FrameSize out;
+    out.type = frameSizeTypeFromV4l2(type);
+    out.width = width;
+    out.height = height;
+    out.minWidth = minWidth;
+    out.maxWidth = maxWidth;
+    out.stepWidth = stepWidth;
+    out.minHeight = minHeight;
+    out.maxHeight = maxHeight;
+    out.stepHeight = stepHeight;
+    return out;
+}
+
+inline FrameInterval makeFrameInterval(unsigned type,
+                                       int numerator, int denominator,
+                                       int minNumerator, int minDenominator,
+                                       int maxNumerator, int maxDenominator,
+                                       int stepNumerator, int stepDenominator) {
+    FrameInterval out;
+    out.type = frameIntervalTypeFromV4l2(type);
+    out.numerator = numerator;
+    out.denominator = denominator;
+    out.minNumerator = minNumerator;
+    out.minDenominator = minDenominator;
+    out.maxNumerator = maxNumerator;
+    out.maxDenominator = maxDenominator;
+    out.stepNumerator = stepNumerator;
+    out.stepDenominator = stepDenominator;
+    return out;
+}
+
 // v4l2_fract（秒/帧）→ fps；非法或超过 1000 返回 0。
 inline int fpsFromFraction(int numerator, int denominator) {
     if (numerator <= 0 || denominator <= 0) return 0;
@@ -103,17 +155,18 @@ inline std::vector<CameraFormat> buildCameraFormats(const std::wstring& subtype,
             int cw = 0;
             int ch = 0;
             int cf = 0;
-            if (source.current(cw, ch, cf) && cf > 0) fpsList.push_back(cf);
+            // 只有当前格式就是该尺寸时才可采用其 fps；否则会把 1080p 的帧率套到 320×240。
+            if (source.current(cw, ch, cf) && cf > 0 && cw == width && ch == height) {
+                fpsList.push_back(cf);
+            }
         }
         std::sort(fpsList.begin(), fpsList.end());
         fpsList.erase(std::unique(fpsList.begin(), fpsList.end()), fpsList.end());
         for (const int fps : fpsList) add(width, height, fps);
     };
 
-    bool anySize = false;
     FrameSize first;
     if (source.enumSize && source.enumSize(0, first)) {
-        anySize = true;
         if (first.type == FrameSizeType::Discrete) {
             for (unsigned index = 0;; ++index) {
                 FrameSize size;
@@ -128,7 +181,8 @@ inline std::vector<CameraFormat> buildCameraFormats(const std::wstring& subtype,
         }
     }
 
-    if (!anySize && source.current) {
+    // 以「是否产出了有效条目」判断是否需要 G_FMT 回退，避免尺寸畸形但枚举返回 true 时整台设备被丢弃。
+    if (out.empty() && source.current) {
         int width = 0;
         int height = 0;
         int fps = 0;

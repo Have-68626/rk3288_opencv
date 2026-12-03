@@ -114,9 +114,10 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
         //    win_local_service_main.cpp 注入。旧 Win32 UI 目标已随 Task 4a-2 下线，其初始化顺序
         //    问题不再适用；不要据旧注释推断其它入口的落盘行为。
         //   `POST /api/v1/models/reload` 端点会调 `pipe->reloadRuntime(...)`
-        //   （JsonEndpointHandlers.cpp:184）⇒ 该应用下**那一处** append 是**可达**的（http.enable 默认
-        //   true）。结论：initialize 的 model_init_failed 只在 win_local_service 落盘；reloadRuntime 的
-        //   两个调用方（win_local_service_main.cpp:189 与上述 HTTP 端点）都能落盘。两处不可一概而论。
+        //   （JsonEndpointHandlers.cpp:184）⇒ 该路径的 append 是**可达**的（http.enable 默认 true）。
+        //   结论：initialize 的 model_init_failed 只在 win_local_service 落盘；reloadRuntime 的
+        //   两个调用方（配置监听经 applyModelAndCameraChanges → FramePipeline.cpp:268，以及上述
+        //   HTTP 端点）都能落盘。两处不可一概而论。
         std::lock_guard<std::mutex> lock(eventsMu_);
         if (events_ && !bootstrap.ok) events_->append("model_init_failed", bootstrap.warning);
     }
@@ -240,9 +241,10 @@ void FramePipeline::setEventLogger(EventLogger* logger) {
     // model_init_failed 事件（initialize / reloadRuntime）是 FramePipeline 侧**首个**真实消费者，
     // 也就是说：设置事件日志器的接线自本批起才真正生效。不要据旧注释以为它早已有消费者。
     // ⚠️ 历史订正（Task 4a-2 后）：旧注释曾断言「全仓 append 仅在 AbcTestRunner / HttpFacesPoster」，
-    //   该断言不实，且这两个旧 UI 相关文件已下线。当前事实：调用方传入的同一个 EventLogger
-    //   在 win_local_service_main.cpp 与 HttpFacesPoster.cpp 另有写入点；FramePipeline 内部的
-    //   model_init_failed（initialize / reloadRuntime）是本类首个真实消费者。
+    //   该断言不实；AbcTestRunner 已随旧 Win32 UI 删除，HttpFacesPoster 仍保留并继续写入同一
+    //   EventLogger。当前事实：调用方传入的同一个 EventLogger 在 win_local_service_main.cpp 与
+    //   HttpFacesPoster.cpp 另有写入点；FramePipeline 内部的 model_init_failed（initialize /
+    //   reloadRuntime）是本类首个真实消费者。
     std::lock_guard<std::mutex> lock(eventsMu_);
     events_ = logger;
 }

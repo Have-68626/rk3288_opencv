@@ -173,7 +173,7 @@ public class MainActivityJsonTextTest {
 
     /**
      * **现行生产 JSON 形态**：即 {@code NativeFaceBridge.getRuntimeStatus()} 的真实输出
-     * （见 {@code jni/native_face_bridge.cpp} 的 {@code bridge_getRuntimeStatus}）——无
+     * （见 {@code jni/bridge_runtime.cpp} 的 {@code bridge_getRuntimeStatus}）——无
      * {@code accelerators}、也无任何 cap 对象 ⇒ capObject **恒返回 null**。
      * 这条同时钉住「前向兼容路径不是已生效的生产路径」这一事实，防止将来有人误以为 cap 读取已可用。
      *
