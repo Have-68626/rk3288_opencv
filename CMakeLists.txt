@@ -373,6 +373,8 @@ if(NOT ANDROID)
             target_include_directories(core_gtest_tests PRIVATE
                 "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
         endif()
+    else()
+        message(STATUS "JNI host test disabled: JAVA_HOME/include/jni.h not found (JNI exception coverage absent)")
     endif()
     if(MSVC)
         target_compile_options(core_gtest_tests PRIVATE /utf-8)
@@ -499,6 +501,8 @@ if(NOT ANDROID)
         endif()
         add_test(NAME jni_engine_exception_probe COMMAND jni_engine_exception_probe
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    else()
+        message(STATUS "jni_engine_exception_probe disabled: JAVA_HOME/include/jni.h not found")
     endif()
 
     # win_unit_tests contains GTest files (test_http_faces_server.cpp), need GTest::gtest (no _main to avoid main() conflict)
