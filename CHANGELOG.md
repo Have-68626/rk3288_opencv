@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-03
+as_of=2026-12-04
 -->
 
 # Changelog
@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 > **本节按主题归纳 2026-07-22 之后的变更**（该区间共 160 个提交，逐条明细见 `git log`）。
+
+### Changed — Windows profile ABI 命名（2026-12，PR #501）
+
+- `currentAbiString()` 的 Windows 返回值从 `windows-x64` 改为 `x86_64`，与 Linux/macOS 的 uname 口径一致。既有 profile 目录或 manifest 若仍使用 `windows-x64`，需重命名/更新后再加载，否则会因 ABI 不匹配而失败（失败信息会给出期望 ABI）。
 
 ### Added / Changed — Linux 子系统恢复（2026-10 至 2026-11，PR #499）
 

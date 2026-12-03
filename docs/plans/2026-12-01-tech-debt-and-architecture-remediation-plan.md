@@ -1,14 +1,14 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-03
+as_of=2026-12-04
 -->
 
 # 全仓技术债治理与架构重构实施计划（原子化执行 SOP 版）
 
 > **基线与现状口径（三层对齐）**：
 > 1. **初始盘点基线**：`25ed275`（PR #499 后 `master`）；原工作分支 `docs/linux-alignment-2026-11-06`（`2746896`）相对 `25ed275` 领先 **5** 笔提交（`ea362a0`、`0196736`、`ecd7292`、`20ea576`、`2746896`），已通过 PR #500 squash 合入 `origin/master`（`f94e67a`，故 `2746896` 非 `f94e67a` 祖先）。
-> 2. **当前执行进度（PR #501 `feat/tech-debt-stage4-6` @ `7ed1297` + 待提交联调收口）**：基于 `origin/master`（`f94e67a`）已在 PR #501 累计交付 **26** 笔提交——`Stage 1`（`a458f22`～`9ec850d`）、`Stage 2`（`44a02ec`～`eb4708a`）、`Stage 3 + SEC-15`（`e98bb70`、`617511a`）、`Stage 4`（`8d06dbd`～`1a54533`）、`Stage 5` 代码/脚本/部分 CI 门禁（`e0f6b86`～`d5ee945`）与 `Stage 6`（`46760f2`～`7ed1297`）。当前工作区正追加 PR #501 远端 CI 修复（`win_face_database_perf` 补 `NativeLog.cpp`、`react-router-dom` 升级至 `^7.18.7`）及 3 份文档收口，待本机 Windows PowerShell 刷新锁文件/webroot 与编译测试后提交推送；**未完结边界为 `Task 5a` 实机 Linux/ARM 与 systemd 验收（缺硬件阻塞）、`linux`/`linux-arm-cross`/Web E2E 后续转正与 `§4` 长期跨子系统架构演进**。
+> 2. **当前执行进度（PR #501 `feat/tech-debt-stage4-6` @ `7a4de8a`）**：基于 `origin/master`（`f94e67a`）已在 PR #501 累计交付 **31** 笔提交——`Stage 1`（`a458f22`～`9ec850d`）、`Stage 2`（`44a02ec`～`eb4708a`）、`Stage 3 + SEC-15`（`e98bb70`、`617511a`）、`Stage 4`（`8d06dbd`～`1a54533`）、`Stage 5` 代码/脚本/部分 CI 门禁（`e0f6b86`～`d5ee945`）、`Stage 6`（`46760f2`～`7ed1297`）以及 PR 收口（`31197b4` 补 `win_face_database_perf` 链接并升级 `react-router-dom`、`80d2374`～`7a4de8a` 的 RAII/JNI 门禁与 V4L2/ODR/JNI 异常修复）。本批已推送至 PR；**未完结边界为 `Task 5a` 实机 Linux/ARM 与 systemd 验收（缺硬件阻塞）、`linux`/`linux-arm-cross`/Web E2E 后续转正与 `§4` 长期跨子系统架构演进**。
 > 3. **图谱与粒度声明**：`graphify-out/GRAPH_REPORT.md` 已随 `73ce658` 更新至 `96528dca`（较 `HEAD` 的增量变化仍须对照现行源码复核）。微任务粒度**默认 ≤ 5 个核心源码文件；跨域微任务在对应任务卡内显式列全 Allowlist 并注明理由**。
 >
 > **总体排期（并行轨道见 §2）**：`Stage 0 [已完成]` → `Stage 1 [已完成]` → `Stage 2 [已完成]` → `Stage 3 [已完成 + PR #501 漏洞补修]` → `Stage 4 [已完成 + PR #501 链接补修]` → `Stage 5 [代码/工具链/JNI+CLI 门禁已完成；Task 5a 实机未验收]` → `Stage 6 [已完成 + 文档收口]` → `§4（长期跨子系统架构演进，待单独立项）`。
@@ -348,12 +348,12 @@ flowchart TD
 - **实现摘要**：`ScopedFile`/`ScopedFd` 新增静态 `open` 工厂与 `release()` 并迁移生产调用点；`raii.py` 支持 `.`/`->`/`::` 成员识别与 `FILE_HANDLE`/`POSIX_FD` 同族作用域放行；扫描目录收紧为 `src/cpp/` 与 `src/win/`（跳过 `src/win/third_party/`），0 违规。
 
 #### Task 5c-2：`SocketGuard` 工厂化与 `raii.py` 开启 `socket` 扫描 `[已完成 @ 96528dc]`
-- **Allowlist**：`src/win/src/HttpFacesServer.cpp`、`src/win/src/AbcTestRunner.cpp`、`scripts/testing/raii.py`、`scripts/check-raii-violations.py`、`tests/scripts/test_raii_scanner.py`。
+- **Allowlist**：`src/win/src/HttpFacesServer.cpp`、旧 `AbcTestRunner.cpp`（已随旧 Win32 UI 删除）、`scripts/testing/raii.py`、`scripts/check-raii-violations.py`、`tests/scripts/test_raii_scanner.py`。
 - **实现摘要**：`SocketGuard` 新增 `createTcp` / `acceptFrom` 静态工厂；`raii.py` 开启 `BARE_SOCKET_HANDLE` 与 `FUNCTION_WRAPPER_FAMILIES`（`closeSocket`）规则，0 违规。
 
 #### Task 5d：重复资产清理、图谱刷新与 CI 渐进转正 `[阶段性完成 @ 73ce658, d5ee945；后续转正待实机/E2E 稳定]`
 - **Allowlist**：`original_civetweb.c`（已删除）、`graphify-out/`、`.github/workflows/ci.yml`、`docs/guides/ci-local-mapping.md`、`src/cpp/jni/bridge_enrollment.cpp`。
-- **实现摘要**：`73ce658` 删除根级重复 `original_civetweb.c` 并更新 `graphify-out/` 至 `96528dca`；`d5ee945`（PR #501 获正式授权保留）已取消 `check_native_lib_compile`（11 个 JNI 源）与 `build_rk3288_cli` 的 `continue-on-error: true` 并修复 `bridge_enrollment.cpp` 宿主检查分支；PR #501 远端 `android-build-test` 新门禁已首测通过，`windows-build-test` 待补修 `win_face_database_perf` 链接后联测 `rk3288_cli`。`linux`/`linux-arm-cross`/Web E2E 转正仍留待后续硬件与环境稳定后另行推进。
+- **实现摘要**：`73ce658` 删除根级重复 `original_civetweb.c` 并更新 `graphify-out/` 至 `96528dca`；`d5ee945`（PR #501 获正式授权保留）已取消 `check_native_lib_compile`（11 个 JNI 源）与 `build_rk3288_cli` 的 `continue-on-error: true` 并修复 `bridge_enrollment.cpp` 宿主检查分支；PR #501 远端 `android-build-test` 新门禁已首测通过，`31197b4` 已补 `win_face_database_perf` 的 `NativeLog.cpp` 链接，待下一轮 CI 复核。`linux`/`linux-arm-cross`/Web E2E 转正仍留待后续硬件与环境稳定后另行推进。
 
 ---
 
