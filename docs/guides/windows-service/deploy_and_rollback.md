@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-10-13
+as_of=2026-12-03
 -->
 
 ﻿# 部署与回滚指南（Windows 本地服务 + 浏览器 SPA）

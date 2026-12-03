@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-10-20
+as_of=2026-12-03
 -->
 
 # 本地测试套件统一调度与汇总设计

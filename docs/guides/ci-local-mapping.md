@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-11-05
+as_of=2026-12-03
 -->
 
 # 本地与 CI 目标映射（B07）

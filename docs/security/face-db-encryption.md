@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-11-06
+as_of=2026-12-03
 -->
 
 # FaceDatabase 加密安全规格（S-SEC-B09-002）

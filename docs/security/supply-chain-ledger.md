@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-11-06
+as_of=2026-12-03
 -->
 
 # 外部二进制来源账本（Supply Chain Ledger）

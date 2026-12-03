@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-11-06
+as_of=2026-12-03
 -->
 
 ﻿# RK3288 AI Engine - 开发指南 (Development Guide)
@@ -22,7 +22,7 @@ as_of=2026-11-06
 
 ## 2. 系统架构 (System Architecture)
 
-> **架构契约**：项目定义了 5 条跨子系统架构契约，详见 [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)。这 5 条是目标契约：合规总表中 #1 RAII 资源封装已在 `ANativeWindow`/`AndroidBitmap` **两个符号族**上闭环（#444），**该契约的 `open/close` 族仍未收口**；其余 4 条仍待修复。
+> **架构契约**：项目定义了 5 条跨子系统架构契约，详见 [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)。这 5 条是目标契约：#1 RAII 资源封装的四类词法符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`）已由 `scripts/check-raii-violations.py` 覆盖、当前 0 违规；该检查只是词法边界判据，不证明资源配对或生命周期，且 `allocate/free`、`begin/end` 等族尚未覆盖。其余 4 条契约仍待修复。
 
 ### 2.1 分层架构 (Layered Architecture)
 系统采用分层设计，确保底层加速库与上层业务逻辑解耦。

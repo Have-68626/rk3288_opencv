@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-10-18
+as_of=2026-12-03
 -->
 
 # 缓存可复用工具并入项目方案

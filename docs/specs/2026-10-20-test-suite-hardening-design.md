@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-10-20
+as_of=2026-12-03
 -->
 
 # 测试统筹第一批加固

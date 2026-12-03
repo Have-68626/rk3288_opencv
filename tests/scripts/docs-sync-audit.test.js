@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { execFileSync } = require("node:child_process");
 
 const {
   auditAgentGuides,
@@ -32,6 +33,7 @@ const {
   linkDefectMessage,
   parseDocMeta,
   auditDocMeta,
+  auditAsOfDrift,
   analyzeDocMetaMarkers,
   isCalendarDate,
   auditDocMetaExemptList,
@@ -739,4 +741,50 @@ test("CI 命令行不得传入整体关闭检查的参数", () => {
     assert.ok(!yml.includes("--skip-check-paths"), `${wf} 不得传入 --skip-check-paths`);
     assert.ok(!yml.includes("--skip-version-paths"), `${wf} 不得传入已废弃的 --skip-version-paths`);
   }
+});
+
+function initAsOfRepo() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "docs-asof-drift-"));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+  execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
+  return root;
+}
+
+function commitDoc(root, rel, text, date) {
+  const abs = path.join(root, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, text, "utf8");
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  execFileSync("git", ["commit", "-q", "-m", "c"], {
+    cwd: root,
+    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  });
+}
+
+const ASOF_DOC = (asOf, body) =>
+  `<!-- DOCSYNC_DOC\ntype=guide\nstatus=living\nas_of=${asOf}\n-->\n\n# T\n\n${body}\n`;
+
+test("as_of 漂移：正文变更但未升 as_of 给 low 告警", () => {
+  const root = initAsOfRepo();
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v1"), "2026-01-15T00:00:00Z");
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v2"), "2026-02-01T00:00:00Z");
+  const defects = auditAsOfDrift("docs/x.md", ASOF_DOC("2026-01-01", "v2"), root);
+  assert.equal(defects.length, 1);
+  assert.equal(defects[0].type, "asof");
+  assert.equal(defects[0].severity, "low");
+});
+
+test("as_of 漂移：纯空白/尾随空格变更不告警", () => {
+  const root = initAsOfRepo();
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v1"), "2026-01-15T00:00:00Z");
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v1  "), "2026-02-01T00:00:00Z");
+  assert.deepEqual(auditAsOfDrift("docs/x.md", ASOF_DOC("2026-01-01", "v1  "), root), []);
+});
+
+test("as_of 漂移：正文与 as_of 同次更新则不告警", () => {
+  const root = initAsOfRepo();
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v1"), "2026-01-15T00:00:00Z");
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-02-01", "v2"), "2026-02-01T00:00:00Z");
+  assert.deepEqual(auditAsOfDrift("docs/x.md", ASOF_DOC("2026-02-01", "v2"), root), []);
 });

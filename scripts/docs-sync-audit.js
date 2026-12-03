@@ -34,6 +34,9 @@ const {
   sha256Hex,
 } = require("./lib/docs-audit/doc-meta");
 const {
+  auditAsOfDrift,
+} = require("./lib/docs-audit/asof-drift");
+const {
   nowIsoLocal,
   safeExec,
   CODE_BASELINE_PATHS,
@@ -209,6 +212,7 @@ async function main() {
     // 元数据块是「这份文档是什么、是否还需跟随代码」的唯一权威声明
     if (requiresDocMeta(rel)) {
       report.defects.push(...auditDocMeta(rel, md));
+      report.defects.push(...auditAsOfDrift(rel, md, repoRoot));
     }
 
     // 只有活文档（status=living）做滞后与路径存在性检查——时点快照引用「当时存在、
@@ -692,6 +696,7 @@ module.exports = {
   sectionKeyHit,
   parseDocMeta,
   auditDocMeta,
+  auditAsOfDrift,
   analyzeDocMetaMarkers,
   isCalendarDate,
   auditDocMetaExemptList,

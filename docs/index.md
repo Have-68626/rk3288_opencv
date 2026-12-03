@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-11-06
+as_of=2026-12-03
 -->
 
 # 文档索引
@@ -40,7 +40,7 @@ as_of=2026-11-06
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `architecture/ARCHITECTURE.md` | living | 5 条跨子系统架构契约（含合规总表——当前 **#1 仅在 `ANativeWindow`/`AndroidBitmap` 两符号族上闭环，`open/close` 族未收口**，#2–#5 待修复） |
+| `architecture/ARCHITECTURE.md` | living | 5 条跨子系统架构契约（含合规总表——#1 的 4 类词法符号族已由 `check-raii-violations.py` 覆盖且 0 违规；`allocate/free`、`begin/end` 等族与 #2–#5 仍待推进） |
 | `architecture/android-layer.md` | living | Android 层架构说明 |
 | `architecture/cpp-engine.md` | living | C++ 核心引擎架构说明 |
 
