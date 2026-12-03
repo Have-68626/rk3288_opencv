@@ -24,11 +24,24 @@ TYPE_KEYWORDS={'void','bool','int','char','short','long','float','double','unsig
                'size_t','ssize_t','auto','const','static','inline','virtual','explicit'}
 
 
-def _is_member_qualified(tokens,index,source,starts):
-    """`.open` / `->open` / `Type::open` 不是裸调用；`std::fopen` 与裸 `::open` 仍按裸调用计。
+def _qualified_chain_start(tokens,index):
+    """从 `::` 前的 owner 向前回溯到 `a::b::c` 链的首个标识符下标；不是标识符链返回 None。"""
+    if index<2:
+        return None
+    j=index-2
+    if not re.match(r'[A-Za-z_]\w*$',tokens[j]):
+        return None
+    while j>=2 and tokens[j-1]=='::' and re.match(r'[A-Za-z_]\w*$',tokens[j-2]):
+        j-=2
+    return j
 
-    `::` 的判定看源码字符：其左侧（跳过空白）若是标识符结尾则是 `Type::name`；
-    若是 `=`/`(`/`;` 等表达式字符则是全局 `::name`（token 流不含 `=`，不能只看 tokens）。"""
+
+def _is_member_qualified(tokens,index,source,starts):
+    """`.open` / `->open` 不是裸调用；`Type::open(...)` 定义与包装类工厂也不是裸调用。
+
+    `std::fopen` 与全局 `::open` 仍按裸调用计。命名空间限定调用（如
+    `rk_win::net::closeSocket(s)`）必须与 `void MppDecoder::open(...)` 的定义形态区分：
+    看限定链左侧 token —— `return`/语句边界/`=` 赋值是调用，返回类型/类型名是定义。"""
     if index<=0:
         return False
     prev=tokens[index-1]
@@ -36,26 +49,40 @@ def _is_member_qualified(tokens,index,source,starts):
         return True
     if prev!='::':
         return False
+    # 全局 `::name`：`::` 左侧（跳过空白）不是标识符结尾。
     j=starts[index-1]-1
     while j>=0 and source[j] in ' \t\r\n':
         j-=1
-    if j<0:
+    if j<0 or not (source[j].isalnum() or source[j]=='_'):
         return False
-    ch=source[j]
-    if not (ch.isalnum() or ch=='_'):
+    start=_qualified_chain_start(tokens,index)
+    if start is None:
+        return False  # 全局 `::open`
+    if tokens[index-2] in WRAPPER_FAMILY:
+        return True   # rk_core::ScopedFd::open / SocketGuard::createTcp 等工厂
+    if tokens[start] in WRAPPER_FAMILY:
+        return True   # SocketGuard::createTcp / ScopedFd::open 等工厂
+    if tokens[start]=='std':
         return False
-    k=j
-    while k>=0 and (source[k].isalnum() or source[k]=='_'):
-        k-=1
-    owner=source[k+1:j+1]
-    return owner!='std'
+    if start==0:
+        return False  # 语句开头的 `ns::func(...)` 是调用
+    left=tokens[start-1]
+    if left in CALL_KEYWORDS:
+        return False
+    if left in ('*','&') or left in TYPE_KEYWORDS:
+        return True   # 返回类型 + `Type::name(` 定义
+    if re.match(r'[A-Za-z_]\w*$',left):
+        # `auto x = Foo::bar()`：token 流不含 `=`，看源码 gap。
+        gap=source[starts[start-1]+len(left):starts[start]]
+        return '=' not in gap
+    return False
 
 
 def _looks_like_declaration(tokens,index,source,starts):
     """`Type name(` / `Type* name(` / `Type& name(` 形如声明而非调用。
 
-    token 流不含 `=`，故还需看源码：若 `name` 左侧是表达式字符（`=`/`(`/`,`/`;`…），
-    `auto x = closeSocket(...)` 这类写法必须按调用处理。"""
+    token 流不含 `=`/`,`/`(`，故还需看源码：若 `name` 左侧是表达式字符（`=`/`(`/`,`/`;`…），
+    `auto x = closeSocket(...)` 或 `foo(bar, close(fd))` 这类写法必须按调用处理。"""
     if index<=0:
         return False
     prev=tokens[index-1]
@@ -65,14 +92,14 @@ def _looks_like_declaration(tokens,index,source,starts):
         return False
     if prev in TYPE_KEYWORDS:
         return True
-    # token 流不含 `=`：prev 与 symbol 之间的原文若出现 `=`，是赋值表达式而非声明。
+    # token 流不含 `=`/`,`/`(`：prev 与 symbol 之间的原文若出现这些字符，是表达式而非声明。
     gap=source[starts[index-1]+len(prev):starts[index]]
-    if '=' in gap:
+    if '=' in gap or ',' in gap or '(' in gap or '?' in gap:
         return False
     left=starts[index-1]-1
     while left>=0 and source[left] in ' \t\r\n':
         left-=1
-    if left>=0 and source[left] in '=,![&|+*/<>':
+    if left>=0 and source[left] in '=,![&|+*/<>()':
         return False
     return True
 

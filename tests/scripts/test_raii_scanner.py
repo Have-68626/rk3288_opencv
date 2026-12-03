@@ -82,3 +82,29 @@ def test_closeSocket_wrapper_function_body_is_exempt():
     src='void closeSocket(Socket s){ closesocket(s); } void g(){ closeSocket(x); }'
     r=scan(src)
     assert len(r)==1 and r[0]['reason']=='BARE_SOCKET_HANDLE'
+
+
+# Task 5c 复审：命名空间限定调用与实参位置调用的漏报回归。
+def test_namespace_qualified_bare_call_reported():
+    from testing.raii import scan
+    r=scan('void g(){ rk_win::net::closeSocket(s); }')
+    assert len(r)==1 and r[0]['reason']=='BARE_SOCKET_HANDLE'
+
+
+def test_qualified_definitions_and_factories_exempt():
+    from testing.raii import scan
+    src=('void MppDecoder::open(int fd); '
+         'void g(){ return SocketGuard::createTcp(); }')
+    assert scan(src)==[]
+
+
+def test_assignment_qualified_call_reported():
+    from testing.raii import scan
+    r=scan('void g(){ auto x = A::open(fd); }')
+    assert len(r)==1 and r[0]['reason']=='BARE_POSIX_FD'
+
+
+def test_argument_position_calls_reported():
+    from testing.raii import scan
+    src='void f(){ foo(bar, close(fd)); foo2(close(fd)); }'
+    assert sorted(x['reason'] for x in scan(src))==['BARE_POSIX_FD','BARE_POSIX_FD']

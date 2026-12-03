@@ -88,6 +88,21 @@ jobs:
         run: python3 -m pip install --quiet --user --break-system-packages pytest
       - name: Run quantize pairing tests (pytest)
         run: python3 -m pytest tests/scripts/test_quantize_ncnn_int8_pairing.py -q
+      - name: RAII lexical scan (non-blocking)
+        id: raii_scan
+        # 词法边界检查，不证明资源配对/生命周期；先以非阻断信号运行，稳定后再授权转门禁。
+        continue-on-error: true
+        run: python3 scripts/check-raii-violations.py
+      - name: Warn if RAII scan failed (visible, non-blocking)
+        if: failure() && steps.raii_scan.outcome == 'failure'
+        run: |
+          {
+            echo ':warning: **RAII 词法扫描失败** —— 覆盖 4 个符号族（Android 锁、fopen/fclose、open/close、socket/closesocket/closeSocket）的裸调用检查未通过。'
+            echo ''
+            echo '扫描器只做词法边界判据，不证明资源配对或生命周期；**本 step 非阻断**（稳定后再授权转门禁）。'
+            echo '请定位新增的裸调用，或确认是否为扫描器误报。'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=raii-scan-failed::RAII lexical scan failed - see job summary (non-blocking)."
       - name: Upload cleanup reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -560,6 +575,9 @@ jobs:
       # （消除 glob 猜路径的不确定性），钉死来源见 step 内注释。
       - name: Compile-check JNI sources (all 11, per cmake/android.cmake) (blocking, closes the "never compiled" blind spot)
         id: check_native_lib_compile
+        env:
+          # 仓库事故逃生门：仅当该变量为 true 时允许环境未就绪跳过；默认严格失败。
+          JNI_CHECK_ALLOW_SKIP: ${{ vars.JNI_CHECK_ALLOW_SKIP }}
         run: |
           set -euo pipefail
 
@@ -575,8 +593,9 @@ jobs:
           # 该输出已有下游消费者：本 job 末尾的「Report JNI source check outcome」step 会读 skipped 并把
           # 跳过状态写进 Step Summary（此前该输出无任何 step 读取，属「可被消费但无人消费」）。
           # Step Summary 恒以加粗 + 引用块明示「本次未执行 ⇒ 盲区仍打开」，让人一眼看出这不是「通过」。
-          # ⚠️ 跳过路径仍以 exit 0 结束：环境未就绪不等于代码失败（若 exit 非零，换 runner 镜像时会
-          # 无差别变红）。跳过状态由下方 Step Summary 与 outcome 报告显式标注「盲区仍打开」。
+          # ⚠️ 本 step 已是门禁：环境未就绪默认 **exit 1**（盲区未闭合不能让 job 变绿）。
+          # 仅当仓库变量 JNI_CHECK_ALLOW_SKIP=true（runner 事故的显式逃生门）时才 exit 0 跳过，
+          # 且仍写摘要与注解。逃生门关闭后恢复严格失败。
           skip_env_not_ready() {
             # $1 = 严重度（warning | notice）；$2 = 人类可读的未就绪原因
             local level="$1" reason="$2"
@@ -585,18 +604,28 @@ jobs:
             # title 只改显示名，不改严重度（warning 仍 warning、notice 仍 notice），也不改阻断性。
             local title="env-transient"
             if [ "$level" = "warning" ]; then title="env-not-ready"; fi
-            echo "::${level} title=${title}::环境未就绪：$reason——跳过 JNI 源文件语法检查（全部 11 个 JNI 源文件）（非代码问题）。"
-            echo "skipped=true" >> "$GITHUB_OUTPUT"
             echo "skipped_reason=$reason" >> "$GITHUB_OUTPUT"
+            if [ "${JNI_CHECK_ALLOW_SKIP:-}" = "true" ]; then
+              echo "::${level} title=${title}::环境未就绪：$reason——管理员逃生门 JNI_CHECK_ALLOW_SKIP=true 已开启，跳过 JNI 源文件语法检查（全部 11 个 JNI 源文件）（非代码问题）。"
+              echo "skipped=true" >> "$GITHUB_OUTPUT"
+              {
+                echo ":grey_exclamation: **JNI 源文件语法检查（全部 11 个 JNI 源文件）本次【未执行】（环境未就绪：$reason；逃生门已开启）**"
+                echo ''
+                echo '> ⚠️ 这**不是「通过」**：本次没有任何编译期校验发生。'
+                echo '> **「这些 JNI 源文件的真实实现从未被 CI 编译」这一盲区，此刻仍处于【打开】状态**。'
+                echo '> 逃生门 `JNI_CHECK_ALLOW_SKIP=true` 只用于 runner 事故期间的临时放行；事故结束后必须关闭。'
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::门禁失败：JNI 语法检查环境未就绪：$reason（盲区未闭合；如为 runner 事故，可临时设置仓库变量 JNI_CHECK_ALLOW_SKIP=true）"
             {
-              echo ":grey_exclamation: **JNI 源文件语法检查（全部 11 个 JNI 源文件）本次【未执行】（环境未就绪：$reason）**"
+              echo ':x: **JNI 源文件语法检查（全部 11 个 JNI 源文件）本次【未执行】：环境未就绪**'
               echo ''
-              echo '> ⚠️ 这**不是「通过」**：本次没有任何编译期校验发生。'
-              echo '> **「这些 JNI 源文件的真实实现从未被 CI 编译」这一盲区，此刻仍处于【打开】状态**，'
-              echo '> 直到环境恢复、本 step 真正执行并给出信号为止都未闭合。'
-              echo "> 原因：$reason（环境问题，非代码回归）；下轮 CI 环境恢复后本 step 才会产出真实信号。"
+              echo "> 原因：$reason（环境问题，非代码回归）。"
+              echo '> 本 step 已是门禁 ⇒ 本 job 失败，避免「环境问题静默变绿、盲区长期打开」。'
+              echo '> 仅为 runner 事故保留显式逃生门 `JNI_CHECK_ALLOW_SKIP=true`；开启后仍会记录跳过状态。'
             } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           }
 
           # OpenCV 头（opencv2/opencv.hpp / opencv2/core/ocl.hpp）——经 Engine.h → VideoManager.h
@@ -721,7 +750,7 @@ jobs:
         if: failure() && steps.check_native_lib_compile.outcome == 'failure'
         run: |
           {
-            echo ':warning: **JNI 源文件语法检查失败（编译期错误）** —— 这是「JNI 真实实现从未在 CI 编译」盲区被点亮的信号，请检查而非忽略。'
+            echo ':warning: **JNI 源文件语法检查失败（编译期错误，或环境未就绪导致门禁失败）** —— 这是「JNI 真实实现从未在 CI 编译」盲区被点亮的信号，请检查而非忽略。'
             echo ''
             echo '这些文件（cmake/android.cmake 中 native-lib 的全部 11 个 JNI 源）是 Android JNI 真实实现（8703e83 含每线程 JNIEnv 缓存、jclass/jmethodID 缓存与'
             echo 'NewLocalRef/DeleteLocalRef 引用管理）；此前仅 native-lib-stub.cpp 参与 CI，真实实现从未被任何 job 编译。'
@@ -736,7 +765,7 @@ jobs:
             echo ''
             echo '本检查已是门禁：该 step 失败会令本 job 失败。本摘要与上方注解是红叉之外的第二落点，便于直接定位原因。'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::warning title=native-lib-compile-failed::JNI sources (all 11, per cmake/android.cmake) failed -fsyntax-only in CI - likely a real compile-time error (env-not-ready cases are reported as ::notice::/::warning:: and never reach this step); see job summary."
+          echo "::warning title=native-lib-compile-failed::JNI sources (all 11, per cmake/android.cmake) failed -fsyntax-only or the environment gate failed (skipped via JNI_CHECK_ALLOW_SKIP is the only case that reaches the skipped branch); see job summary."
 
       # [FACE-CI-003] 给上一步（check_native_lib_compile）写出的 skipped / skipped_reason 输出加【下游消费者】
       # ——此前该输出无任何 step 读取，「连续 N 次跳过」无法被统计，跳过只剩一句 ::notice::/::warning::
@@ -766,7 +795,7 @@ jobs:
           elif [ "${NL_OUTCOME}" = "success" ]; then
             echo ':white_check_mark: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**已执行并通过**（仅编译期语义，不覆盖运行期）。' >> "$GITHUB_STEP_SUMMARY"
           elif [ "${NL_OUTCOME}" = "failure" ]; then
-            echo ':x: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**编译失败**（编译期错误）——见上方告警与摘要。' >> "$GITHUB_STEP_SUMMARY"
+            echo ':x: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**编译失败或环境未就绪导致门禁失败**——见上方告警与摘要。' >> "$GITHUB_STEP_SUMMARY"
           else
             echo ":grey_question: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**本次未运行**（上游 step 未成功，outcome=${NL_OUTCOME:-空}）——盲区状态未知。" >> "$GITHUB_STEP_SUMMARY"
           fi
