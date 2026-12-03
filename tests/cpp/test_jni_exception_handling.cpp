@@ -1,0 +1,114 @@
+#include <gtest/gtest.h>
+
+#include <jni.h>
+
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "../../src/cpp/jni/bridge_enrollment.cpp"
+
+// bridge_enrollment.cpp 引用的共享全局量（生产定义在 native-lib.cpp；本测试不链接 native-lib）。
+std::unique_ptr<rk_core::Engine> g_engine;
+std::thread g_engineThread;
+std::mutex g_engineThreadMutex;
+JavaVM* g_vm = nullptr;
+jobject g_activity = nullptr;
+std::mutex g_activityMutex;
+
+namespace {
+
+bool g_exceptionPending = false;
+bool g_exceptionCleared = false;
+int g_newFloatArrayCalls = 0;
+
+jfloatArray JNICALL fakeNewFloatArray(JNIEnv*, jsize) {
+    ++g_newFloatArrayCalls;
+    g_exceptionPending = true; // 模拟 OOM：返回 null 且留下挂起异常
+    return nullptr;
+}
+
+jboolean JNICALL fakeExceptionCheck(JNIEnv*) {
+    return g_exceptionPending ? JNI_TRUE : JNI_FALSE;
+}
+
+void JNICALL fakeExceptionClear(JNIEnv*) {
+    g_exceptionPending = false;
+    g_exceptionCleared = true;
+}
+
+const char* JNICALL fakeGetStringUTFChars(JNIEnv*, jstring, jboolean*) {
+    g_exceptionPending = true; // 模拟 GetStringUTFChars 的 OOM 失败
+    return nullptr;
+}
+
+void JNICALL fakeReleaseStringUTFChars(JNIEnv*, jstring, const char*) {}
+
+jint JNICALL fakeGetEnv(JavaVM*, void** penv, jint) {
+    static JNINativeInterface_ functions{};
+    functions.NewFloatArray = fakeNewFloatArray;
+    functions.GetStringUTFChars = fakeGetStringUTFChars;
+    functions.ReleaseStringUTFChars = fakeReleaseStringUTFChars;
+    functions.ExceptionCheck = fakeExceptionCheck;
+    functions.ExceptionClear = fakeExceptionClear;
+    static JNIEnv env{&functions};
+    *penv = &env;
+    return JNI_OK;
+}
+
+TEST(JniExceptionHandling, ReadStringClearsPendingOomAndReturnsEmpty) {
+    g_exceptionPending = false;
+    g_exceptionCleared = false;
+    JNINativeInterface_ functions{};
+    functions.GetStringUTFChars = fakeGetStringUTFChars;
+    functions.ReleaseStringUTFChars = fakeReleaseStringUTFChars;
+    functions.ExceptionCheck = fakeExceptionCheck;
+    functions.ExceptionClear = fakeExceptionClear;
+    JNIEnv env{&functions};
+    const std::string out = rk_facebridge::readString(&env, reinterpret_cast<jstring>(1));
+    EXPECT_TRUE(out.empty());
+    EXPECT_TRUE(g_exceptionCleared);
+    EXPECT_FALSE(g_exceptionPending);
+}
+
+TEST(JniExceptionHandling, EnrollmentCaptureOomClearsPendingException) {
+    g_exceptionPending = false;
+    g_exceptionCleared = false;
+    g_newFloatArrayCalls = 0;
+
+    JNINativeInterface_ functions{};
+    functions.NewFloatArray = fakeNewFloatArray;
+    functions.ExceptionCheck = fakeExceptionCheck;
+    functions.ExceptionClear = fakeExceptionClear;
+    JNIEnv env{&functions};
+
+    JNIInvokeInterface_ invoke{};
+    invoke.GetEnv = fakeGetEnv;
+    JavaVM vm{&invoke};
+
+    std::vector<float> embedding(512, 0.25f);
+    std::vector<float> buffer(512, 0.0f);
+    auto& slot = *rk_facebridge::state().captureSlot;
+    slot.active = true;
+    slot.embeddingBuffer = reinterpret_cast<jobject>(1);
+    slot.bridgeClass = reinterpret_cast<jclass>(1);
+    slot.onFrameMethod = reinterpret_cast<jmethodID>(1);
+    slot.embeddingAddr = buffer.data();
+    slot.vm = &vm;
+
+    rk_core::EnrollmentCaptureSample sample{};
+    sample.embedding = embedding;
+    sample.frameWidth = 640;
+    sample.frameHeight = 480;
+    rk_facebridge::onEnrollmentCaptureSample(sample);
+
+    EXPECT_EQ(g_newFloatArrayCalls, 1);
+    EXPECT_TRUE(g_exceptionCleared);
+    EXPECT_FALSE(g_exceptionPending);
+    slot.active = false;
+}
+
+}  // namespace

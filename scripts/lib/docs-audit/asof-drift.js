@@ -95,6 +95,13 @@ function hasSubstantiveBodyChange(diff) {
   return added.sort().join("\n") !== removed.sort().join("\n");
 }
 
+function todayIso() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 function auditAsOfDrift(rel, md, repoRoot) {
   const meta = readMeta(md);
   if (!meta || meta.status !== "living" || !/^\d{4}-\d{2}-\d{2}$/.test(meta.as_of || "")) {
@@ -113,7 +120,9 @@ function auditAsOfDrift(rel, md, repoRoot) {
   try {
     // 未提交的正文变更：同样要求升 as_of。
     const workDiff = git(repoRoot, ["diff", "--unified=0", "HEAD", "--", rel]);
-    if (workDiff && !diffTouchesAsOf(workDiff) && hasSubstantiveBodyChange(workDiff)) {
+    // as_of 已是今天（当天就地修改）视为已更新：无法再升到「今天之后」。
+    if (workDiff && meta.as_of < todayIso() && !diffTouchesAsOf(workDiff)
+        && hasSubstantiveBodyChange(workDiff)) {
       result = [{
         type: "asof",
         severity: "low",

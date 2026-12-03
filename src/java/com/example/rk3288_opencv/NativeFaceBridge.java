@@ -5,7 +5,9 @@ import java.nio.ByteBuffer;
 /**
  * NativeFaceBridge —— 人脸运行时 / 注册域 JNI 桥（任务13）。
  *
- * <p>本类只声明 {@code native} 方法，真正的实现与动态注册位于
+ * <p>本类只声明 {@code native} 方法；实现按运行时 / 图库 / 注册三域分布于
+ * {@code src/cpp/jni/bridge_runtime.cpp}、{@code bridge_gallery.cpp}、
+ * {@code bridge_enrollment.cpp}，动态注册入口在
  * {@code src/cpp/jni/native_face_bridge.cpp}（{@code registerFaceBridgeMethods}），
  * 并在 {@code src/cpp/jni/registry.cpp} 中按类名绑定到本类（JniMethodRegistry 动态注册，
  * 非 JNI mangled 符号）。因此新增/修改本类 native 声明时必须同步更新 C++ 注册表，

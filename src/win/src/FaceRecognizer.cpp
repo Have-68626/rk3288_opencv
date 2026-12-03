@@ -12,11 +12,11 @@ namespace rk_win {
 bool FaceRecognizer::initialize(const std::string& cascadePath, const std::filesystem::path& dbPath, int minFaceSizePx, double identifyThreshold) {
     std::string hash = rk_wcfr::calculateSHA256(cascadePath);
     if (hash.empty()) {
-        rklog::logError("FaceRecognizer", __func__, "Failed to read Cascade model: " + cascadePath);
+        rklog::logError("FaceRecognizer", __func__, "Failed to read Cascade model: " + rklog::basenameForLog(cascadePath));
         rklog::logError("FaceRecognizer", __func__, "Please ensure the model file exists.");
     } else {
         rklog::logInfo("FaceRecognizer", __func__,
-                       "Loaded Cascade model: " + cascadePath + " | SHA256: " + hash);
+                       "Loaded Cascade model: " + rklog::basenameForLog(cascadePath) + " | SHA256: " + hash);
     }
     
     if (!detector_.loadCascade(cascadePath)) return false;

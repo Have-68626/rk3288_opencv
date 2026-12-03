@@ -10,6 +10,7 @@
 std::unique_ptr<rk_core::Engine> g_engine;
 std::thread g_engineThread;
 std::mutex g_engineThreadMutex, g_activityMutex;
+JavaVM* g_vm = nullptr;
 jobject g_activity = nullptr;
 std::atomic<bool> g_cancelInit{false};
 void stopAndJoinEngineThreadIfRunning() {}

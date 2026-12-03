@@ -837,6 +837,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # JNI 宿主探针（jni_engine_exception_probe / test_jni_exception_handling）需要 jni.h。
+      - name: Setup Java (JNI host probes)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -945,7 +952,7 @@ jobs:
           # 为何纳入这个 CLI：它是「视频 → 检测序列」导出器，源码不被任何单测 target 引用
           # （其序列化器部分由 core_unit_tests 覆盖，CLI 外壳自身没有）。不在此编译，它的
           # 编译期错误会一路静默到有人本地全量构建——本 job 已具备完整 OpenCV，增量成本低。
-          cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target core_unit_tests win_unit_tests face_infer_unit_tests core_gtest_tests win_replay_export_cli ncnn_precision_test ncnn_calibration_images inference_bench_cli win_face_bench_cli win_face_database_perf -- /m
+          cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target core_unit_tests win_unit_tests face_infer_unit_tests core_gtest_tests jni_engine_exception_probe win_replay_export_cli ncnn_precision_test ncnn_calibration_images inference_bench_cli win_face_bench_cli win_face_database_perf -- /m
 
       # 单独编译 rk3288_cli（Task 5d 起为门禁）。为何独立成 step 而不并入上面主构建行的 --target 清单：
       # 两处失败都会中止 job；独立 step 让「哪一项没编过」在 checks 列表里一目了然，也免去改动主构建行。
@@ -988,7 +995,7 @@ jobs:
           python scripts/record-ci-result.py start --output tests/reports/ci-observed/windows-ctest --unit target --junit $report
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # --output-junit 的相对路径以 --test-dir 为基准；传构建树内路径才能与上面相对仓库根的 $report 指向同一文件。
-          ctest --test-dir $env:BUILD_DIR -C $env:CMAKE_BUILD_CONFIG -R "unit_tests|core_gtest_tests|engine_run_reentry_behavior" --output-on-failure --output-junit "Testing/ci-ctest.xml"
+          ctest --test-dir $env:BUILD_DIR -C $env:CMAKE_BUILD_CONFIG -R "unit_tests|core_gtest_tests|engine_run_reentry_behavior|jni_engine_exception_probe" --output-on-failure --output-junit "Testing/ci-ctest.xml"
           $raw = $LASTEXITCODE
           python scripts/record-ci-result.py finish --output tests/reports/ci-observed/windows-ctest --exit-code $raw
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

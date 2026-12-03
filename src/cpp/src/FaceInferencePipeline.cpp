@@ -122,7 +122,7 @@ static std::string currentAbiString() {
 #elif defined(__arm__)
     return "armeabi-v7a";
 #elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
-    return "windows-x64";
+    return "x86_64";
 #elif defined(__linux__) && defined(__x86_64__)
     return "x86_64";
 #elif defined(__i386__) || defined(_M_IX86)

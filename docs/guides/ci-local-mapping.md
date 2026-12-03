@@ -21,7 +21,7 @@ as_of=2026-12-03
 | `docs-audit` | high=0 且 medium=0；纯文档也运行 | `node scripts/docs-sync-audit.js --skip-links`；套件 `docs` | 判据一致；独立 workflow 另跑审计器单测 |
 | `web` / `web-build-test` | pnpm 10.33.0 冻结安装、漏洞审计、lint、Vitest、build、Cypress；E2E 非阻断 | 套件 `web`；E2E 单独用 `web-e2e` | CI 的 E2E 与覆盖率是非阻断步骤；本地 Cypress 二进制可能不可用 |
 | `android` / `android-build-test` | 桩 APK、模型禁入、单测、lint；JNI 语法检查为阻断（Task 5d 起；环境未就绪默认失败，仓库变量 `JNI_CHECK_ALLOW_SKIP=true` 为显式逃生门） | 套件 `android-mock`（`android-real` 需另行运行） | **CI 只跑 mock**；真实后端的构建绑定只有本地 `android-real` 覆盖 |
-| `windows` / `windows-build-test` | 源码构建 OpenCV 与静态 CRT ncnn、选定目标、CTest、`tests/scripts/` 回归；`rk3288_cli` 为阻断（Task 5d 起），INT8 步骤非阻断 | 套件 `windows`；构建配置 `windows` / `windows-product` / `core` | 本地 `core` 是 `RK_SKIP_OPENCV` 快通道，**不等价**；INT8 需要模型资产 |
+| `windows` / `windows-build-test` | 源码构建 OpenCV 与静态 CRT ncnn、选定目标（含需 JDK 头的宿主 JNI 探针）、CTest、`tests/scripts/` 回归；`rk3288_cli` 为阻断（Task 5d 起），INT8 步骤非阻断 | 套件 `windows`；构建配置 `windows` / `windows-product` / `core` | 本地 `core` 是 `RK_SKIP_OPENCV` 快通道，**不等价**；INT8 需要模型资产；JNI 探针需本机 `JAVA_HOME` |
 
 ## 构建配置 → 本地入口
 

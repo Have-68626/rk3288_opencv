@@ -590,12 +590,12 @@ bool Engine::initCommon(const std::string& cascadePath, const std::string& stora
     this->storagePath_ = base + "cache/";
 
     if (!Storage::ensureDirectory(this->storagePath_)) {
-        rklog::logError("Engine", __func__, "Failed to init storage: " + this->storagePath_);
+        rklog::logError("Engine", __func__, "Failed to init storage: " + rklog::basenameForLog(this->storagePath_));
         return false;
     }
     Storage::cleanupOldData(this->storagePath_, rk_core::config::OFFLINE_CACHE_DAYS);
     if (!bioAuth_->initialize(cascadePath)) {
-        rklog::logError("Engine", __func__, "Failed to init BioAuth with cascade: " + cascadePath);
+        rklog::logError("Engine", __func__, "Failed to init BioAuth with cascade: " + rklog::basenameForLog(cascadePath));
         return false;
     }
     // 安装后的工作目录通常没有 tests/metrics；与其他运行数据一起使用应用私有存储。

@@ -157,7 +157,6 @@ BioAuth::AuthOutcome BioAuth::verifyMulti(const cv::Mat& frame, int maxFaces, bo
     if (faces.empty()) {
         return outcome;
     }
-    outcome.detected = true;
 
     cv::Rect largestFace = faces[0];
     for (const auto& face : faces) {

@@ -98,7 +98,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     static {
         System.loadLibrary("native-lib");
     }
-    
+
     private static final String PREFS_NAME = "RK3288_Prefs";
     private static final String PREF_CAMERA_ID = "pref_camera_id";
     private static final String PREF_EVENTS_VISIBLE = "pref_events_visible";
@@ -234,7 +234,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private boolean recognitionEventsVisible = true;
     private boolean isFullscreen = false;
     private GestureDetector monitorGestureDetector;
-    
+
     private boolean isRunning = false;
     private boolean engineInitialized = false;
     private volatile boolean cancelInitMock = false;
@@ -319,7 +319,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private Runnable frameUpdater;
     private Runnable statsUpdater;
     private Runnable captureWatchdog;
-    
+
     private String selectedCameraId = "0";
     private List<CameraFragment.CameraInfo> availableCameras = new ArrayList<>();
     private ArrayAdapter<String> cameraAdapter;
@@ -1979,10 +1979,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
     private void handleSystemCameraResult() {
         if (currentPhotoPath == null) return;
-        
+
         mockFilePath = currentPhotoPath;
         selectedCameraId = null; // Mock Flag
-        
+
         AppLog.i("MainActivity", "handleSystemCameraResult", "Photo captured: " + mockFilePath);
         Toast.makeText(this, "Photo Captured", Toast.LENGTH_SHORT).show();
 
@@ -2671,7 +2671,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
         String cascadePath = engineViewModel.copyAssetToCache("lbpcascade_frontalface.xml");
         String storagePath = engineViewModel.getAppStoragePath();
-        
+
         if (wantMock) {
             ProgressDialog dialog = new ProgressDialog(this);
             dialog.setMessage("正在初始化 Mock 源…");
@@ -3052,7 +3052,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private void performHotRestart() {
         String diag = buildPreviewDiag("手动热重启");
         AppLog.i("MainActivity", "hotRestart", diag);
-        
+
         ProgressDialog dialog = new ProgressDialog(this);
         dialog.setMessage("正在应用设置并重启引擎...");
         dialog.setCancelable(false);
@@ -3470,13 +3470,13 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         try {
             if (manager == null) return;
             String[] cameraIds = manager.getCameraIdList();
-            
+
             for (int i = 0; i < cameraIds.length; i++) {
                 String id = cameraIds[i];
                 try {
                     CameraCharacteristics chars = manager.getCameraCharacteristics(id);
                     Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
-                    
+
                     String facingStr = "Unknown";
                     if (facing != null) {
                         if (facing == CameraCharacteristics.LENS_FACING_BACK) facingStr = "Back";
@@ -3505,14 +3505,14 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             AppLog.e("MainActivity", "discoverCameras", "发现相机失败", e);
             Toast.makeText(this, "Failed to discover cameras: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
-        
+
         // Add Mock Option
         availableCameras.add(new CameraFragment.CameraInfo("-1", "Mock Source (File Picker)", -1));
         displayNames.add("Mock Source (File Picker)");
-        
+
         availableCameras.add(new CameraFragment.CameraInfo("-2", "Mock Camera (System App)", -1));
         displayNames.add("Mock Camera (System App)");
-        
+
         // If current selection is -1 (Mock), set index to last
         if (selectedCameraId == null) {
             selectionIndex = availableCameras.size() - 1;
@@ -3537,7 +3537,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             permissionStateMachine.evaluate();
         }
         syncOverlaySwitchState();
-        
+
         // Issue 42 Fix: Restore native preview surface if it was already ready but native lost it
         if (previewSurfaceReady && previewSurface != null) {
             try {

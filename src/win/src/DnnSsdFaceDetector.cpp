@@ -71,12 +71,12 @@ bool DnnSsdFaceDetector::initialize(const DnnSsdConfig& cfg, std::string& error)
     std::string hash = rk_wcfr::calculateSHA256(impl_->cfg.modelPath);
     if (hash.empty()) {
         rklog::logError("DnnSsdFaceDetector", __func__,
-                        "Failed to read DNN model: " + impl_->cfg.modelPath.string());
+                        "Failed to read DNN model: " + rklog::basenameForLog(impl_->cfg.modelPath.string()));
         rklog::logError("DnnSsdFaceDetector", __func__,
                         "Please download the model and place it in the correct directory.");
     } else {
         rklog::logInfo("DnnSsdFaceDetector", __func__,
-                       "Loaded DNN model: " + impl_->cfg.modelPath.string() + " | SHA256: " + hash);
+                       "Loaded DNN model: " + rklog::basenameForLog(impl_->cfg.modelPath.string()) + " | SHA256: " + hash);
     }
 
     try {

@@ -1,5 +1,6 @@
 #include "rk_win/FramePipeline.h"
 #include "rk_win/RuntimeBootstrap.h"
+#include "rk_win/RuntimeSnapshotInternal.h"
 
 #include "rk_win/DnnSsdFaceDetector.h"
 #include "rk_win/OverlayRenderer.h"
@@ -35,14 +36,7 @@ namespace detail {
 bool isPipelinePublishing(const FramePipeline* pipeline) { return publishingPipeline == pipeline; }
 }  // namespace detail
 
-// 不可变运行时快照：recognizer/dnn/processor 共享所有权。
-// processLoop 与 applyCameraSettings 通过快照持有当前 runtime 整个调用期间，
-// reloadRuntime 原子替换快照，已持快照者不受影响（并发 reload/enroll 无 UAF）。
-struct RuntimeSnapshot {
-    std::shared_ptr<IRecognizer> recognizer;
-    std::shared_ptr<DnnSsdFaceDetector> dnn;
-    std::shared_ptr<FrameProcessor> processor;
-};
+// 不可变运行时快照定义见 rk_win/RuntimeSnapshotInternal.h（Task 4c 拆分后的唯一 ODR 来源）。
 
 std::shared_ptr<RuntimeSnapshot> FramePipeline::runtimeSnapshot() const {
     std::lock_guard<std::mutex> lock(runtimeMu_);
@@ -116,14 +110,9 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
     {
         // 事件落盘：events_ 由 eventsMu_ 保护，EventLogger::append 自身另取自己的 mu_，
         // 不回调 FramePipeline ⇒ 无锁环。必须在 renderMu_ 临界区**之外**（避免锁嵌套）。
-        // ⚠️ 落盘可见性**只对本地服务成立**（如实登记，本批不改行为）：本 append 以 events_ 非空为前提，
-        //   而在相机 UI 应用里 `setEventLogger` 于 **WM_CREATE**（win_camera_face_recognition_main.cpp:854）
-        //   才执行，晚于 wWinMain 的 `app.pipe.initialize(app.cfg)`（同文件 :1227，且在 CreateWindowExW
-        //   :1238 **之前**）⇒ 该应用 initialize 时 events_ == nullptr，本 append 是**空操作**
-        //   （model_init_failed 不落盘）。要修需调整该应用的初始化顺序（把 setEventLogger 提到
-        //   initialize 之前），该文件不在本批文件清单内。
-        //   ⚠️ 但**不可**把这条推广到下方 reloadRuntime 侧的同类 append：相机 UI 应用在 WM_CREATE 里
-        //   （setEventLogger **之后**，同文件 :856）启动同一个 HttpFacesServer，其
+        // ⚠️ 落盘可见性只对本地服务成立：本 append 以 events_ 非空为前提，而 events_ 由
+        //    win_local_service_main.cpp 注入。旧 Win32 UI 目标已随 Task 4a-2 下线，其初始化顺序
+        //    问题不再适用；不要据旧注释推断其它入口的落盘行为。
         //   `POST /api/v1/models/reload` 端点会调 `pipe->reloadRuntime(...)`
         //   （JsonEndpointHandlers.cpp:184）⇒ 该应用下**那一处** append 是**可达**的（http.enable 默认
         //   true）。结论：initialize 的 model_init_failed 只在 win_local_service 落盘；reloadRuntime 的
@@ -250,23 +239,10 @@ void FramePipeline::setEventLogger(EventLogger* logger) {
     // 从未被读取，因为 FramePipeline 内当时**不存在**任何 events_->append(...) 调用点。本批新增的
     // model_init_failed 事件（initialize / reloadRuntime）是 FramePipeline 侧**首个**真实消费者，
     // 也就是说：设置事件日志器的接线自本批起才真正生效。不要据旧注释以为它早已有消费者。
-    // ⚠️ 原注释在此断言「全仓核实：append 调用点仅在 AbcTestRunner / HttpFacesPoster 各自的同名成员上」
-    //   ——该「全仓核实」句**不实**，已在本次修复中订正（结论不变：这句话只对 **FramePipeline 内部**
-    //   成立；上面那段「此前无读取方」的结论仍然正确）。事实是：调用方传进来的**同一个** EventLogger
-    //   对象在别处另有多处写入点 ——
-    //   · win_local_service_main.cpp：7 处 `events.append(...)`（:59 / :64 / :66 / :68 / :127 / :129 / :213），
-    //     对象由 :132 的 `pipe.setEventLogger(&events)` 传入；
-    //   · win_camera_face_recognition_main.cpp：6 处 `g_app->events.append(...)`（:690 / :711 / :715 /
-    //     :718 / :742 / :762），对象由 :854 的 `g_app->pipe.setEventLogger(&g_app->events)` 传入
-    //     （注意同文件 :1118 的 `g_app->metrics.append(...)` 的类型是 **RenderMetricsLogger**
-    //     ——AppState 成员 `RenderMetricsLogger metrics`（win_camera_face_recognition_main.cpp 的
-    //     `#include "rk_win/RenderMetricsLogger.h"` 与 `struct AppState` 处），落盘文件是
-    //     `render_metrics.jsonl`（见 RenderMetricsLogger.cpp 的 open）——**不是**本函数的 EventLogger
-    //     对象。⚠️ 旧注释此处写「属 StructuredLogger」，**类型说错了**，本次订正；「:1118 不是同一个
-    //     EventLogger 对象」这一**排除结论不变**，只是理由从「属 StructuredLogger」改为「属
-    //     RenderMetricsLogger」。误判成因：RenderMetricsLogger.cpp 会 include StructuredLogger.h
-    //     （借其转义辅助），据 include 关系**反推**类型正是这次出错的路径）；
-    //   · 另有 AbcTestRunner / HttpFacesPoster 各自持有的同名成员（旧注释唯一说对的部分）。
+    // ⚠️ 历史订正（Task 4a-2 后）：旧注释曾断言「全仓 append 仅在 AbcTestRunner / HttpFacesPoster」，
+    //   该断言不实，且这两个旧 UI 相关文件已下线。当前事实：调用方传入的同一个 EventLogger
+    //   在 win_local_service_main.cpp 与 HttpFacesPoster.cpp 另有写入点；FramePipeline 内部的
+    //   model_init_failed（initialize / reloadRuntime）是本类首个真实消费者。
     std::lock_guard<std::mutex> lock(eventsMu_);
     events_ = logger;
 }

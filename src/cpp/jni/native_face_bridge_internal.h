@@ -143,8 +143,14 @@ inline jstring toJString(JNIEnv* env, const std::string& s) {
 inline std::string readString(JNIEnv* env, jstring s) {
     if (!s) return std::string();
     const char* c = env->GetStringUTFChars(s, nullptr);
-    std::string out = c ? c : "";
-    if (c) env->ReleaseStringUTFChars(s, c);
+    if (!c) {
+        // OOM 时 GetStringUTFChars 返回空并留下挂起异常；清除后按空串处理，避免后续 JNI 调用
+        // 在挂起异常状态下进行（JNI 规范要求先 ExceptionClear）。
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return std::string();
+    }
+    std::string out(c);
+    env->ReleaseStringUTFChars(s, c);
     return out;
 }
 

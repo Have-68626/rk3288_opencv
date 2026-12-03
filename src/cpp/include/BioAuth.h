@@ -68,7 +68,6 @@ public:
     };
 
     struct AuthOutcome {
-        bool detected = false;
         std::vector<FaceAuthResult> faces;
     };
     AuthOutcome verifyMulti(const cv::Mat& frame, int maxFaces = 3, bool enableRecognition = true);

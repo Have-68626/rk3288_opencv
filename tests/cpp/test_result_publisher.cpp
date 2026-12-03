@@ -19,7 +19,10 @@ bool test_publisher_distinguishes_pending_identity_from_auth_failure() {
     pipeline::ResultPublisher publisher;
     std::string message;
     publisher.setCallback([&](const std::string& text) { message = text; });
+    long long clockMs = 20000;
+    publisher.setNowFnForTest([&] { return clockMs; });
     const auto publish = [&](long long timestamp) {
+        clockMs = timestamp;
         pipeline::FrameOutcome outcome;
         outcome.tracks = coordinator.update({face}, timestamp, true);
         outcome.events.push_back({"", "", timestamp});
@@ -43,13 +46,7 @@ bool test_publisher_emits_no_face_on_empty_tracks() {
     std::string lastMsg;
     pub.setCallback([&](const std::string& msg) { lastMsg = msg; });
 
-    long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-
     pipeline::FrameOutcome outcome;
-    pipeline::DomainEvent ev;
-    ev.timestampMs = now;
-    outcome.events.push_back(ev);
     // outcome.tracks is empty by default
 
     pub.publish(std::move(outcome));
@@ -67,22 +64,14 @@ bool test_publisher_throttles_repeated_calls() {
     pipeline::ResultPublisher pub;
     int count = 0;
     pub.setCallback([&](const std::string&) { count++; });
-
-    long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
+    const long long now = 1000;
+    pub.setNowFnForTest([&] { return now; });
 
     // 连续两次相同状态（无人脸）应在节流窗口内只触发一次
     pipeline::FrameOutcome outcome;
-    pipeline::DomainEvent ev;
-    ev.timestampMs = now;
-    outcome.events.push_back(ev);
-
     pub.publish(std::move(outcome));
     // 第二次，重建 outcome（同时间戳）→ 应被节流
     pipeline::FrameOutcome outcome2;
-    pipeline::DomainEvent ev2;
-    ev2.timestampMs = now;
-    outcome2.events.push_back(ev2);
     pub.publish(std::move(outcome2));
 
     // 同 NDEBUG 假绿根因：原 assert(count == 1) 在 Release 下被移除。
@@ -102,6 +91,8 @@ bool test_publisher_concurrent_set_and_publish() {
     pipeline::ResultPublisher pub;
     auto calls = std::make_shared<std::atomic<long long>>(0);
     auto badMsgs = std::make_shared<std::atomic<long long>>(0);
+    std::atomic<long long> clock{100000};
+    pub.setNowFnForTest([&] { return clock.fetch_add(3000); });
 
     std::atomic<bool> stop{false};
     std::atomic<bool> callbackReady{false};
@@ -125,13 +116,8 @@ bool test_publisher_concurrent_set_and_publish() {
 
     std::thread reader([&] {
         while (!callbackReady.load()) std::this_thread::yield();
-        long long ts = 100000;
         while (!stop.load()) {
             pipeline::FrameOutcome outcome;
-            pipeline::DomainEvent ev;
-            ev.type = "NO_FACE";
-            ev.timestampMs = ts += 3000;  // 递增 3s 绕过 2s 节流窗口，确保每次触发回调
-            outcome.events.push_back(ev);
             pub.publish(std::move(outcome));
             published.fetch_add(1);
         }
@@ -155,7 +141,10 @@ bool test_publisher_monotonic_first_frame_emits() {
     pipeline::ResultPublisher pub;
     std::vector<std::string> msgs;
     pub.setCallback([&](const std::string& msg) { msgs.push_back(msg); });
+    long long clockMs = 0;
+    pub.setNowFnForTest([&] { return clockMs; });
     const auto publishAt = [&](long long ts) {
+        clockMs = ts;
         pipeline::FrameOutcome outcome;
         outcome.events.push_back({"", "", ts});
         pub.publish(std::move(outcome));

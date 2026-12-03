@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-02
+as_of=2026-12-03
 -->
 
 # Linux 服务部署（初版）
@@ -16,6 +16,9 @@ as_of=2026-12-02
 - **摄像头权限**：V4L2 采集节点（`/dev/video*`）通常属 `video` 组。服务 unit 已用 `SupplementaryGroups=video` 附加该组；
   部署前仍建议核验运行账号可见的采集节点：`sudo -u rk-wcfr ls -l /dev/video*`（或在 unit 生效后看
   `journalctl -u rk-wcfr` 的枚举结果）。容器/最小发行版可能没有 `video` 组，此时需按实际设备节点属主调整。
+- **格式列表口径**：只报告内核可枚举的格式——离散尺寸/帧率逐项列出，步进/连续类型取边界值；
+  `VIDIOC_G_FMT`/`VIDIOC_G_PARM` 也失败且无可用格式的节点会被跳过，不再伪造 `0x0@30`。
+  因此实际列表可能比旧版本短，属预期行为。
 
 ## 构建与安装
 

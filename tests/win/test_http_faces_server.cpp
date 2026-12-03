@@ -1533,14 +1533,11 @@ TEST(StaticFileToctou, ReadFileWithinRootMissingFileReturnsFalse) {
 // 只写 render_.status 且恒 return true → main 不检查返回值）；对外可见的只剩「模型快照的
 // status=failed」（Web 设置页的「模型状态」区读的是它，模型列表端点也只暴露 status/计数，不暴露
 // warning），而 **warning 文本本身无任何读取通道**。
-// ⚠️ 如实口径（本次订正；原注释称「承载 warning 的 render_.status **写而不读**（三处 tryGetRenderState
-//    调用点都只取帧）⇒ 告警从不上线」，**不实**）：全仓 `tryGetRenderState` 共 **4** 处调用点——
-//    其中 3 处确实只取帧（JsonEndpointHandlers 的 handlePreviewJpg、StreamSession 的帧提供器、
-//    AbcTestRunner 的轮询），但第 4 处**读它**：win_camera_face_recognition_main.cpp 的 WM_TIMER
-//    渲染分支里 `if (!rs.status.empty())` 把该文本（节流 250 ms）写进窗口标题 ⇒ 装配告警在
-//    **相机 UI 应用**里确实上线。真正「从不上线」的只是 **HTTP / Web 通道**——那正是本组用例新增的
-//    发布面（health 的 status/reasonCode/warning/degradedSince/availableFeatures 与 reload 的
-//    ok/warning），二者并列、不替代（详见 FramePipeline.h 对 RenderState::status 的同因订正）。
+// ⚠️ 现状（Task 4a-2 后）：全仓 tryGetRenderState 共 2 处调用点（JsonEndpointHandlers 的
+//    handlePreviewJpg、StreamSession 的帧提供器），均只取帧、不读 status；旧 Win32 UI 与
+//    AbcTestRunner 已下线，其 WM_TIMER 读取点不复存在。因此 status 写而不读；本组用例新增的
+//    发布面是 HTTP / Web 通道（health 的 status/reasonCode/warning/degradedSince/availableFeatures
+//    与 reload 的 ok/warning），与 RenderState::status 并列、不替代。
 // 本组用例还**钉住红线**：degraded 不得映射为任何非 2xx。
 // 本组用例直调 handler（不经真实 socket），故判别与网络环境无关。
 

@@ -271,6 +271,11 @@ std::string maskSensitiveData(const std::string& msg) {
     return out;
 }
 
+std::string basenameForLog(const std::string& path) {
+    const size_t sep = path.find_last_of("/\\");
+    return sep == std::string::npos ? path : path.substr(sep + 1);
+}
+
 void setLogDirs(const std::string& internalDir, const std::string& externalDir, const std::string& filename) {
     std::lock_guard<std::mutex> guard(g_lock);
     // Close old FDs before switching dirs (HR-58)

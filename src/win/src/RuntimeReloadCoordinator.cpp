@@ -1,6 +1,7 @@
 // Task 4c（P-WIN-02）：运行时热重载与模型清单自检（自 FramePipeline.cpp 拆出，逻辑未改）。
 // 目的：把「候选装配 → 提交 → 诊断」从主 TU 剥离；FramePipeline.h 公共接口零变化。
 #include "rk_win/FramePipeline.h"
+#include "rk_win/RuntimeSnapshotInternal.h"
 
 #include "rk_win/DnnSsdFaceDetector.h"
 #include "rk_win/EventLogger.h"
@@ -14,14 +15,6 @@
 #include <utility>
 
 namespace rk_win {
-
-// ⚠️ ODR：本结构与 FramePipeline.cpp 内的同名定义必须逐字一致（拆分后没有共享的内部头；
-//    本定义是唯一允许与该文件重复的形态，改动时两处必须同步）。
-struct RuntimeSnapshot {
-    std::shared_ptr<IRecognizer> recognizer;
-    std::shared_ptr<DnnSsdFaceDetector> dnn;
-    std::shared_ptr<FrameProcessor> processor;
-};
 
 namespace detail {
 bool isPipelinePublishing(const FramePipeline* pipeline);  // 定义见 FramePipeline.cpp

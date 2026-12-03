@@ -47,7 +47,13 @@ public:
     // 获取最新渲染帧（线程安全）
     bool getRenderFrame(cv::Mat& out, uint64_t& seq);
 
+#ifdef RK_ENABLE_TEST_SEAMS
+    // 测试注入单调时钟（返回毫秒）。生产不设置 ⇒ 使用 steady_clock。
+    void setNowFnForTest(std::function<long long()> fn);
+#endif
+
 private:
+    long long nowMs() const;
     // 回调读写互斥：setCallback（换回调）与 publish（读+调用）可能跨线程并发，
     // move 赋值会销毁正在执行的回调（UAF）。publish 锁内复制快照、锁外调用。
     std::mutex cbMu_;
@@ -70,6 +76,10 @@ private:
     cv::Mat renderFrame_;
     uint64_t renderSeq_ = 0;
     std::mutex renderMu_;
+
+#ifdef RK_ENABLE_TEST_SEAMS
+    std::function<long long()> nowFn_;
+#endif
 };
 
 }  // namespace pipeline

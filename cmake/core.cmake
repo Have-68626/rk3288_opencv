@@ -311,7 +311,7 @@ endfunction()
 # ⚠️ **仍存的局限（如实记录，勿当作已封死）**：任意第三方/未来引入的 INTERFACE 库的传递传播、
 #    以及目录级 `add_compile_definitions()`，均**不在**本断言的覆盖内。要彻底封死须改读实际
 #    编译命令行，代价与脆弱性都更高，故本轮不做。
-set(RK_TEST_SEAM_TARGETS core_gtest_tests win_unit_tests)
+set(RK_TEST_SEAM_TARGETS core_gtest_tests win_unit_tests face_infer_unit_tests)
 set(RK_TEST_SEAM_SCANNED_INTERFACE_LIBS rk_core)
 # ★ 2026-09-29（项 B）：白名单新增 win_unit_tests。该宏现在**有两个消费者**——
 #   · core_gtest_tests：Engine 的 protected virtual 接缝（onBeforeRenderPublish）＋虚析构（ABI 变更）；
@@ -320,6 +320,8 @@ set(RK_TEST_SEAM_SCANNED_INTERFACE_LIBS rk_core)
 #   WinJsonConfigStore 的接缝唯一调用点在 tests/win/test_win_json_config.cpp（属 win_unit_tests），
 #   故该宏只在 win_unit_tests 定义（见 cmake/windows.cmake）。两个 target 各自独立编译 WinJsonConfig.cpp /
 #   Engine.cpp，宏状态在各自 target 内一致 ⇒ 无 ODR/布局问题；生产 target 不定义本宏 ⇒ 接缝不参与编译。
+#   · face_infer_unit_tests：ResultPublisher 的节流时钟注入（setNowFnForTest）。该 target 不编译
+#     Engine.cpp，宏只影响 ResultPublisher 与其测试 TU，二者一致 ⇒ 无 ABI/ODR 问题。
 # ⚠️ 复用同一宏（非自创）的代价（如实登记）：本断言的方向②「whitelist 必须携带」对 win_unit_tests 的
 #   实际拦截力较弱——宏缺失时 WinJsonConfigStore 的接缝 setter **不存在** ⇒ 调用它的测试**编译失败**
 #   （响亮），并非静默失效；方向② 在此同样只是**冗余防线**（同 core_gtest_tests 处的如实说明）。

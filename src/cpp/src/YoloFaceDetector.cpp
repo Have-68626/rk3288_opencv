@@ -265,10 +265,10 @@ public:
 
             std::string hash = rk_wcfr::calculateSHA256(spec.modelPath);
             if (hash.empty()) {
-                rklog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read YOLO model: " + spec.modelPath);
+                rklog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read YOLO model: " + rklog::basenameForLog(spec.modelPath));
                 rklog::logError("YoloFaceDetector", __func__, "[Self-Check] Please download the model and place it in the correct directory.");
             } else {
-                rklog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded YOLO model: " + spec.modelPath + " | SHA256: " + hash);
+                rklog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded YOLO model: " + rklog::basenameForLog(spec.modelPath) + " | SHA256: " + hash);
             }
 
             if (!spec.framework.empty()) {
@@ -388,10 +388,10 @@ public:
 
         std::string hashBin = rk_wcfr::calculateSHA256(ncnnSpec_.binPath);
         if (hashBin.empty()) {
-            rklog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read NCNN YOLO bin: " + ncnnSpec_.binPath);
+            rklog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read NCNN YOLO bin: " + rklog::basenameForLog(ncnnSpec_.binPath));
             rklog::logError("YoloFaceDetector", __func__, "[Self-Check] Please download the model and place it in the correct directory.");
         } else {
-            rklog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded NCNN YOLO bin: " + ncnnSpec_.binPath + " | SHA256: " + hashBin);
+            rklog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded NCNN YOLO bin: " + rklog::basenameForLog(ncnnSpec_.binPath) + " | SHA256: " + hashBin);
         }
 
         try {

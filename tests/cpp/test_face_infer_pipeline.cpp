@@ -33,7 +33,7 @@ namespace {
 // Task 1.2.2：本机编译 ABI（与 FaceInferencePipeline.cpp 的 currentAbiString 同口径）。
 constexpr const char* kHostAbi =
 #if defined(_WIN32)
-    "windows-x64";
+    "x86_64";
 #elif defined(__aarch64__)
     "arm64-v8a";
 #elif defined(__arm__)
@@ -827,12 +827,12 @@ static bool writeProfileDir(const std::filesystem::path& dir, const std::string&
 // 实际到达 configFromProfile（供解码消费）。
 bool test_face_infer_profile_apply_derives_and_reaches_config() {
     const auto dir = makeTempDir("profile_apply") / "prof";
-    if (!writeProfileDir(dir, "windows-x64", "int8", "int8")) return false;
+    if (!writeProfileDir(dir, "x86_64", "int8", "int8")) return false;
 
     FaceInferRequest req;
     FaceRuntimeProfile prof;
     std::string err;
-    if (!applyFaceProfileToRequest(dir.string(), "windows-x64", req, prof, err)) {
+    if (!applyFaceProfileToRequest(dir.string(), "x86_64", req, prof, err)) {
         std::cerr << "[profile_apply] apply failed: " << err << std::endl;
         return false;
     }
@@ -860,7 +860,7 @@ bool test_face_infer_profile_apply_derives_and_reaches_config() {
 // §3.1：applyFaceProfileToRequest **失败不改 req**；runFaceInferOnce 在 profile 不可用时 stage=face_profile。
 bool test_face_infer_profile_failure_leaves_request_unchanged() {
     const auto dir = makeTempDir("profile_fail") / "prof";
-    // manifest 只列 armeabi-v7a：本机编译 ABI（windows-x64）与显式传入的 ABI 都不匹配 ⇒ 必失败。
+    // manifest 只列 armeabi-v7a：本机编译 ABI（x86_64）与显式传入的 ABI 都不匹配 ⇒ 必失败。
     if (!writeProfileDir(dir, "armeabi-v7a", "fp32", "fp32")) return false;
 
     FaceInferRequest req;
@@ -868,8 +868,8 @@ bool test_face_infer_profile_failure_leaves_request_unchanged() {
     req.yoloBackend = "keep_backend";
     FaceRuntimeProfile prof;
     std::string err;
-    // ABI 不匹配（manifest 仅列 armeabi-v7a，这里传 windows-x64）⇒ 失败且不改 req
-    const bool ok = applyFaceProfileToRequest(dir.string(), "windows-x64", req, prof, err);
+    // ABI 不匹配（manifest 仅列 armeabi-v7a，这里传 x86_64）⇒ 失败且不改 req
+    const bool ok = applyFaceProfileToRequest(dir.string(), "x86_64", req, prof, err);
     if (ok) return false;
     if (req.detectorId != "keep_me") return false;
     if (req.yoloBackend != "keep_backend") return false;

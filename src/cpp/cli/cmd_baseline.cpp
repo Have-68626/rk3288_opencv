@@ -9,6 +9,7 @@
 #include "FaceInferencePipeline.h"
 #include "FaceSearch.h"
 #include "FaceTemplate.h"
+#include "GalleryDirLoader.h"
 #include "Storage.h"
 #include "YoloFaceDetector.h"
 #include <opencv2/imgcodecs.hpp>
@@ -25,89 +26,6 @@
 #include <vector>
 
 using namespace rk_core;
-
-static bool readAllBytes(const std::filesystem::path& p, std::vector<std::uint8_t>& bytesOut, std::string& err) {
-    err.clear();
-    bytesOut.clear();
-    std::ifstream f(p, std::ios::binary);
-    if (!f.is_open()) {
-        err = "open_failed";
-        return false;
-    }
-    f.seekg(0, std::ios::end);
-    const std::streampos size = f.tellg();
-    if (size < 0) {
-        err = "tellg_failed";
-        return false;
-    }
-    bytesOut.resize(static_cast<size_t>(size));
-    f.seekg(0, std::ios::beg);
-    if (!bytesOut.empty()) f.read(reinterpret_cast<char*>(bytesOut.data()), static_cast<std::streamsize>(bytesOut.size()));
-    if (!f) {
-        err = "read_failed";
-        bytesOut.clear();
-        return false;
-    }
-    return true;
-}
-
-// NOTE: 与 FaceInferStages.cpp:loadGalleryDir 逐字重复。
-// 修改时请同步更新另一处，或后续抽出公共函数。
-static bool loadGalleryDir(const std::string& dir,
-                           std::vector<FaceSearchEntry>& entriesOut,
-                           std::vector<std::string>& warningsOut,
-                           std::string& err) {
-    err.clear();
-    entriesOut.clear();
-    warningsOut.clear();
-    if (dir.empty()) return true;
-
-    std::filesystem::path root(dir);
-    std::error_code ec;
-    if (!std::filesystem::exists(root, ec)) return true;
-    if (!std::filesystem::is_directory(root, ec)) {
-        err = "gallery_not_directory";
-        return false;
-    }
-
-    for (const auto& it : std::filesystem::directory_iterator(root, ec)) {
-        if (ec) break;
-        if (!it.is_regular_file()) continue;
-
-        const auto p = it.path();
-        const std::string id = p.stem().string();
-        if (id.empty()) continue;
-
-        std::vector<std::uint8_t> bytes;
-        std::string ioErr;
-        if (!readAllBytes(p, bytes, ioErr)) {
-            warningsOut.push_back(id + ":io:" + ioErr);
-            continue;
-        }
-
-        std::string parseErr;
-        auto t = deserializeFaceTemplate(bytes, &parseErr);
-        if (!t.has_value()) {
-            warningsOut.push_back(id + ":parse:" + parseErr);
-            continue;
-        }
-
-        FaceSearchEntry e;
-        e.id = id;
-        e.embedding = std::move(t->embedding);
-        if (e.embedding.size() != static_cast<size_t>(ArcFaceEmbedding::kDim)) {
-            warningsOut.push_back(id + ":dim_mismatch");
-            continue;
-        }
-        entriesOut.push_back(std::move(e));
-    }
-
-    if (ec) {
-        err = "gallery_iter_failed";
-        return false;
-    }
-    return true;
-}
 
 static std::vector<std::string> listImagesInDir(const std::filesystem::path& dir) {
     std::vector<std::string> out;

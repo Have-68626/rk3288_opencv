@@ -16,6 +16,7 @@
 #include <filesystem>
 
 #include "ScopedFd.h"
+#include "rk_win/CameraFormatEnumeration.h"
 #endif
 
 namespace rk_win {
@@ -49,68 +50,118 @@ std::wstring fourccToWide(std::uint32_t pixelFormat) {
     return out;
 }
 
-int fpsFromInterval(const v4l2_fract& interval) {
-    if (interval.numerator == 0) return 0;
-    const double fps = static_cast<double>(interval.denominator) / static_cast<double>(interval.numerator);
-    if (fps <= 0.0 || fps > 1000.0) return 0;
-    return static_cast<int>(fps + 0.5);
+int xioctl(int fd, unsigned long request, void* arg) {
+    return detail::retryOnEintr([&] { return ::ioctl(fd, request, arg); });
 }
 
-void appendFrameIntervals(int fd, std::uint32_t pixelFormat, int width, int height,
-                          const std::wstring& subtype, std::vector<CameraFormat>& out) {
-    v4l2_frmivalenum interval{};
-    interval.pixel_format = pixelFormat;
-    interval.width = static_cast<std::uint32_t>(width);
-    interval.height = static_cast<std::uint32_t>(height);
-    bool any = false;
-    for (interval.index = 0; ::ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &interval) == 0; ++interval.index) {
-        int fps = 0;
-        if (interval.type == V4L2_FRMIVAL_TYPE_DISCRETE) fps = fpsFromInterval(interval.discrete);
-        if (fps <= 0) fps = 30;  // 步进/连续区间或非法分母：按口径兜底 30
-        CameraFormat format;
-        format.width = width;
-        format.height = height;
-        format.fps = fps;
-        format.subtype = subtype;
-        out.push_back(std::move(format));
-        any = true;
-        if (interval.type != V4L2_FRMIVAL_TYPE_DISCRETE) break;  // 非离散只取一项，避免重复
+detail::FrameInterval mapInterval(const v4l2_frmivalenum& in) {
+    detail::FrameInterval out;
+    switch (in.type) {
+        case V4L2_FRMIVAL_TYPE_DISCRETE:
+            out.type = detail::FrameIntervalType::Discrete;
+            out.numerator = static_cast<int>(in.discrete.numerator);
+            out.denominator = static_cast<int>(in.discrete.denominator);
+            break;
+        case V4L2_FRMIVAL_TYPE_CONTINUOUS:
+            out.type = detail::FrameIntervalType::Continuous;
+            out.minNumerator = static_cast<int>(in.stepwise.min.numerator);
+            out.minDenominator = static_cast<int>(in.stepwise.min.denominator);
+            out.maxNumerator = static_cast<int>(in.stepwise.max.numerator);
+            out.maxDenominator = static_cast<int>(in.stepwise.max.denominator);
+            out.stepNumerator = static_cast<int>(in.stepwise.step.numerator);
+            out.stepDenominator = static_cast<int>(in.stepwise.step.denominator);
+            break;
+        default:
+            out.type = detail::FrameIntervalType::Stepwise;
+            out.minNumerator = static_cast<int>(in.stepwise.min.numerator);
+            out.minDenominator = static_cast<int>(in.stepwise.min.denominator);
+            out.maxNumerator = static_cast<int>(in.stepwise.max.numerator);
+            out.maxDenominator = static_cast<int>(in.stepwise.max.denominator);
+            out.stepNumerator = static_cast<int>(in.stepwise.step.numerator);
+            out.stepDenominator = static_cast<int>(in.stepwise.step.denominator);
+            break;
     }
-    if (!any) {
-        CameraFormat format;
-        format.width = width;
-        format.height = height;
-        format.fps = 30;
-        format.subtype = subtype;
-        out.push_back(std::move(format));
+    return out;
+}
+
+detail::FrameSize mapSize(const v4l2_frmsizeenum& in) {
+    detail::FrameSize out;
+    switch (in.type) {
+        case V4L2_FRMSIZE_TYPE_DISCRETE:
+            out.type = detail::FrameSizeType::Discrete;
+            out.width = static_cast<int>(in.discrete.width);
+            out.height = static_cast<int>(in.discrete.height);
+            break;
+        case V4L2_FRMSIZE_TYPE_CONTINUOUS:
+            out.type = detail::FrameSizeType::Continuous;
+            out.minWidth = static_cast<int>(in.stepwise.min_width);
+            out.maxWidth = static_cast<int>(in.stepwise.max_width);
+            out.stepWidth = static_cast<int>(in.stepwise.step_width);
+            out.minHeight = static_cast<int>(in.stepwise.min_height);
+            out.maxHeight = static_cast<int>(in.stepwise.max_height);
+            out.stepHeight = static_cast<int>(in.stepwise.step_height);
+            break;
+        default:
+            out.type = detail::FrameSizeType::Stepwise;
+            out.minWidth = static_cast<int>(in.stepwise.min_width);
+            out.maxWidth = static_cast<int>(in.stepwise.max_width);
+            out.stepWidth = static_cast<int>(in.stepwise.step_width);
+            out.minHeight = static_cast<int>(in.stepwise.min_height);
+            out.maxHeight = static_cast<int>(in.stepwise.max_height);
+            out.stepHeight = static_cast<int>(in.stepwise.step_height);
+            break;
     }
+    return out;
+}
+
+std::vector<CameraFormat> readFormats(int fd, std::uint32_t pixelFormat, const std::wstring& subtype) {
+    detail::FrameFormatSource source;
+    source.enumSize = [fd, pixelFormat](unsigned index, detail::FrameSize& out) {
+        v4l2_frmsizeenum size{};
+        size.index = index;
+        size.pixel_format = pixelFormat;
+        if (xioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) != 0) return false;
+        out = mapSize(size);
+        return true;
+    };
+    source.enumInterval = [fd, pixelFormat](unsigned index, int width, int height,
+                                           detail::FrameInterval& out) {
+        v4l2_frmivalenum interval{};
+        interval.index = index;
+        interval.pixel_format = pixelFormat;
+        interval.width = static_cast<std::uint32_t>(width);
+        interval.height = static_cast<std::uint32_t>(height);
+        if (xioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &interval) != 0) return false;
+        out = mapInterval(interval);
+        return true;
+    };
+    source.current = [fd](int& width, int& height, int& fps) {
+        v4l2_format format{};
+        format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        if (xioctl(fd, VIDIOC_G_FMT, &format) != 0) return false;
+        width = static_cast<int>(format.fmt.pix.width);
+        height = static_cast<int>(format.fmt.pix.height);
+        fps = 0;
+        v4l2_streamparm parm{};
+        parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        if (xioctl(fd, VIDIOC_G_PARM, &parm) == 0) {
+            const auto& tf = parm.parm.capture.timeperframe;
+            fps = detail::fpsFromFraction(static_cast<int>(tf.numerator),
+                                          static_cast<int>(tf.denominator));
+        }
+        return width > 0 && height > 0;
+    };
+    return detail::buildCameraFormats(subtype, source);
 }
 
 void appendFormats(int fd, std::vector<CameraFormat>& out) {
     v4l2_fmtdesc desc{};
     desc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    for (desc.index = 0; ::ioctl(fd, VIDIOC_ENUM_FMT, &desc) == 0; ++desc.index) {
+    for (desc.index = 0; xioctl(fd, VIDIOC_ENUM_FMT, &desc) == 0; ++desc.index) {
         const std::wstring subtype = fourccToWide(desc.pixelformat);
-        v4l2_frmsizeenum size{};
-        size.pixel_format = desc.pixelformat;
-        bool anySize = false;
-        for (size.index = 0; ::ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) == 0; ++size.index) {
-            anySize = true;
-            if (size.type == V4L2_FRMSIZE_TYPE_DISCRETE) {
-                appendFrameIntervals(fd, desc.pixelformat, static_cast<int>(size.discrete.width),
-                                     static_cast<int>(size.discrete.height), subtype, out);
-            } else {
-                appendFrameIntervals(fd, desc.pixelformat, static_cast<int>(size.stepwise.max_width),
-                                     static_cast<int>(size.stepwise.max_height), subtype, out);
-            }
-            if (size.type != V4L2_FRMSIZE_TYPE_DISCRETE) break;
-        }
-        if (!anySize) {
-            CameraFormat format;
-            format.fps = 30;
-            format.subtype = subtype;
-            out.push_back(std::move(format));
-        }
+        auto formats = readFormats(fd, desc.pixelformat, subtype);
+        out.insert(out.end(), std::make_move_iterator(formats.begin()),
+                   std::make_move_iterator(formats.end()));
     }
 }
 
@@ -219,12 +270,17 @@ std::vector<CameraDevice> enumerateCameraDevices() {
     std::vector<CameraDevice> devices;
     for (int i = 0; i < 64; ++i) {
         const std::filesystem::path path = "/dev/video" + std::to_string(i);
-        // 只读、非阻塞打开；ScopedFd 保证每个节点在继续前关闭。
-        rk_core::ScopedFd fd = rk_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        // 采集驱动多数要求 O_RDWR；仅枚举时若权限不足再回退 O_RDONLY。
+        // ScopedFd 保证每个节点在继续前关闭。
+        rk_core::ScopedFd fd = rk_core::ScopedFd::open(
+            path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (!fd) {
+            fd = rk_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        }
         if (!fd) continue;
 
         v4l2_capability capability{};
-        if (::ioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) continue;
+        if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) continue;
         // 声明了 DEVICE_CAPS 时以 device_caps 为准（顶层 capabilities 可能是全能力合集）；
         // 纯元数据节点只声明 META_CAPTURE、不含 VIDEO_CAPTURE，随此判据一并排除。
         const std::uint32_t caps =
@@ -239,12 +295,8 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         const std::string display = cardLen > 0 ? std::string(card, cardLen) : path.string();
         device.name = platform::wideFromUtf8(display);
         appendFormats(fd.get(), device.formats);
-        if (device.formats.empty()) {
-            CameraFormat fallback;
-            fallback.fps = 30;
-            fallback.subtype = L"BGR24";
-            device.formats.push_back(std::move(fallback));
-        }
+        // 无法枚举出任何“尺寸+fps”的节点不加入列表：宁可少列，也不伪造 0x0 或 30fps。
+        if (device.formats.empty()) continue;
         devices.push_back(std::move(device));
     }
     return devices;

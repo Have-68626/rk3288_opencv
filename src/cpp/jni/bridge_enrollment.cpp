@@ -30,6 +30,26 @@
 
 namespace rk_facebridge {
 
+namespace {
+// AttachCurrentThread 的 C++ 重载在 NDK（JNIEnv**）与桌面 JDK（void**）不同；
+// 用 SFINAE 优先匹配 JNIEnv**，失败时回退 void**，避免按平台宏分支（CI 语法检查不定义 __ANDROID__）。
+template <typename Vm>
+auto attachCurrentThreadImpl(Vm* vm, JNIEnv** env, int)
+    -> decltype(vm->AttachCurrentThread(env, nullptr)) {
+    return vm->AttachCurrentThread(env, nullptr);
+}
+
+template <typename Vm>
+jint attachCurrentThreadImpl(Vm* vm, JNIEnv** env, long) {
+    return vm->AttachCurrentThread(reinterpret_cast<void**>(env), nullptr);
+}
+
+template <typename Vm>
+jint attachCurrentThread(Vm* vm, JNIEnv** env) {
+    return attachCurrentThreadImpl(vm, env, 0);
+}
+}  // namespace
+
 // #1 注册采集回调的 metrics 打包数组长度（须与 Java 侧 NativeFaceBridge.ENROLL_METRICS_LEN 一致）：
 //   [0]frameWidth [1]frameHeight [2]detScore [3]faceCount
 //   [4]grayMean [5]grayStd [6]laplacianVariance [7]保留位（原 areaRatio，已删）
@@ -61,10 +81,10 @@ JNIEnv* acquireThreadEnv(JavaVM* vm) {
     JNIEnv* env = nullptr;
     const jint st = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
     if (st == JNI_EDETACHED) {
-        // 本文件只由 Android 构建（cmake/android.cmake 的 native-lib）与 CI 的 NDK 头语法检查编译，
-        // 两处用的都是 NDK jni.h，其 C++ 重载为 AttachCurrentThread(JNIEnv**, void*)。CI 检查不定义
-        // __ANDROID__，旧代码按平台分支走 void** 会与 NDK 签名不匹配而编译失败（远端实测），故不再分支。
-        const jint attached = vm->AttachCurrentThread(&env, nullptr);
+        // 本文件只由 Android 构建（cmake/android.cmake 的 native-lib）、CI 的 NDK 头语法检查
+        // 与宿主 JNI 探针编译；NDK 头为 AttachCurrentThread(JNIEnv**, void*)，桌面 JDK 为
+        // void**，由 attachCurrentThread 的 SFINAE 在编译期选择。
+        const jint attached = attachCurrentThread(vm, &env);
         if (attached != JNI_OK || env == nullptr) return nullptr;
         cache.attachedByUs = true;
     } else if (st != JNI_OK || env == nullptr) {
@@ -200,7 +220,10 @@ jbyteArray bridge_takeEnrollmentTemplate(JNIEnv* env, jclass /* clazz */) {
 
         if (bytes.empty()) return nullptr;
         jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
-        if (!out) return nullptr;
+        if (!out) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return nullptr;
+        }
         env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
                                 reinterpret_cast<const jbyte*>(bytes.data()));
         // bytesGuard 于函数作用域退出时清零 bytes，覆盖上述提前 return 与异常路径。
@@ -285,7 +308,13 @@ void onEnrollmentCaptureSample(const rk_core::EnrollmentCaptureSample& s) {
     }
 
     jfloatArray arr = env->NewFloatArray(kEnrollMetricsLen);
-    if (arr != nullptr) {
+    if (arr == nullptr) {
+        // OOM 时 NewFloatArray 会留下 OutOfMemoryError；本回调运行在 AttachCurrentThread 的
+        // native 引擎线程，必须清除后才能继续下一帧的 JNI 调用（JNI 规范禁止带挂起异常调用）。
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+    {
         env->SetFloatArrayRegion(arr, 0, kEnrollMetricsLen, metrics);
         // 标记本线程正身处回调内：Java 监听器若同步调用 start/stop 会被 JNI 边界拒绝，
         // 避免与等待在途回调的关闭路径争用生命周期锁死锁。

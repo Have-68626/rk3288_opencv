@@ -1,0 +1,24 @@
+#pragma once
+
+// 运行时快照的内部共享定义（Task 4c 拆分的 ODR 修正）。
+// 仅供 src/win 内部实现 TU 使用：FramePipeline.cpp 与 RuntimeReloadCoordinator.cpp
+// 必须 include 本文件，不得再各自重复定义。
+
+#include <memory>
+
+namespace rk_win {
+
+class IRecognizer;
+class DnnSsdFaceDetector;
+class FrameProcessor;
+
+// 不可变运行时快照：recognizer/dnn/processor 共享所有权。
+// processLoop 与 applyCameraSettings 通过快照持有当前 runtime 整个调用期间，
+// reloadRuntime 原子替换快照，已持快照者不受影响（并发 reload/enroll 无 UAF）。
+struct RuntimeSnapshot {
+    std::shared_ptr<IRecognizer> recognizer;
+    std::shared_ptr<DnnSsdFaceDetector> dnn;
+    std::shared_ptr<FrameProcessor> processor;
+};
+
+}  // namespace rk_win

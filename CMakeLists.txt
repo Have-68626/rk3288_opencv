@@ -254,7 +254,8 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
         target_compile_options(face_infer_unit_tests PRIVATE /utf-8)
     endif()
     target_compile_definitions(face_infer_unit_tests PRIVATE
-            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>
+            RK_ENABLE_TEST_SEAMS)
     if(WIN32)
         target_compile_definitions(face_infer_unit_tests PRIVATE
             NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
@@ -348,6 +349,8 @@ if(NOT ANDROID)
         "tests/cpp/test_scrfd_ncnn_adapter.cpp"
         "tests/cpp/test_frame_transform.cpp"
         "tests/cpp/test_platform.cpp"
+        "tests/cpp/test_camera_format_enumeration.cpp"
+        "tests/cpp/test_scoped_handles.cpp"
         "src/win/src/JsonLite.cpp"
         "src/win/src/Platform.cpp"
         "src/win/src/PlatformNet.cpp"
@@ -360,6 +363,17 @@ if(NOT ANDROID)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win)
+    # JNI 异常行为测试需要 jni.h；仅在配置时提供 JDK 头的环境启用（CI 由 setup-java 提供）。
+    if(DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
+        target_sources(core_gtest_tests PRIVATE "tests/cpp/test_jni_exception_handling.cpp")
+        if(WIN32)
+            target_include_directories(core_gtest_tests PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
+        else()
+            target_include_directories(core_gtest_tests PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
+        endif()
+    endif()
     if(MSVC)
         target_compile_options(core_gtest_tests PRIVATE /utf-8)
     endif()
@@ -437,6 +451,55 @@ if(NOT ANDROID)
             --gtest_filter=EngineTest.DISABLED_RunReentryFromEmitGateReturnsImmediately
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(engine_run_reentry_behavior PROPERTIES TIMEOUT 15)
+
+    # JNI 引擎包装层异常路径探针：以宿主 JNI 函数表驱动 engine.cpp，仅需 JDK 头。
+    # 与 core_gtest_tests 分开成独立可执行（探针自带 main 与 JNI 全局桩）。
+    if(DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
+        add_executable(jni_engine_exception_probe
+            "tests/cpp/jni_engine_exception_probe.cpp"
+            "src/win/src/JsonLite.cpp"
+            "src/win/src/Platform.cpp"
+            "src/win/src/PlatformNet.cpp"
+            ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
+            ${RK_PIPELINE_SOURCES}
+            "src/win/src/DnnSsdFaceDetector.cpp" "src/win/src/FaceDetector.cpp"
+            "src/win/src/LbphEmbedder.cpp")
+        if(WIN32)
+            target_sources(jni_engine_exception_probe PRIVATE "src/win/src/WinCrypto.cpp")
+        endif()
+        target_include_directories(jni_engine_exception_probe PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
+        if(WIN32)
+            target_include_directories(jni_engine_exception_probe PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
+        else()
+            target_include_directories(jni_engine_exception_probe PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
+        endif()
+        target_compile_definitions(jni_engine_exception_probe PRIVATE
+            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+        if(MSVC)
+            target_compile_options(jni_engine_exception_probe PRIVATE /utf-8)
+        endif()
+        if(WIN32)
+            target_compile_definitions(jni_engine_exception_probe PRIVATE
+                NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
+            target_link_libraries(jni_engine_exception_probe ws2_32 bcrypt crypt32)
+        elseif(NOT CMAKE_CROSSCOMPILING)
+            find_package(OpenSSL REQUIRED)
+            target_link_libraries(jni_engine_exception_probe OpenSSL::Crypto)
+        endif()
+        target_link_libraries(jni_engine_exception_probe ${RK_OPENCV_FULL_LIBS})
+        if(RK_HAVE_NCNN AND RK_NCNN_TARGET)
+            target_link_libraries(jni_engine_exception_probe ${RK_NCNN_TARGET})
+        endif()
+        add_test(NAME jni_engine_exception_probe COMMAND jni_engine_exception_probe
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    endif()
 
     # win_unit_tests contains GTest files (test_http_faces_server.cpp), need GTest::gtest (no _main to avoid main() conflict)
     if(WIN32 AND TARGET win_unit_tests AND TARGET GTest::gtest)

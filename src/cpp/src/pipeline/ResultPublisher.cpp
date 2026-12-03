@@ -4,7 +4,27 @@
 
 namespace pipeline {
 
+namespace {
+long long steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
 ResultPublisher::ResultPublisher() {}
+
+long long ResultPublisher::nowMs() const {
+#ifdef RK_ENABLE_TEST_SEAMS
+    if (nowFn_) return nowFn_();
+#endif
+    return steadyNowMs();
+}
+
+#ifdef RK_ENABLE_TEST_SEAMS
+void ResultPublisher::setNowFnForTest(std::function<long long()> fn) {
+    nowFn_ = std::move(fn);
+}
+#endif
 
 void ResultPublisher::setCallback(TextCallback cb) {
     std::lock_guard<std::mutex> lk(cbMu_);
@@ -12,12 +32,8 @@ void ResultPublisher::setCallback(TextCallback cb) {
 }
 
 void ResultPublisher::publish(FrameOutcome&& outcome) {
-    long long now = outcome.events.empty() ? 0 : outcome.events[0].timestampMs;
-    if (now == 0) {
-        // Task 1.2.3：改用单调钟，避免 system_clock 回拨导致节流静默；首帧由 hasLast* 兜底。
-        now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-    }
+    // 节流只依赖单调钟：事件时间戳来自 system_clock（可回拨），不得参与判据。
+    const long long now = nowMs();
 
     // 锁内复制回调快照、锁外调用：换回调与发布并发时，正在执行的回调不被 setCallback 销毁
     TextCallback cb;

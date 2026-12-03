@@ -33,7 +33,7 @@
  *     一个恒非零的退出码只会训练人忽略本脚本。「报得响一些」由**逐条结果表**承担，不靠退出码。
  *
  * 用法：
- *   node scripts/check-plan-freshness.js [--plan <abs path>] [--repo-root <dir>] [--quiet]
+ *   node scripts/check-plan-freshness.js --plan <abs path> [--repo-root <dir>] [--quiet]
  */
 
 "use strict";

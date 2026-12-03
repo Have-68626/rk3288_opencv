@@ -20,7 +20,7 @@ as_of=2026-12-03
 
 ### 已有正例
 
-- `SocketGuard`（`src/win/src/HttpFacesServer.cpp`、`src/win/src/AbcTestRunner.cpp`）— `createTcp` / `acceptFrom` 静态工厂封装，析构自动 `closeSocket`
+- `SocketGuard`（`src/win/src/HttpFacesServer.cpp`）— `createTcp` / `acceptFrom` 静态工厂封装，析构自动 `closeSocket`
 - `ScopedFile`（`src/cpp/include/ScopedFile.h`）— `open` 静态工厂封装，析构自动 `std::fclose`
 - `ScopedFd`（`src/cpp/include/ScopedFd.h`）— `open` 静态工厂封装，析构跨平台关闭（POSIX `::close` / Windows `::_close`）
 - `WindowReleaser`（`src/cpp/jni/preview.cpp`）— 析构自动 `ANativeWindow_release`
