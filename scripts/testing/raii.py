@@ -22,6 +22,61 @@ FUNCTION_WRAPPER_FAMILIES={'closeSocket': {'BARE_SOCKET_HANDLE','BARE_POSIX_FD'}
 CALL_KEYWORDS={'return','else','do','throw'}
 TYPE_KEYWORDS={'void','bool','int','char','short','long','float','double','unsigned','signed',
                'size_t','ssize_t','auto','const','static','inline','virtual','explicit'}
+MODIFIER_KEYWORDS={'static','inline','constexpr','extern','mutable','virtual','explicit'}
+
+
+def _declaration_gap_ok(gap, allow_qualified=False):
+    """类型与函数名之间只允许空白、指针/引用/模板修饰与（可选）`::` 限定链。"""
+    if any(op in gap for op in ('&&','||','<<','>>')):
+        return False
+    if any(ch in gap for ch in ('?','=',',','(',')')):
+        return False
+    if allow_qualified:
+        gap=gap.replace('::','')
+    elif ':' in gap:
+        # 允许访问修饰符 `public:` / `private:` 的单冒号（两侧仅空白）。
+        if not re.fullmatch(r'[ \t\r\n]*:[ \t\r\n]*',gap):
+            return False
+        gap=gap.replace(':','')
+    return re.fullmatch(r'[ \t\r\n*&>A-Za-z_0-9]*',gap) is not None
+
+
+def _is_declaration_prefix(tokens,type_idx,name_idx,source,starts):
+    """`type_idx` 指向紧邻函数名左侧的类型（或限定链起点），`name_idx` 是函数名。
+
+    返回类型声明与函数调用的区分只能靠词法上下文：类型关键字/修饰关键字 + 声明起手
+    （文件头、`{`、`;`）才算声明；`=`/`,`/`(`/`?`/`:`/`&&`/`||`/`<<` 等表达式上下文一律按调用。"""
+    if type_idx<0:
+        return False
+    if tokens[type_idx] in (';','{','}','(',')',',','::','.'):
+        return False  # 符号前是语句边界/分隔符 ⇒ 调用
+    between=source[starts[type_idx]+len(tokens[type_idx]):starts[name_idx]]
+    if not _declaration_gap_ok(between,allow_qualified=('::' in between)):
+        return False
+    if tokens[type_idx] in TYPE_KEYWORDS:
+        return True
+    if type_idx==0:
+        return True
+    prev=tokens[type_idx-1]
+    prev_gap=source[starts[type_idx-1]+len(prev):starts[type_idx]]
+    if not _declaration_gap_ok(prev_gap):
+        return False
+    # 左侧上下文：跳过空白后必须处于声明起手位置。
+    left=starts[type_idx-1]-1
+    while left>=0 and source[left] in ' \t\r\n':
+        left-=1
+    left_ok=left<0 or source[left] in '{};'
+    if prev in CALL_KEYWORDS:
+        return False
+    if not re.match(r'[A-Za-z_]\w*$',prev):
+        if prev in ('{',';','}'):
+            return True  # 声明起手：`{ Type name(` / `; Type name(`
+        return left_ok and (prev in ('{',';','}') or '*' in between or '&' in between)
+    if prev in TYPE_KEYWORDS:
+        return True
+    if type_idx>=2 and tokens[type_idx-2] in (TYPE_KEYWORDS | MODIFIER_KEYWORDS):
+        return True
+    return left_ok
 
 
 def _qualified_chain_start(tokens,index):
@@ -66,42 +121,18 @@ def _is_member_qualified(tokens,index,source,starts):
         return False
     if start==0:
         return False  # 语句开头的 `ns::func(...)` 是调用
-    left=tokens[start-1]
-    if left in CALL_KEYWORDS:
-        return False
-    if left in ('*','&') or left in TYPE_KEYWORDS:
-        return True   # 返回类型 + `Type::name(` 定义
-    if re.match(r'[A-Za-z_]\w*$',left):
-        # `auto x = Foo::bar()`：token 流不含 `=`，看源码 gap。
-        gap=source[starts[start-1]+len(left):starts[start]]
-        return '=' not in gap
-    return False
+    if tokens[start-1] in ('{',';','}'):
+        return False  # 语句起手的限定链是调用，不是带返回类型的定义
+    return _is_declaration_prefix(tokens,start,index,source,starts)
 
 
 def _looks_like_declaration(tokens,index,source,starts):
     """`Type name(` / `Type* name(` / `Type& name(` 形如声明而非调用。
 
-    token 流不含 `=`/`,`/`(`，故还需看源码：若 `name` 左侧是表达式字符（`=`/`(`/`,`/`;`…），
-    `auto x = closeSocket(...)` 或 `foo(bar, close(fd))` 这类写法必须按调用处理。"""
-    if index<=0:
-        return False
-    prev=tokens[index-1]
-    if prev in ('*','&'):
-        return True
-    if not re.match(r'[A-Za-z_]\w*$',prev) or prev in CALL_KEYWORDS:
-        return False
-    if prev in TYPE_KEYWORDS:
-        return True
-    # token 流不含 `=`/`,`/`(`：prev 与 symbol 之间的原文若出现这些字符，是表达式而非声明。
-    gap=source[starts[index-1]+len(prev):starts[index]]
-    if '=' in gap or ',' in gap or '(' in gap or '?' in gap:
-        return False
-    left=starts[index-1]-1
-    while left>=0 and source[left] in ' \t\r\n':
-        left-=1
-    if left>=0 and source[left] in '=,![&|+*/<>()':
-        return False
-    return True
+    token 流不含 `=`/`,`/`(` 与运算符，故统一交给声明间隙白名单判定。"""
+    if index<=0 or tokens[index-1]=='::':
+        return False  # 限定调用已由 _is_member_qualified 判定
+    return _is_declaration_prefix(tokens,index-1,index,source,starts)
 
 
 def _enclosing_call_name(tokens,index):

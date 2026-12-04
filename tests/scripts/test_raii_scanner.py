@@ -1,4 +1,5 @@
-"""词法扫描只承诺两个Android锁族，不冒充C++语义或open/close配对验证。"""
+"""4 个词法符号族（Android 锁、fopen/fclose、open/close、socket/closesocket/closeSocket）；
+只做词法边界检查，不冒充 C++ 语义或全族生命周期验证。"""
 from pathlib import Path
 import sys
 import pytest
@@ -108,3 +109,25 @@ def test_argument_position_calls_reported():
     from testing.raii import scan
     src='void f(){ foo(bar, close(fd)); foo2(close(fd)); }'
     assert sorted(x['reason'] for x in scan(src))==['BARE_POSIX_FD','BARE_POSIX_FD']
+
+
+@pytest.mark.parametrize('source',[
+    'void f(){ foo(bar, rk_win::net::closeSocket(s)); }',
+    'void f(){ a && close(fd); }',
+    'void f(){ return a ? b : close(fd); }',
+    'void f(){ std::cout << close(fd); }',
+    'void f(){ a ? b : rk_win::net::closeSocket(s); }',
+])
+def test_bare_calls_in_arguments_ternary_logical_and_stream_are_detected(source):
+    from testing.raii import scan
+    assert len(scan(source))==1
+
+
+@pytest.mark.parametrize('source',[
+    'void* Foo::open(const char* p);',
+    'int& closeSocket(int fd);',
+    'static inline void* my_open(int x) { return nullptr; }',
+])
+def test_declaration_gap_whitelist_does_not_false_positive(source):
+    from testing.raii import scan
+    assert scan(source)==[]
