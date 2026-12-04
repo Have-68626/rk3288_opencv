@@ -25,6 +25,12 @@ const FacesPage = lazy(() =>
   import('./app/pages/FacesPage').then((m) => ({ default: m.FacesPage })),
 )
 
+// 首帧占位 locale：antd 的 ConfigProvider 仅在 locale 为 truthy 时才插入
+// LocaleProvider。若这里从 undefined 起步，异步语言包到达时子节点类型切换会让
+// HashRouter/SplashPage 整棵重挂载（did ref 重置、settings 双发）。
+// locale.locale 为空串时 antd useLocale 原生回退 en_US，且不引入额外语言包。
+const EMPTY_LOCALE = { locale: '' } as Locale
+
 // 懒加载 fallback：全屏居中 antd Spin（避免白屏闪烁）
 function RouteFallback() {
   return (
@@ -53,7 +59,7 @@ function AntdAndRouteInner() {
   const { prefs } = useAppStore()
   // antd locale 动态加载：顶层静态 import 会把 en_US/zh_CN 两份语言包都钉进首屏 chunk。
   // 用预加载 + 取消门：语言快速切换时，迟到的旧语言结果不得覆盖新选择。
-  const [locale, setLocale] = useState<Locale | undefined>(undefined)
+  const [locale, setLocale] = useState<Locale>(EMPTY_LOCALE)
 
   useEffect(() => {
     let cancelled = false

@@ -86,18 +86,27 @@ const routeSpy = vi.hoisted(() => ({
 
 // antd 重组件（ConfigProvider/message/Spin/theme/locale）在无 jsdom 环境不可渲染，
 // mock 为透传/空实现（ErrorBoundary 仅异常时渲染 Result/Button，此处提供空实现即可）。
-vi.mock('antd', () => ({
-  ConfigProvider: ({ children }: { children?: unknown }) => children,
-  message: {
-    loading: () => () => {},
-    success: () => {},
-    error: () => {},
-  },
-  Spin: () => null,
-  Button: ({ children }: { children?: unknown }) => children,
-  Result: () => null,
-  theme: { darkAlgorithm: {}, defaultAlgorithm: {} },
-}))
+// ConfigProvider 显式模拟 antd@5 的条件包裹语义：locale 从 undefined 变为对象时，
+// 子节点类型由 children 切换为 LocaleProvider，React 会卸载并重挂载整棵路由树。
+vi.mock('antd', async () => {
+  const React = await import('react')
+  function MockLocaleProvider({ children }: { children?: unknown }) {
+    return React.createElement(React.Fragment, null, children as never)
+  }
+  return {
+    ConfigProvider: ({ children, locale }: { children?: unknown; locale?: unknown }) =>
+      locale ? React.createElement(MockLocaleProvider, null, children as never) : children,
+    message: {
+      loading: () => () => {},
+      success: () => {},
+      error: () => {},
+    },
+    Spin: () => null,
+    Button: ({ children }: { children?: unknown }) => children,
+    Result: () => null,
+    theme: { darkAlgorithm: {}, defaultAlgorithm: {} },
+  }
+})
 vi.mock('antd/locale/en_US', () => ({ default: {} }))
 vi.mock('antd/locale/zh_CN', () => ({ default: {} }))
 
@@ -360,6 +369,18 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
     expect(routeSpy.layout).not.toHaveBeenCalled()
     expect(routeSpy.home).not.toHaveBeenCalled()
     expect(m.hash()).toBe('#/')
+  })
+
+  // 回归：antd locale 异步到达时，ConfigProvider 由「无 locale」切到「有 locale」。
+  // 若 App 以 undefined 起步，antd@5 会在 locale 到来后插入 LocaleProvider，导致
+  // HashRouter/SplashPage 整棵重挂载、did ref 重置并双发 GET /api/v1/settings。
+  it('locale 异步到达不重挂载路由树（SplashPage 仅渲染一次）', async () => {
+    await mountApp('/')
+    // 多冲刷几轮微任务，确保动态 import('antd/locale/zh_CN') 的 then 已执行。
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    expect(routeSpy.splash).toHaveBeenCalledTimes(1)
   })
 
   it('hash=#/home 渲染 HomePage', async () => {
