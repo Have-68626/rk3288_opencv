@@ -33,6 +33,7 @@ public:
     }
 
     void reset(std::FILE* fp = nullptr) noexcept {
+        if (fp && fp == fp_) return;  // 自重置：不得关闭仍被本守卫持有的文件
         if (fp_) std::fclose(fp_);
         fp_ = fp;
     }

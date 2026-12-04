@@ -100,8 +100,12 @@ jstring bridge_replaceGallery(JNIEnv* env, jclass /* clazz */,
         });
         for (jsize i = 0; i < idCount; ++i) {
             jstring idRef = static_cast<jstring>(env->GetObjectArrayElement(personIds, i));
-            std::string id = readString(env, idRef);
+            std::string id;
+            const auto idStatus = readStringChecked(env, idRef, id);
             if (idRef) env->DeleteLocalRef(idRef);
+            if (idStatus == ReadStringStatus::Oom) {
+                return toJString(env, errJson("FACE_GALLERY_OOM", "读取 personId 内存不足"));
+            }
             if (id.empty()) {
                 return toJString(env, errJson("FACE_GALLERY_BAD_ID", "存在空 personId"));
             }

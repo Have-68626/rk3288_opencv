@@ -296,9 +296,8 @@ void onEnrollmentCaptureSample(const rk_core::EnrollmentCaptureSample& s) {
     JNIEnv* env = acquireThreadEnv(vm);
     if (env == nullptr) return;
 
-    // 向量只写入 direct ByteBuffer，不进入任何字符串/日志（安全红线）。放在 env 就绪之后，
-    // 避免投递失败时在复用缓冲区里残留本帧模板。
-    std::memcpy(addr, s.embedding.data(), kEmbeddingBytes);
+    // 向量只写入 direct ByteBuffer，不进入任何字符串/日志（安全红线）。必须在
+    // NewFloatArray 成功之后再写，避免分配失败时在复用缓冲区里残留本帧明文模板。
 
     // 无关键点时以 NaN 占位，Java 侧据此构造 landmarks=null（姿态判不定 → 拒收该帧）。
     const jfloat nan = std::numeric_limits<jfloat>::quiet_NaN();
@@ -339,6 +338,8 @@ void onEnrollmentCaptureSample(const rk_core::EnrollmentCaptureSample& s) {
         }
         return;
     }
+    // 分配已成功，才把明文 embedding 写入复用 direct ByteBuffer。
+    std::memcpy(addr, s.embedding.data(), kEmbeddingBytes);
     {
         env->SetFloatArrayRegion(arr, 0, kEnrollMetricsLen, metrics);
         // 标记本线程正身处回调内：Java 监听器若同步调用 start/stop 会被 JNI 边界拒绝，

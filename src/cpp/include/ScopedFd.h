@@ -50,6 +50,7 @@ public:
     }
 
     void reset(int fd = -1) noexcept {
+        if (fd != -1 && fd == fd_) return;  // 自重置：不得关闭仍被本守卫持有的句柄
         if (fd_ >= 0) {
 #if defined(_WIN32)
             ::_close(fd_);

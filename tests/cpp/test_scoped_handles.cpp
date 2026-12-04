@@ -124,4 +124,26 @@ TEST(ScopedFile, ResetClosesFile) {
     EXPECT_TRUE(fdIsClosed(fd));
 }
 
+TEST(ScopedFd, ResetToSameHandleKeepsItOpen) {
+    ensureTempFile();
+    rk_core::ScopedFd guard = rk_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
+    ASSERT_TRUE(guard);
+    const int fd = guard.get();
+    guard.reset(fd);
+    EXPECT_TRUE(guard);
+    EXPECT_EQ(guard.get(), fd);
+    EXPECT_FALSE(fdIsClosed(fd));
+}
+
+TEST(ScopedFile, ResetToSameFileKeepsItOpen) {
+    ensureTempFile();
+    rk_core::ScopedFile guard = rk_core::ScopedFile::open(tempPath().c_str(), "rb");
+    ASSERT_TRUE(guard);
+    std::FILE* fp = guard.get();
+    guard.reset(fp);
+    EXPECT_TRUE(guard);
+    EXPECT_EQ(guard.get(), fp);
+    EXPECT_FALSE(fdIsClosed(::fileno(fp)));
+}
+
 }  // namespace

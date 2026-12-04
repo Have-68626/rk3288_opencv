@@ -63,8 +63,12 @@ rk_core::RealtimePipelineHooks makeActivatedHooks(const std::shared_ptr<GalleryS
 jstring bridge_loadProfile(JNIEnv* env, jclass /* clazz */,
                            jstring manifestJson, jstring currentAbi) {
     try {
-        const std::string manifest = readString(env, manifestJson);
-        const std::string abi = readString(env, currentAbi);
+        std::string manifest;
+        std::string abi;
+        if (readStringChecked(env, manifestJson, manifest) == ReadStringStatus::Oom ||
+            readStringChecked(env, currentAbi, abi) == ReadStringStatus::Oom) {
+            return toJString(env, errJson("FACE_PROFILE_OOM", "读取 profile 参数内存不足"));
+        }
         if (manifest.empty()) {
             return toJString(env, errJson("FACE_PROFILE_EMPTY", "manifest 为空"));
         }
@@ -123,10 +127,18 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
                               jstring baseDir, jstring currentAbi, jstring galleryDir) {
     try {
         std::lock_guard<std::mutex> runtimeLock(state().runtimeMutex);
-        const std::string manifest = readString(env, manifestJson);
-        const std::string base = readString(env, baseDir);
-        const std::string abi = readString(env, currentAbi);
-        const std::string gallery = readString(env, galleryDir);
+        std::string manifest;
+        std::string base;
+        std::string abi;
+        std::string gallery;
+        if (readStringChecked(env, manifestJson, manifest) == ReadStringStatus::Oom) {
+            return toJString(env, errJson("FACE_PROFILE_OOM", "读取 manifest 内存不足"));
+        }
+        if (readStringChecked(env, baseDir, base) == ReadStringStatus::Oom ||
+            readStringChecked(env, currentAbi, abi) == ReadStringStatus::Oom ||
+            readStringChecked(env, galleryDir, gallery) == ReadStringStatus::Oom) {
+            return toJString(env, errJson("FACE_RUNTIME_OOM", "读取运行时参数内存不足"));
+        }
         if (manifest.empty()) {
             return toJString(env, errJson("FACE_PROFILE_EMPTY", "manifest 为空"));
         }
