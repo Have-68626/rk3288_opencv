@@ -788,3 +788,24 @@ test("as_of 漂移：正文与 as_of 同次更新则不告警", () => {
   commitDoc(root, "docs/x.md", ASOF_DOC("2026-02-01", "v2"), "2026-02-01T00:00:00Z");
   assert.deepEqual(auditAsOfDrift("docs/x.md", ASOF_DOC("2026-02-01", "v2"), root), []);
 });
+
+test("as_of 漂移：master push 时 merge-base==HEAD 仍回退 HEAD^", () => {
+  const root = initAsOfRepo();
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v1"), "2026-01-15T00:00:00Z");
+  commitDoc(root, "docs/x.md", ASOF_DOC("2026-01-01", "v2"), "2026-02-01T00:00:00Z");
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "docs-asof-origin-"));
+  execFileSync("git", ["init", "-q", "--bare", bare]);
+  execFileSync("git", ["remote", "add", "origin", bare], { cwd: root });
+  execFileSync("git", ["push", "-q", "origin", "HEAD:master"], { cwd: root });
+  execFileSync("git", ["fetch", "-q", "origin"], { cwd: root });
+  // 前置：merge-base HEAD origin/master 必须精确等于 HEAD，复现 push 到 master 的构建形态。
+  const base = execFileSync("git", ["merge-base", "HEAD", "origin/master"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  assert.equal(base, head);
+  const defects = auditAsOfDrift("docs/x.md", ASOF_DOC("2026-01-01", "v2"), root);
+  assert.equal(defects.length, 1);
+  assert.equal(defects[0].type, "asof");
+});

@@ -10,6 +10,7 @@ const { execFileSync } = require("child_process");
 
 const cache = new Map();
 const baseCache = new Map();
+const changedFilesCache = new Map();
 
 function git(repoRoot, args) {
   return execFileSync("git", args, {
@@ -19,35 +20,57 @@ function git(repoRoot, args) {
   });
 }
 
-function resolveBase(repoRoot) {
-  if (baseCache.has(repoRoot)) return baseCache.get(repoRoot);
+function resolveBase(repoRoot, head) {
+  const key = `${repoRoot}\0${head}`;
+  if (baseCache.has(key)) return baseCache.get(key);
   let base = null;
   try {
     base = git(repoRoot, ["merge-base", "HEAD", "origin/master"]).trim() || null;
   } catch (_) {
+    base = null;
+  }
+  // push 到 master（或单提交仓库）时 merge-base == HEAD，diff 恒为空；回退到 HEAD^。
+  if (!base || base === head) {
     try {
       base = git(repoRoot, ["rev-parse", "HEAD^"]).trim() || null;
     } catch (_) {
       base = null;
     }
   }
-  baseCache.set(repoRoot, base);
+  baseCache.set(key, base);
   return base;
 }
 
-function isChangedInBranch(repoRoot, rel) {
-  const base = resolveBase(repoRoot);
+function normalizeChanged(names) {
+  return String(names)
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((name) => name.replace(/\\/g, "/"));
+}
+
+function getChangedFilesSet(repoRoot, head) {
+  const key = `${repoRoot}\0${head}`;
+  if (changedFilesCache.has(key)) return changedFilesCache.get(key);
+  const changed = new Set();
+  const base = resolveBase(repoRoot, head);
   if (base) {
     try {
-      const names = git(repoRoot, ["diff", "--name-only", `${base}..HEAD`]).split(/\r?\n/);
-      if (names.includes(rel)) return true;
-    } catch (_) { /* fall through */ }
+      for (const name of normalizeChanged(git(repoRoot, ["diff", "--name-only", `${base}..HEAD`]))) {
+        changed.add(name);
+      }
+    } catch (_) { /* 历史不可用：继续看工作区 */ }
   }
   try {
-    return git(repoRoot, ["diff", "--name-only", "HEAD", "--", rel]).trim() !== "";
-  } catch (_) {
-    return false;
-  }
+    for (const name of normalizeChanged(git(repoRoot, ["diff", "--name-only", "HEAD"]))) {
+      changed.add(name);
+    }
+  } catch (_) { /* 工作区不可读：仅用已提交集合 */ }
+  changedFilesCache.set(key, changed);
+  return changed;
+}
+
+function isChangedInBranch(repoRoot, head, rel) {
+  return getChangedFilesSet(repoRoot, head).has(rel.replace(/\\/g, "/"));
 }
 
 function diffTouchesAsOf(diff) {
@@ -111,7 +134,7 @@ function auditAsOfDrift(rel, md, repoRoot) {
   try { head = git(repoRoot, ["rev-parse", "HEAD"]).trim(); } catch (_) { return []; }
   const key = `${repoRoot}\0${head}\0${rel}\0${meta.as_of}`;
   if (cache.has(key)) return cache.get(key);
-  if (!isChangedInBranch(repoRoot, rel)) {
+  if (!isChangedInBranch(repoRoot, head, rel)) {
     cache.set(key, []);
     return [];
   }
