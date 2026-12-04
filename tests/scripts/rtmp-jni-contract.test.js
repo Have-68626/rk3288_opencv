@@ -20,5 +20,9 @@ test('相机 RTMP 独立读帧入口在 Java、真实 JNI 和降级桩签名一�
     assert.match(method[1], /static uint64_t lastSeq/);
     assert.match(method[1], /copyRenderFrameToBitmap\(env, bitmap, seqMu, lastSeq\)/);
   }
-  assert.match(java, /protected void onDestroy\(\) \{\s*super\.onDestroy\(\);\s*\+\+rtmpUiGeneration;\s*stopRtmpCameraInput\(\);\s*rtmpPusher\.stop\(\);/);
+  // Task 2.1b：RTMP 状态迁入 RtmpStreamCoordinator——onDestroy 必须委托其销毁清理，
+  // 且清理体本身必须作废在途回调、断开相机输入并停止推流（原断言语义不变）。
+  const coordinator = read('src/java/com/example/rk3288_opencv/RtmpStreamCoordinator.java');
+  assert.match(java, /protected void onDestroy\(\) \{\s*super\.onDestroy\(\);\s*[\s\S]*?rtmpStream\.onHostDestroyed\(\);/);
+  assert.match(coordinator, /void onHostDestroyed\(\) \{\s*\+\+rtmpUiGeneration;\s*stopRtmpCameraInput\(\);\s*rtmpPusher\.stop\(\);/);
 });

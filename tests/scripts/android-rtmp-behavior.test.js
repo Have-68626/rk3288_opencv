@@ -26,12 +26,13 @@ test('RTMP 生产适配器、相机帧输入器与实际 UI 方法完成边界�
       || path.join(root, 'src/java/com/example/rk3288_opencv/RtmpCameraInput.java');
     if (fs.existsSync(camera)) sources.push(camera);
     const activity = fs.readFileSync(process.env.RK_RTMP_UI_MUTANT_SOURCE
-      || path.join(root, 'src/java/com/example/rk3288_opencv/MainActivity.java'), 'utf8');
-    const start = activity.indexOf('    private void startRtmpPush()');
-    const end = activity.indexOf('    private void toggleFullscreen()', start);
+      || path.join(root, 'src/java/com/example/rk3288_opencv/RtmpStreamCoordinator.java'), 'utf8');
+    // Task 2.1b：RTMP UI 方法迁入 RtmpStreamCoordinator；切片边界随之改用其类内标记。
+    const start = activity.indexOf('    void startRtmpPush()');
+    const end = activity.indexOf('    // ==================== 推流（RTMP）结束', start);
     assert.ok(start >= 0 && end > start, '生产 RTMP UI 方法缺失');
     const boundary = fs.readFileSync(path.join(fixture, 'RtmpUiBoundary.java.template'), 'utf8');
-    const uiSource = path.join(temporary, 'MainActivity.java');
+    const uiSource = path.join(temporary, 'RtmpStreamCoordinator.java');
     fs.writeFileSync(uiSource, boundary.replace('__RTMP_METHODS__', activity.slice(start, end)));
     sources.push(uiSource);
     const production = process.env.RK_RTMP_MUTANT_SOURCE
@@ -49,7 +50,7 @@ test('RTMP 生产适配器、相机帧输入器与实际 UI 方法完成边界�
     assert.equal(cameraExecution.status, 0, cameraExecution.stderr || String(cameraExecution.error));
     assert.equal(cameraExecution.stdout.trim(), 'RTMP_CAMERA_BEHAVIOR_PASS');
     const uiExecution = spawnSync(binary('java'), ['-cp', temporary,
-      'com.example.rk3288_opencv.MainActivity'], { encoding: 'utf8', timeout: 10000 });
+      'com.example.rk3288_opencv.RtmpStreamCoordinator'], { encoding: 'utf8', timeout: 10000 });
     assert.equal(uiExecution.status, 0, uiExecution.stderr || String(uiExecution.error));
     assert.equal(uiExecution.stdout.trim(), 'RTMP_UI_BEHAVIOR_PASS');
     const missingKit = path.join(temporary, 'without-kit');

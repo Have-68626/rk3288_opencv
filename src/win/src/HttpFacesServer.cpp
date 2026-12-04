@@ -42,6 +42,13 @@ struct SocketGuard {
     SocketGuard(SocketGuard&& other) noexcept : s(other.s) { other.s = rk_win::net::kInvalidSocket; }
     SocketGuard& operator=(SocketGuard&& other) noexcept { if (this != &other) { if (s != rk_win::net::kInvalidSocket) rk_win::net::closeSocket(s); s = other.s; other.s = rk_win::net::kInvalidSocket; } return *this; }
     void release() { s = rk_win::net::kInvalidSocket; }
+    explicit operator bool() const { return s != rk_win::net::kInvalidSocket; }
+    // Task 5c-2：静态创建/接受工厂——SocketGuard 是**唯一**允许直接调用 socket/accept 的作用域，
+    // 其余调用点经工厂创建，使 `scripts/testing/raii.py` 的裸 socket 扫描可收敛到 0。
+    static SocketGuard createTcp() { return SocketGuard(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)); }
+    static SocketGuard acceptFrom(rk_win::net::Socket listenSock, sockaddr* addr, rk_win::net::SockLen* len) {
+        return SocketGuard(accept(listenSock, addr, len));
+    }
 };
 
 struct WsaGuard {
@@ -217,8 +224,12 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     static WsaGuard wsa;
     if (!wsa.ok) return false;
 
-    rk_win::net::Socket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == rk_win::net::kInvalidSocket) return false;
+    // Task 5c-2：监听 socket 经 SocketGuard 静态工厂创建（无裸 socket 调用）。
+    // Task 4a-1：自创建起由守卫接管；仅在线程启动成功、所有权移交 listenSock_ 后 release，
+    // bind/listen/线程创建任一失败出口不再手工 closeSocket。
+    SocketGuard listenGuard = SocketGuard::createTcp();
+    if (!listenGuard) return false;
+    const rk_win::net::Socket s = listenGuard.s;
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -229,11 +240,9 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
 
     if (bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
-        rk_win::net::closeSocket(s);
         return false;
     }
     if (listen(s, SOMAXCONN) != 0) {
-        rk_win::net::closeSocket(s);
         return false;
     }
     // webroot 缺失时保留既有服务启动语义；静态读取会因未固定根句柄而 fail-closed。
@@ -245,11 +254,11 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
         acceptThread_ = std::thread([this]() { acceptLoop(); });
     } catch (...) {
         running_ = false;
-        rk_win::net::closeSocket(s);
         listenSock_ = 0;
         staticRoot_.close();
         return false;
     }
+    listenGuard.release();  // 所有权移交 listenSock_（stop()/acceptLoop 负责关闭）
     return true;
 }
 
@@ -262,9 +271,10 @@ void HttpFacesServer::stop() {
 
     const auto ls = static_cast<rk_win::net::Socket>(listenSock_);
     if (ls != 0) {
+        // Task 4a-1：监听 socket 交给局部守卫关闭，与 start() 的失败出口保持同一释放路径。
+        SocketGuard listenGuard(ls);
         // POSIX：close 不保证唤醒阻塞中的 accept，必须先 shutdown；Windows 上 shutdown 同样安全。
-        rk_win::net::shutdownBoth(ls);
-        rk_win::net::closeSocket(ls);
+        rk_win::net::shutdownBoth(listenGuard.s);
         listenSock_ = 0;
     }
 
@@ -301,16 +311,20 @@ void HttpFacesServer::acceptLoop() {
     while (running_) {
         sockaddr_in caddr{};
         rk_win::net::SockLen clen = sizeof(caddr);
-        rk_win::net::Socket cs = accept(ls, reinterpret_cast<sockaddr*>(&caddr), &clen);
+        // Task 5c-2：accept 经 SocketGuard 工厂；无效结果由守卫空转，随后按既有重试逻辑处理。
+        SocketGuard csGuard = SocketGuard::acceptFrom(ls, reinterpret_cast<sockaddr*>(&caddr), &clen);
+        const rk_win::net::Socket cs = csGuard.s;
         if (cs == rk_win::net::kInvalidSocket) {
             if (!running_) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(kAcceptRetryMs));
             continue;
         }
 
+        // Task 4a-1：accepted socket 默认由本守卫兜底关闭；线程创建成功后 release，
+        // 交由客户端线程里 handleClient 的 SocketGuard 接管。
+
         auto lease = quota_.tryAcquire();
         if (!lease.has_value()) {
-            rk_win::net::closeSocket(cs);
             continue;
         }
 
@@ -368,9 +382,12 @@ void HttpFacesServer::acceptLoop() {
                 handleClient(static_cast<std::uintptr_t>(cs));
                 *done = true;   // 标记线程已完成：acceptLoop 据此 join 并释放线程句柄
             });
+            // 线程构造成功后立即移交所有权：此后由客户端线程关闭 socket，
+            // 避免本方守卫与线程守卫同时存活造成的双关闭窗口。
+            csGuard.release();
         } catch (const std::exception&) {
             // 仅"线程创建"失败才回滚：此时无线程被创建，还原连接状态，
-            // 防止 activeClients_ 泄露和资源耗尽崩溃 (DoS)。
+            // 防止 activeClients_ 泄露和资源耗尽崩溃 (DoS)。socket 由 csGuard 关闭。
             {
                 std::lock_guard<std::mutex> lk(clientMu_);
                 for (auto it = clientSocks_.begin(); it != clientSocks_.end(); ++it) {
@@ -382,7 +399,6 @@ void HttpFacesServer::acceptLoop() {
             }
             activeClients_--;
             stopCv_.notify_all();
-            rk_win::net::closeSocket(cs);
         }
         // 线程入池与回收在 try 之外（S3 CONFIRMED）：add() 成功即拥有线程，
         // 其后的异常（理论仅 bad_alloc）不得触发 catch 回滚，否则会二次递减

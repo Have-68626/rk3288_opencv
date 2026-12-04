@@ -1,5 +1,6 @@
 #include "rk_win/FramePipeline.h"
 #include "rk_win/RuntimeBootstrap.h"
+#include "rk_win/RuntimeSnapshotInternal.h"
 
 #include "rk_win/DnnSsdFaceDetector.h"
 #include "rk_win/OverlayRenderer.h"
@@ -29,14 +30,13 @@ struct PublicationScope {
 };
 }
 
-// 不可变运行时快照：recognizer/dnn/processor 共享所有权。
-// processLoop 与 applyCameraSettings 通过快照持有当前 runtime 整个调用期间，
-// reloadRuntime 原子替换快照，已持快照者不受影响（并发 reload/enroll 无 UAF）。
-struct RuntimeSnapshot {
-    std::shared_ptr<IRecognizer> recognizer;
-    std::shared_ptr<DnnSsdFaceDetector> dnn;
-    std::shared_ptr<FrameProcessor> processor;
-};
+namespace detail {
+// Task 4c：RuntimeReloadCoordinator.cpp 的 reloadRuntime 需要判定「当前线程是否处于发布回调」，
+// 该 thread_local 的存储仍留在本 TU（PublicationScope 也在本 TU）。
+bool isPipelinePublishing(const FramePipeline* pipeline) { return publishingPipeline == pipeline; }
+}  // namespace detail
+
+// 不可变运行时快照定义见 rk_win/RuntimeSnapshotInternal.h（Task 4c 拆分后的唯一 ODR 来源）。
 
 std::shared_ptr<RuntimeSnapshot> FramePipeline::runtimeSnapshot() const {
     std::lock_guard<std::mutex> lock(runtimeMu_);
@@ -110,18 +110,14 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
     {
         // 事件落盘：events_ 由 eventsMu_ 保护，EventLogger::append 自身另取自己的 mu_，
         // 不回调 FramePipeline ⇒ 无锁环。必须在 renderMu_ 临界区**之外**（避免锁嵌套）。
-        // ⚠️ 落盘可见性**只对本地服务成立**（如实登记，本批不改行为）：本 append 以 events_ 非空为前提，
-        //   而在相机 UI 应用里 `setEventLogger` 于 **WM_CREATE**（win_camera_face_recognition_main.cpp:854）
-        //   才执行，晚于 wWinMain 的 `app.pipe.initialize(app.cfg)`（同文件 :1227，且在 CreateWindowExW
-        //   :1238 **之前**）⇒ 该应用 initialize 时 events_ == nullptr，本 append 是**空操作**
-        //   （model_init_failed 不落盘）。要修需调整该应用的初始化顺序（把 setEventLogger 提到
-        //   initialize 之前），该文件不在本批文件清单内。
-        //   ⚠️ 但**不可**把这条推广到下方 reloadRuntime 侧的同类 append：相机 UI 应用在 WM_CREATE 里
-        //   （setEventLogger **之后**，同文件 :856）启动同一个 HttpFacesServer，其
+        // ⚠️ 落盘可见性只对本地服务成立：本 append 以 events_ 非空为前提，而 events_ 由
+        //    win_local_service_main.cpp 注入。旧 Win32 UI 目标已随 Task 4a-2 下线，其初始化顺序
+        //    问题不再适用；不要据旧注释推断其它入口的落盘行为。
         //   `POST /api/v1/models/reload` 端点会调 `pipe->reloadRuntime(...)`
-        //   （JsonEndpointHandlers.cpp:184）⇒ 该应用下**那一处** append 是**可达**的（http.enable 默认
-        //   true）。结论：initialize 的 model_init_failed 只在 win_local_service 落盘；reloadRuntime 的
-        //   两个调用方（win_local_service_main.cpp:189 与上述 HTTP 端点）都能落盘。两处不可一概而论。
+        //   （JsonEndpointHandlers.cpp:184）⇒ 该路径的 append 是**可达**的（http.enable 默认 true）。
+        //   结论：initialize 的 model_init_failed 只在 win_local_service 落盘；reloadRuntime 的
+        //   两个调用方（配置监听经 applyModelAndCameraChanges → FramePipeline.cpp:268，以及上述
+        //   HTTP 端点）都能落盘。两处不可一概而论。
         std::lock_guard<std::mutex> lock(eventsMu_);
         if (events_ && !bootstrap.ok) events_->append("model_init_failed", bootstrap.warning);
     }
@@ -194,183 +190,6 @@ bool FramePipeline::startCameraByIndex(int deviceIndex, int formatIndex) {
     return true;
 }
 
-std::optional<int> FramePipeline::findExactFormatIndexLocked(int deviceIndex, int width, int height, int fps) const {
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(devices_.size())) return std::nullopt;
-    const auto& fmts = devices_[static_cast<size_t>(deviceIndex)].formats;
-    for (size_t i = 0; i < fmts.size(); i++) {
-        const auto& f = fmts[i];
-        if (f.width == width && f.height == height && f.fps == fps) return static_cast<int>(i);
-    }
-    return std::nullopt;
-}
-
-CameraSwitchResult FramePipeline::startCameraWithRollbackLocked(int deviceIndex, const CameraFormat& desired, int maxTotalMs) {
-    using clock = std::chrono::steady_clock;
-    CameraSwitchResult out;
-    const auto t0 = clock::now();
-
-    int desiredFormatIndex = -1;
-    int prevDeviceIndex = -1;
-    int prevFormatIndex = -1;
-    std::string prevName;
-    std::string prevId;
-    CameraFormat prevDesired{};
-
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        const auto idxOpt = findExactFormatIndexLocked(deviceIndex, desired.width, desired.height, desired.fps);
-        if (!idxOpt) {
-            out.ok = false;
-            std::ostringstream oss;
-            oss << "设备不支持 " << desired.width << "x" << desired.height << " @" << desired.fps << "fps";
-            if (deviceIndex >= 0 && deviceIndex < static_cast<int>(devices_.size())) {
-                const auto& fmts = devices_[static_cast<size_t>(deviceIndex)].formats;
-                std::vector<int> fpsList;
-                for (const auto& f : fmts) {
-                    if (f.width == desired.width && f.height == desired.height && f.fps > 0) fpsList.push_back(f.fps);
-                }
-                std::sort(fpsList.begin(), fpsList.end());
-                fpsList.erase(std::unique(fpsList.begin(), fpsList.end()), fpsList.end());
-                if (!fpsList.empty()) {
-                    oss << "；该分辨率可用FPS=";
-                    for (size_t i = 0; i < fpsList.size(); i++) {
-                        if (i) oss << "/";
-                        oss << fpsList[i];
-                    }
-                    oss << "；请在日志中查看设备枚举到的格式列表";
-                }
-            }
-            out.reason = oss.str();
-            return out;
-        }
-        desiredFormatIndex = *idxOpt;
-        prevDeviceIndex = activeDeviceIndex_;
-        prevFormatIndex = activeFormatIndex_;
-        prevDesired = desiredFormat_;
-        prevName = activeCameraNameUtf8_;
-        prevId = activeCameraIdUtf8_;
-
-        activeDeviceIndex_ = deviceIndex;
-        activeFormatIndex_ = desiredFormatIndex;
-        desiredFormat_ = desired;
-        activeCameraNameUtf8_ = utf8FromWide(devices_[static_cast<size_t>(deviceIndex)].name);
-        activeCameraIdUtf8_ = utf8FromWide(devices_[static_cast<size_t>(deviceIndex)].deviceId);
-    }
-
-    requestStopCamera();
-    if (captureThread_.joinable()) captureThread_.join();
-    camera_->close();
-
-    {
-        std::lock_guard<std::mutex> lock(cameraSignalMu_);
-        cameraSignal_ = 0;
-    }
-
-    cameraRunning_ = true;
-    captureThread_ = std::thread(&FramePipeline::captureLoop, this);
-
-    bool gotFirstFrame = false;
-    bool openFailed = false;
-    CameraOpenResult lastOpen{};
-    {
-        // 真正等待首帧（captureLoop 异步 open+采集 → cameraSignal_==4 成功 / ==3 打开失败），
-        // 超时 maxTotalMs 视为切换失败。此前仅检查一次（cameraSignal_ 刚重置为 0）恒判失败。
-        std::unique_lock<std::mutex> lock(cameraSignalMu_);
-        cameraSignalCv_.wait_for(lock, std::chrono::milliseconds(maxTotalMs),
-                                 [&] { return cameraSignal_ == 4 || cameraSignal_ == 3; });
-        if (cameraSignal_ == 4) gotFirstFrame = true;
-        else if (cameraSignal_ == 3) openFailed = true;
-        lastOpen = lastCameraOpenResult_;
-    }
-
-    const auto t1 = clock::now();
-    const auto cameraMs = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
-
-    out.width = desired.width;
-    out.height = desired.height;
-    out.fps = desired.fps;
-    out.cameraMs = cameraMs;
-
-    if (!gotFirstFrame) {
-        out.ok = false;
-        if (openFailed) out.reason = "摄像头打开失败: " + lastOpen.code + " " + lastOpen.message;
-        else out.reason = "切换超时：未在目标时间内收到首帧";
-
-        bool rolledBack = false;
-        if (prevDeviceIndex >= 0) {
-            {
-                std::lock_guard<std::mutex> lock(mu_);
-                activeDeviceIndex_ = prevDeviceIndex;
-                activeFormatIndex_ = prevFormatIndex;
-                desiredFormat_ = prevDesired;
-                activeCameraNameUtf8_ = prevName;
-                activeCameraIdUtf8_ = prevId;
-            }
-
-            requestStopCamera();
-            if (captureThread_.joinable()) captureThread_.join();
-            camera_->close();
-
-            {
-                std::lock_guard<std::mutex> lock(cameraSignalMu_);
-                cameraSignal_ = 0;
-            }
-
-            cameraRunning_ = true;
-            captureThread_ = std::thread(&FramePipeline::captureLoop, this);
-            rolledBack = true;
-        }
-        out.rolledBack = rolledBack;
-        out.totalMs = cameraMs;
-        return out;
-    }
-
-    const auto td0 = clock::now();
-    auto rt = runtimeSnapshot();
-    if (rt && rt->dnn && rt->dnn->ready()) {
-        // dnnMu_ 已确认无共享不变式可护（A3）：快照保活 dnn 共享所有权，resetForStream 现为空操作；
-        // 删除无用锁不改变线程安全语义（B06-014）
-        rt->dnn->resetForStream();
-    }
-    const auto td1 = clock::now();
-    out.detectorMs = std::chrono::duration_cast<std::chrono::milliseconds>(td1 - td0).count();
-
-    const auto t2 = clock::now();
-    const auto totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t0).count();
-    out.totalMs = totalMs;
-    out.ok = (totalMs <= maxTotalMs);
-    if (!out.ok) {
-        out.reason = "切换耗时超标（已按口径判定失败） total_ms=" + std::to_string(totalMs);
-        bool rolledBack = false;
-        if (prevDeviceIndex >= 0) {
-            {
-                std::lock_guard<std::mutex> lock(mu_);
-                activeDeviceIndex_ = prevDeviceIndex;
-                activeFormatIndex_ = prevFormatIndex;
-                desiredFormat_ = prevDesired;
-                activeCameraNameUtf8_ = prevName;
-                activeCameraIdUtf8_ = prevId;
-            }
-
-            requestStopCamera();
-            if (captureThread_.joinable()) captureThread_.join();
-            camera_->close();
-
-            {
-                std::lock_guard<std::mutex> lock(cameraSignalMu_);
-                cameraSignal_ = 0;
-            }
-
-            cameraRunning_ = true;
-            captureThread_ = std::thread(&FramePipeline::captureLoop, this);
-            rolledBack = true;
-        }
-        out.rolledBack = rolledBack;
-        return out;
-    }
-
-    return out;
-}
 
 CameraSwitchResult FramePipeline::applyCameraSettings(int deviceIndex, int width, int height, int fps, int maxTotalMs) {
     std::lock_guard<std::mutex> lifecycleLock(lifecycleMu_);
@@ -421,23 +240,11 @@ void FramePipeline::setEventLogger(EventLogger* logger) {
     // 从未被读取，因为 FramePipeline 内当时**不存在**任何 events_->append(...) 调用点。本批新增的
     // model_init_failed 事件（initialize / reloadRuntime）是 FramePipeline 侧**首个**真实消费者，
     // 也就是说：设置事件日志器的接线自本批起才真正生效。不要据旧注释以为它早已有消费者。
-    // ⚠️ 原注释在此断言「全仓核实：append 调用点仅在 AbcTestRunner / HttpFacesPoster 各自的同名成员上」
-    //   ——该「全仓核实」句**不实**，已在本次修复中订正（结论不变：这句话只对 **FramePipeline 内部**
-    //   成立；上面那段「此前无读取方」的结论仍然正确）。事实是：调用方传进来的**同一个** EventLogger
-    //   对象在别处另有多处写入点 ——
-    //   · win_local_service_main.cpp：7 处 `events.append(...)`（:59 / :64 / :66 / :68 / :127 / :129 / :213），
-    //     对象由 :132 的 `pipe.setEventLogger(&events)` 传入；
-    //   · win_camera_face_recognition_main.cpp：6 处 `g_app->events.append(...)`（:690 / :711 / :715 /
-    //     :718 / :742 / :762），对象由 :854 的 `g_app->pipe.setEventLogger(&g_app->events)` 传入
-    //     （注意同文件 :1118 的 `g_app->metrics.append(...)` 的类型是 **RenderMetricsLogger**
-    //     ——AppState 成员 `RenderMetricsLogger metrics`（win_camera_face_recognition_main.cpp 的
-    //     `#include "rk_win/RenderMetricsLogger.h"` 与 `struct AppState` 处），落盘文件是
-    //     `render_metrics.jsonl`（见 RenderMetricsLogger.cpp 的 open）——**不是**本函数的 EventLogger
-    //     对象。⚠️ 旧注释此处写「属 StructuredLogger」，**类型说错了**，本次订正；「:1118 不是同一个
-    //     EventLogger 对象」这一**排除结论不变**，只是理由从「属 StructuredLogger」改为「属
-    //     RenderMetricsLogger」。误判成因：RenderMetricsLogger.cpp 会 include StructuredLogger.h
-    //     （借其转义辅助），据 include 关系**反推**类型正是这次出错的路径）；
-    //   · 另有 AbcTestRunner / HttpFacesPoster 各自持有的同名成员（旧注释唯一说对的部分）。
+    // ⚠️ 历史订正（Task 4a-2 后）：旧注释曾断言「全仓 append 仅在 AbcTestRunner / HttpFacesPoster」，
+    //   该断言不实；AbcTestRunner 已随旧 Win32 UI 删除，HttpFacesPoster 仍保留并继续写入同一
+    //   EventLogger。当前事实：调用方传入的同一个 EventLogger 在 win_local_service_main.cpp 与
+    //   HttpFacesPoster.cpp 另有写入点；FramePipeline 内部的 model_init_failed（initialize /
+    //   reloadRuntime）是本类首个真实消费者。
     std::lock_guard<std::mutex> lock(eventsMu_);
     events_ = logger;
 }
@@ -517,23 +324,6 @@ int FramePipeline::enrollRemainingForTest() const {
     return enrollRemaining_;
 }
 
-// Manifest 自检：打印每个活动模型的 MODEL_MANIFEST_CHECK 诊断行（纯诊断、不阻塞）。
-// 期望值须与 app/src/main/assets/lbpcascade_frontalface.xml 的 git blob（LF 规范）SHA256 同步。
-// .gitattributes 已将 assets 声明 binary（不做行尾转换），checkout 后字节与 blob 一致，
-// 故部署的 cascade 计算出的运行时 hash 恒等于此值（Q4-2 平台锚点，RW2/R2-3 双审 P2）。
-// 更新模型文件后须更新此值。抽出为复用函数（Q4-4）：initialize 与 reloadRuntime 成功替换
-// activeModels_ 后均调用，使日志反映重载后的 hash/manifest_match。调用方须已持有 modelsMu_ 锁。
-void FramePipeline::checkModelManifestsLocked() const {
-    for (const auto& m : activeModels_) {
-        const char* match = "unknown";
-        if (m.id == "cascade_frontalface") {
-            match = (m.hash == "529f217132809f287aaed5cd35dc00d9bc9b2afebe46dd1fe90ecb67f1daad0d")
-                ? "match" : "mismatch";
-        }
-        std::fprintf(stderr, "MODEL_MANIFEST_CHECK [id=%s] hash=%s manifest_match=%s\n",
-            m.id.c_str(), m.hash.c_str(), match);
-    }
-}
 
 // 降级状态一等化（FACE-ARCWIN-003 可观测性部分）：把 RuntimeBootstrap 的装配结果转成
 // degraded_，供 /api/v1/health 只读发布。纯记账，不改任何阻断语义（initialize 仍恒返回 true）。
@@ -578,83 +368,6 @@ std::string FramePipeline::runtimeReloadWarning() const {
     return runtimeReloadWarning_;
 }
 
-bool FramePipeline::reloadRuntime(const AppConfig& cfg) {
-    // 发布回调仍可只读回查；同步重载会形成 publication → lifecycle 的反向锁序，必须提前拒绝。
-    if (publishingPipeline == this) return false;
-    std::lock_guard<std::mutex> lifecycleLock(lifecycleMu_);
-    // 候选装配会对同一 templateSpaceId 的加密库做整库 load；在途登记/清库帧的 run() 里同样
-    // 会经 recognizer->saveDb() 整库落盘。二者必须互斥：否则候选读到旧快照，提交后新库的
-    // 整库保存会把在途登记的人员覆盖掉（清库则可能被候选快照重新写回而复活人员）。
-    // 锁序：lifecycleMu_ → databaseMutationMu_ → publicationMu_（见头文件字段注释）。
-    std::unique_lock<std::mutex> databaseLock(databaseMutationMu_);
-    auto bootstrap = RuntimeBootstrap::build(cfg);
-    if (!bootstrap.ok) {
-        // 候选装配失败不能丢弃仍可工作的配置、快照、模型清单与降级状态。
-        bool initialFailure = false;
-        {
-            std::scoped_lock lock(mu_, runtimeMu_, modelsMu_);
-            if (!runtime_) {
-                // 初次装配没有可保留的旧运行时，须与 initialize 一样发布降级诊断，不能伪装仍在启动。
-                auto failed = std::make_shared<RuntimeSnapshot>();
-                failed->recognizer = std::move(bootstrap.recognizer);
-                failed->dnn = std::move(bootstrap.detector);
-                failed->processor = std::make_shared<FrameProcessor>(failed->recognizer.get());
-                runtime_ = std::move(failed);
-                cfg_ = cfg;
-                activeModels_ = std::move(bootstrap.models);
-                initialFailure = true;
-            }
-            runtimeReloadWarning_ = bootstrap.warning;
-        }
-        if (initialFailure) updateDegradedState(false, bootstrap.warning);
-        {
-            std::lock_guard<std::mutex> lock(renderMu_);
-            render_.status = bootstrap.warning;
-        }
-        {
-            std::lock_guard<std::mutex> lock(eventsMu_);
-            if (events_) events_->append("model_init_failed", bootstrap.warning);
-        }
-        runtimeReloadGen_.fetch_add(1, std::memory_order_relaxed);
-        return false;
-    }
-    auto snap = std::make_shared<RuntimeSnapshot>();
-    snap->recognizer = std::move(bootstrap.recognizer);
-    snap->dnn = std::move(bootstrap.detector);
-    snap->processor = std::make_shared<FrameProcessor>(snap->recognizer.get());
-    // 装配在屏障外进行，旧预览可继续；提交与整帧发布互斥，不能在检查后释放再发布。
-    std::lock_guard<std::mutex> publicationLock(publicationMu_);
-    bool cancelledEnrollment = false;
-    {
-        // 配置读者使用 mu_；同一次成功提交发布配套的配置、运行时和模型快照。
-        std::scoped_lock lock(mu_, runtimeMu_, modelsMu_);
-        cfg_ = cfg;
-        runtime_ = std::move(snap);
-        // 登记与清库只作用于请求时的运行时；切换后必须重新发起，避免写入另一模型空间。
-        ++enrollEpoch_;
-        cancelledEnrollment = enrollRequested_.load();
-        enrollRequested_ = false;
-        enrollRemaining_ = 0;
-        clearDbRequested_ = false;
-        runtimeReloadWarning_.clear();
-        activeModels_ = std::move(bootstrap.models);
-        // Q4-4：重载成功后重跑 manifest 校验——activeModels_ 已替换为 reload 后的模型，
-        // 校验随之重跑，使日志反映重载后的 hash/manifest_match（与 initialize 一致，纯诊断不阻塞）。
-        checkModelManifestsLocked();
-    }
-    {
-        std::lock_guard<std::mutex> lock(renderMu_);
-        // 旧画面已绘制身份标签，必须连同结构化身份清空，避免新空间沿用旧叠加像素。
-        render_.faces.clear();
-        render_.bgr.release();
-        render_.status = cancelledEnrollment ? "模型已切换，登记已取消" : "模型运行时已重载";
-    }
-    updateDegradedState(true, bootstrap.warning);
-    // 重载完成，代次 +1：成功重载必然改变代次（B06-020 治理项，禁止"伪成功"——
-    // reload 端点据此向调用方证明重载确实发生，而非仅返回占位状态）。
-    runtimeReloadGen_.fetch_add(1, std::memory_order_relaxed);
-    return true;
-}
 
 void FramePipeline::updatePreviewLayout(int w, int h, const std::string& scaleMode) {
     // 只更新预览布局，不重建任何线程

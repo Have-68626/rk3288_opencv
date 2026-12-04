@@ -23,6 +23,21 @@
 
 #define TAG "RK3288_JNI"
 
+/**
+ * 预览窗口的**单点释放**：调用方必须持有 g_previewMutex（与 SetPreviewSurface 及
+ * stopAndJoinEngineThreadIfRunning 的既有锁序一致）。释放后置空，避免悬挂指针。
+ *
+ * WHY 单点：此前 preview_nativeSetPreviewSurface 与 native-lib.cpp 的
+ * stopAndJoinEngineThreadIfRunning 各写一份 release+置空，任何一处漏置空都会留下悬挂
+ * ANativeWindow*（下一次 acquire/lock 即崩溃）。集中到一个函数后，行为差异只可能来自调用点。
+ */
+void releasePreviewWindowLocked() {
+    if (g_previewWindow) {
+        ANativeWindow_release(g_previewWindow);
+        g_previewWindow = nullptr;
+    }
+}
+
 namespace {
 
 // ========== RAII 资源封装 ==========
@@ -74,10 +89,7 @@ public:
 // ========== nativeSetPreviewSurface ==========
 void preview_nativeSetPreviewSurface(JNIEnv* env, jobject /* this */, jobject surface) {
     std::lock_guard<std::mutex> lock(g_previewMutex);
-    if (g_previewWindow) {
-        ANativeWindow_release(g_previewWindow);
-        g_previewWindow = nullptr;
-    }
+    releasePreviewWindowLocked();
     g_previewGeneration.fetch_add(1, std::memory_order_relaxed);
     if (!surface) return;
     g_previewWindow = ANativeWindow_fromSurface(env, surface);

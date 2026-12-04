@@ -11,6 +11,8 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const SCRIPT_SRC = path.join(__dirname, "..", "..", "scripts", "docs-sync-audit.js");
+// Task 5b：入口已拆为 scripts/lib/docs-audit/*.js，夹具必须连同库目录一起复制。
+const LIB_SRC = path.join(__dirname, "..", "..", "scripts", "lib", "docs-audit");
 
 // 少数规则无法在无 git 的夹具里端到端验证，改为直接调用导出的纯函数（见文末 doc-index 一组）
 const { auditDocIndex } = require("../../scripts/docs-sync-audit.js");
@@ -48,6 +50,8 @@ function guide(shared, facts = AGENT_FACTS) {
 function createCleanFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "docs-sync-audit-gate-"));
   write(root, "scripts/docs-sync-audit.js", fs.readFileSync(SCRIPT_SRC, "utf8"));
+  // 递归复制库目录（与入口同相对布局：scripts/lib/docs-audit/）。
+  fs.cpSync(LIB_SRC, path.join(root, "scripts", "lib", "docs-audit"), { recursive: true });
   write(root, "AGENTS.md", guide("共享规则"));
   write(root, "CLAUDE.md", guide("共享规则"));
 

@@ -31,6 +31,9 @@ std::atomic<bool> g_cancelInit{false};
 
 // ========== 共享辅助函数 ==========
 
+// 预览窗口单点释放（实现在 jni/preview.cpp；调用方必须持有 g_previewMutex）。
+void releasePreviewWindowLocked();
+
 void stopAndJoinEngineThreadIfRunning() {
     std::thread t;
     {
@@ -48,10 +51,7 @@ void stopAndJoinEngineThreadIfRunning() {
     }
     {
         std::lock_guard<std::mutex> lock(g_previewMutex);
-        if (g_previewWindow) {
-            ANativeWindow_release(g_previewWindow);
-            g_previewWindow = nullptr;
-        }
+        releasePreviewWindowLocked();
     }
 }
 
@@ -69,7 +69,7 @@ jmethodID g_cachedOnResultMethod = nullptr;   // onNativeResult(String)
 // 每线程 JNIEnv 缓存。结果回调固定在 native 引擎线程上被逐帧调用（30fps 量级），逐帧
 // AttachCurrentThread/DetachCurrentThread 的开销可观且无必要：本线程首次回调 Attach 一次并复用，
 // 线程退出时由缓存对象析构统一 Detach（仅 Detach 我们自己 Attach 的情形；env 由 Java 线程自带的
-// 不 Detach）。形态与 jni/native_face_bridge.cpp 的 ThreadEnvCache 一致（本文件独立实现）。
+// 不 Detach）。形态与 jni/bridge_enrollment.cpp 的 ThreadEnvCache 一致（本文件独立实现）。
 struct ResultEnvCache {
     JavaVM* vm = nullptr;
     JNIEnv* env = nullptr;

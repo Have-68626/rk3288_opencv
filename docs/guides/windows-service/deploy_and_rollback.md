@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-10-13
+as_of=2026-12-03
 -->
 
 ﻿# 部署与回滚指南（Windows 本地服务 + 浏览器 SPA）
@@ -68,24 +68,23 @@ as_of=2026-10-13
   若清理失败，日志报告 `CleanupFailed`。历史 `.pre-encrypt` 不自动覆写或删除，须核验并另行授权处理。
   规格见 `docs/security/face-db-encryption.md` §2–§3。
 - `storage/win_logs/` —— 结构化识别日志目录（`log.logDir` 默认值，见 `WinJsonConfig.cpp` 的 `defaultAppConfig()`）。
-  该目录下**最多 4 份文件集**，另有各自的滚动档位（`<文件名>.1` … `<文件名>.N`，最新在 `.1`）：
+  该目录下**3 份文件集**，另有各自的滚动档位（`<文件名>.1` … `<文件名>.N`，最新在 `.1`）：
   - `recognition.csv` / `recognition.jsonl`（`StructuredLogger`）——**含明文 `person_id`**（PII），
     且**不经过**任何脱敏函数（写入链只有 `escapeJson` / `escapeCsv`，仅转义、不掩码）；
   - `event_log.jsonl`（`EventLogger`）——本批起与前者共用同一 `log.maxFileBytes` / `log.maxRollFiles`。
-  - `render_metrics.jsonl`（`RenderMetricsLogger`）——**仅**旧版 UI 目标 `win_camera_face_recognition`
-    写（该目标默认 OFF，走下方「回滚到旧版 Win32 UI」时才构建）；本批起给它接上轮转、并传入同一对
-    `log.maxFileBytes` / `log.maxRollFiles`。故一个部署里实际出现的份数取决于跑哪个可执行体：
-    `win_local_service` 写前 3 份，旧版 UI 写 4 份。
+  ⚠️ 旧版 Win32 UI 目标（`win_camera_face_recognition`）及其第 4 份 `render_metrics.jsonl` 已随
+  Task 4a-2 下线，**当前没有任何可执行体写该文件**。但预算分母**仍按 4 份记账**
+  （3 份核心 + 1 份历史扩展预留），以保持既有 `config.json` 的钳制结果不变：
+  `log.maxFileBytes` / `log.maxRollFiles` 是同一份 `config.json` 的键，分母改回 3 会让老部署的
+  生效值突然放大。
   ⚠️ **更正旧说法**（原文：本目录「两个日志链共用」——`rklog::` 常规日志 + 结构化识别日志）：
   **本目录没有 `rklog::` 日志**。`src/win/` **根本未接入 rklog**（全仓 `src/win/` 对 `rklog` 只命中
   `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），而 rklog 的
   文件落盘需先调 `rklog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android JNI
   （`src/cpp/jni/config.cpp`）与两个测试 ⇒ **Windows 服务下不产生任何 rklog 文件**。
   连带地，落盘面的记账口径（`WinConfig.h` 的 `kLogFileSetCount`、`WinJsonConfig.cpp` 的钳制告警文案）
-  按**写日志最多**的可执行体取 **4 份**文件集（旧版 UI：上述三份 + `render_metrics.jsonl`；**不含**
-  rklog）——**不**按 `win_local_service` 的 3 份计：`log.maxFileBytes` / `log.maxRollFiles` 是同一份
-  `config.json` 的两个键、被两个可执行体共用，预算只能取最大值上界，取小会让旧版 UI 目标的最坏
-  磁盘占用超出上限。
+  固定为 **4 份**（3 份核心 + 1 份历史扩展预留；**不含** rklog）——分母不再随「写日志最多的可执行体」
+  变化：旧 UI 已下线，保留 4 是为了让既有配置的钳制结果保持不变。
   写放大总预算（`WinConfig.h`）：`log.maxFileBytes × (log.maxRollFiles + 1) × 4 ≤ 512 MiB`
   （`kLogBudgetBytes`；单份均分额 `kLogPerSetBudgetBytes = 512 MiB / 4 = 134217728 字节`，单文件上限
   `kLogMaxFileBytesCap = 67108864 字节`）。越界的 `maxFileBytes` / `maxRollFiles` 由
@@ -123,15 +122,7 @@ as_of=2026-10-13
 - Ant Design 5 与现代构建产物不支持 IE11。
 - 方案：HTML 级别检测 IE11 并跳转到静态降级页 `ie11.html`（提供提示与引导）。
 
-## 回滚到旧版 Win32 UI
-旧版 Win32 UI 仅作为回滚目标保留（默认不构建）。
-
-1) CMake 打开旧 UI 构建开关：
-- `-DRK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION_UI=ON`
-
-2) 构建 target：
-- `win_camera_face_recognition`
-
-3) 运行旧 UI：
-- `win_camera_face_recognition.exe`
+## 回滚策略
+旧版 Win32 UI（`win_camera_face_recognition`）已随 Task 4a-2 下线，不再提供构建或回滚入口。
+如需回退，只能回退到包含该 target 的历史提交；当前主线不保留任何旧 UI 开关。
 

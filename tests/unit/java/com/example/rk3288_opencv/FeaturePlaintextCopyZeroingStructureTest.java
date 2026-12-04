@@ -112,7 +112,8 @@ public class FeaturePlaintextCopyZeroingStructureTest {
 
     @Test
     public void galleryRebuildZeroesDecodedPlaintextInsideFinally() throws IOException {
-        String code = stripCommentsAndLiterals(readSource("MainActivity.java"));
+        // Task 2.1a：refreshGalleryFromRepository 已迁入控制器，守卫射程跟随迁移（断言不变）。
+        String code = stripCommentsAndLiterals(readSource("EnrollmentAndModelUiController.java"));
         String body = methodBody(code, "private boolean refreshGalleryFromRepository()");
         SlotAssign slot = firstSlotAssign(body, "MainActivity.refreshGalleryFromRepository");
         assertTrue("refreshGalleryFromRepository 的明文副本清零（Arrays.fill(..., 0.0f)）必须位于"

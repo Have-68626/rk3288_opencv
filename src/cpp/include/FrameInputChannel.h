@@ -43,6 +43,10 @@ public:
     std::size_t capacity() const;
 
     void clear();
+
+    // Task 1.2.3：关闭会在无帧时唤醒 waitPop 并立即返回 false；reopen 供 run() 重新启动前复位。
+    void close();
+    void reopen();
     FrameChannelStats stats() const;
 
     void push(ExternalFrame frame);
@@ -59,6 +63,7 @@ private:
     std::size_t capacity_ = 1;
 
     bool hasLatest_ = false;
+    bool closed_ = false;
     ExternalFrame latest_{};
     std::deque<ExternalFrame> q_{};
 

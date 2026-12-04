@@ -28,15 +28,13 @@ class EventLogger {
 public:
     // maxBytes / maxRollFiles 语义与 `StructuredLogger::open` 一致：`maxBytes == 0` 或
     // `maxRollFiles <= 0` ⇒ 关闭轮转（文件无限增长）。到达上限即轮转。
-    // ✅ 接线现状（本次修复订正，原注释**失实**）：两个调用点**均已**传满 3 个实参，取自
-    //    `cfg.log.maxFileBytes` / `cfg.log.maxRollFiles` —— `win_local_service_main.cpp:122` 与
-    //    `win_camera_face_recognition_main.cpp:853`（均为
-    //    `events.open(cfg.log.logDir, cfg.log.maxFileBytes, cfg.log.maxRollFiles)`）。
-    //    也就是说：运维在 config.json 里改这两键**会**影响事件日志轮转（原注释称「二者仍以默认实参
-    //    调用、接线需改上述两处」是改线之前的旧口径）。
+    // ✅ 接线现状：调用点传满 3 个实参，取自 `cfg.log.maxFileBytes` / `cfg.log.maxRollFiles` ——
+    //    `win_local_service_main.cpp:122`（`events.open(cfg.log.logDir, cfg.log.maxFileBytes,
+    //    cfg.log.maxRollFiles)`）。Task 4a-2 已下线旧版 UI 目标（原第二个调用点随之移除）。
+    //    也就是说：运维在 config.json 里改这两键**会**影响事件日志轮转。
     //    下方默认实参（10 MiB / 5）保留：它与 LogConfig 的默认值同值，且使「仅传 dir」的调用点源
-    //    兼容——当前全仓**没有**这种调用点（两个 main 与 tests/win/test_event_logger.cpp 都传满 3 个
-    //    实参），保留默认实参只为形态一致与后续可用。
+    //    兼容——当前全仓**没有**这种调用点（win_local_service_main 与 tests/win/test_event_logger.cpp
+    //    都传满 3 个实参），保留默认实参只为形态一致与后续可用。
     bool open(const std::filesystem::path& dir,
               std::uint64_t maxBytes = 10ULL * 1024ULL * 1024ULL,
               int maxRollFiles = 5);

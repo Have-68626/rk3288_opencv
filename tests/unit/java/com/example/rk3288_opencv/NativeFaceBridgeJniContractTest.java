@@ -143,6 +143,20 @@ public class NativeFaceBridgeJniContractTest {
         return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
     }
 
+    /**
+     * Task 2.2：人脸桥接域已拆为「native_face_bridge.cpp（薄入口 + 注册表）+ bridge_runtime /
+     * bridge_gallery / bridge_enrollment 三个实现文件」，共享常量/状态/校验工具声明在
+     * native_face_bridge_internal.h。下列源码结构断言的扫描语料统一改用本方法拼接的
+     * 「内部头 + 4 个 .cpp」（断言本身逐条不变；共享声明在头中，故头必须计入语料）。
+     */
+    private static String readFaceBridgeCorpus(File root) throws IOException {
+        return read(new File(root, "src/cpp/jni/native_face_bridge_internal.h")) + "\n"
+                + read(new File(root, "src/cpp/jni/native_face_bridge.cpp")) + "\n"
+                + read(new File(root, "src/cpp/jni/bridge_runtime.cpp")) + "\n"
+                + read(new File(root, "src/cpp/jni/bridge_gallery.cpp")) + "\n"
+                + read(new File(root, "src/cpp/jni/bridge_enrollment.cpp"));
+    }
+
     private static String stripComments(String src) {
         src = src.replaceAll("/\\*[\\s\\S]*?\\*/", " ");
         src = src.replaceAll("//[^\\r\\n]*", "");
@@ -514,7 +528,7 @@ public class NativeFaceBridgeJniContractTest {
         File root = findRepoRoot();
         String javaSrc = read(new File(root,
                 "src/java/com/example/rk3288_opencv/NativeFaceBridge.java"));
-        String cppSrc = read(new File(root, "src/cpp/jni/native_face_bridge.cpp"));
+        String cppSrc = readFaceBridgeCorpus(root);
 
         Map<String, String> javaDesc = javaNativeDescriptors(javaSrc);
         Map<String, String> cppDesc = cppRegistryEntries(cppSrc);
@@ -541,7 +555,7 @@ public class NativeFaceBridgeJniContractTest {
     @Test
     public void boundaryGuardsAndDirectBufferChecksPresent() throws IOException {
         File root = findRepoRoot();
-        String cppSrc = read(new File(root, "src/cpp/jni/native_face_bridge.cpp"));
+        String cppSrc = readFaceBridgeCorpus(root);
 
         assertTrue("dim 常量必须为 512", cppSrc.matches("(?s).*kEmbeddingDim\\s*=\\s*512\\s*;.*"));
         assertTrue("gallery 上限必须为 1000", cppSrc.matches("(?s).*kGalleryCapacity\\s*=\\s*1000\\s*;.*"));
@@ -565,7 +579,7 @@ public class NativeFaceBridgeJniContractTest {
     @Test
     public void logCallsNeverReferenceTemplateOrEmbeddingIdentifiers() throws IOException {
         File root = findRepoRoot();
-        String cppSrc = read(new File(root, "src/cpp/jni/native_face_bridge.cpp"));
+        String cppSrc = readFaceBridgeCorpus(root);
 
         List<String> forbidden = Arrays.asList(
                 "embedding", "enrollEmbedding", ".data(", "bytes", "vec", "payload");
@@ -606,7 +620,7 @@ public class NativeFaceBridgeJniContractTest {
     @Test
     public void loadProfileSemanticsAreValidateAndStageNotEffective() throws IOException {
         File root = findRepoRoot();
-        String cpp = read(new File(root, "src/cpp/jni/native_face_bridge.cpp"));
+        String cpp = readFaceBridgeCorpus(root);
         String mgr = read(new File(root,
                 "src/java/com/example/rk3288_opencv/FaceModelManager.java"));
         String status = read(new File(root,
@@ -652,7 +666,14 @@ public class NativeFaceBridgeJniContractTest {
                 statusBody.contains("\\\"effective\\\":"));
 
         // Java：判定必须要求 validated，且就绪必须以 effective 为准。
-        assertTrue("FaceModelManager 必须要求 validated 字段", mgr.contains("isNativeValidated"));
+        // Task 2.3：native 校验门禁自 FaceModelManager 迁入 ModelActivationBridge——判据改为
+        // 「管理器确实把校验委托给桥」+「桥仍严格要求 validated」（语义不变）。
+        String activationBridge = read(new File(root,
+                "src/java/com/example/rk3288_opencv/ModelActivationBridge.java"));
+        assertTrue("FaceModelManager 必须把 native 校验委托给 ModelActivationBridge",
+                mgr.contains("activation.validateProfile("));
+        assertTrue("ModelActivationBridge 必须要求 validated 字段",
+                activationBridge.contains("isNativeValidated"));
         assertTrue("FaceRuntimeStatus 必须以 effective 判 nativeProfileActive",
                 status.contains("root.get(\"effective\")"));
         assertTrue("FaceRuntimeStatus 必须暴露 nativeProfileValidated",
@@ -702,7 +723,7 @@ public class NativeFaceBridgeJniContractTest {
         File root = findRepoRoot();
         String javaSrc = read(new File(root,
                 "src/java/com/example/rk3288_opencv/NativeFaceBridge.java"));
-        String cppSrc = read(new File(root, "src/cpp/jni/native_face_bridge.cpp"));
+        String cppSrc = readFaceBridgeCorpus(root);
 
         // ---- Java 侧：从 private static 声明的真实形参现求描述符 ----
         List<String> javaDecls = javaPrivateStaticMethodDescriptors(javaSrc, CALLBACK_METHOD);

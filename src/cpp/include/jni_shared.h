@@ -40,7 +40,7 @@ void registerConfigMethods(JniMethodRegistry& registry);
 void registerFaceBridgeMethods(JniMethodRegistry& registry);
 
 /**
- * 补激活待处理的实时管线（定义在 jni/native_face_bridge.cpp）。
+ * 补激活待处理的实时管线（定义在 jni/bridge_runtime.cpp）。
  *
  * 时序原因：NativeFaceBridge.activateRuntime 可能早于 Engine 创建（nativeInit）被调用，
  * 此时只能把 (manifest, baseDir, abi, galleryDir) 暂存在 FaceBridgeState；Engine 创建后

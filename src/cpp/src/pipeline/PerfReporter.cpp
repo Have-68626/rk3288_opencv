@@ -1,4 +1,5 @@
 #include "pipeline/PerfReporter.h"
+#include "ScopedFile.h"
 #include <cstdio>
 #include <algorithm>
 #include <numeric>
@@ -67,15 +68,14 @@ void PerfReporter::workerLoop() {
                   << "ms | Sampled Peak RSS: " << (sampledPeakRss / 1024 / 1024)
                   << "MB | Samples: " << batch.size() << " | Dropped: " << dropped << std::endl;
 
-        // 写 CSV
-        FILE* f = fopen(csvPath_.c_str(), "a");
+        // 写 CSV（Task 1.3b：ScopedFile 负责关闭，任何提前返回都不泄漏句柄；Task 5c-1 起经静态工厂打开）
+        rk_core::ScopedFile f = rk_core::ScopedFile::open(csvPath_.c_str(), "a");
         if (f) {
             for (const auto& s : batch) {
-                fprintf(f, "%g,%g,%g,%g,%g,%lld\n",
+                std::fprintf(f.get(), "%g,%g,%g,%g,%g,%lld\n",
                     s.decodeMs, s.preMs, s.inferMs, s.postMs, s.renderMs,
                     static_cast<long long>(s.rssBytes));
             }
-            fclose(f);
         }
     }
 }

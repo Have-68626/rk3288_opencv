@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-09-30
+as_of=2026-12-03
 -->
 
 ﻿# 架构迁移说明（Win32 UI → 本地服务 + Web SPA）
@@ -12,7 +12,7 @@ as_of=2026-09-30
 - Windows 侧：仅保留“本地服务层”（文件系统/网络/硬件接口/业务逻辑），不再承担原生 UI 绘制。
 - UI：全部迁移到浏览器访问的 SPA（React 18 + TypeScript 5 + Ant Design 5）。
 
-当前主入口 `win_local_service` 已符合该形态；旧 `win_camera_face_recognition` 仍作为默认关闭的回滚 target 保留。因此“Windows 侧不承担原生 UI”只约束主入口，不表示旧 Win32 源码已删除。
+当前主入口 `win_local_service` 即该形态；旧 `win_camera_face_recognition` target 已随 Task 4a-2 下线（源码、D3D11 渲染器与渲染指标记录器一并删除），不再提供构建或回滚入口。因此“Windows 侧不承担原生 UI”现在同时约束主入口与仓库现状。
 
 ## 模块边界
 ### 本地服务（C++）

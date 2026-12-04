@@ -1,9 +1,8 @@
 // tests/win/test_log_rotation.cpp
 //
-// 本批（日志轮转三件套）的判别用例。三组互相独立的被测面：
+// 本批（日志轮转两件套）的判别用例。两组互相独立的被测面：
 //   A. rk_win::pruneShrunkGenerations —— 纯文件系统原语（src/win/include/rk_win/LogRotation.h）
 //   B. rk_win::StructuredLogger 轮转（src/win/src/StructuredLogger.cpp）
-//   C. rk_win::RenderMetricsLogger 轮转（src/win/src/RenderMetricsLogger.cpp）
 // EventLogger 的**代数收缩清理**面在 tests/win/test_event_logger.cpp 内追加（复用其 TempLogDir /
 // pathExists，勿在此重复定义）。
 //
@@ -15,7 +14,6 @@
 //    「必然红在某条共享冲突上」（见 B3 的双面登记的成因分析）。
 
 #include "rk_win/LogRotation.h"
-#include "rk_win/RenderMetricsLogger.h"
 #include "rk_win/StructuredLogger.h"
 
 #include "NativeLog.h"  // A10：通用日志身份掩码（rklog::maskSensitiveData）
@@ -743,13 +741,6 @@ bool test_structured_logger_rename_failure_does_not_reset_header() {
     return true;
 }
 
-// ═════════════════════════════════════════════════════════════════════
-// C. RenderMetricsLogger 轮转（render_metrics.jsonl）
-// ═════════════════════════════════════════════════════════════════════
-
-// C1 轮转真正生效：同 B1（render_metrics.jsonl + .1/.2）。
-// 判别点：删掉 append 里对 rollIfNeededLocked 的调用 ⇒ 无轮转 ⇒「.1 存在」与「尺寸 <= maxBytes +
-//   单条」两条断言红。
 // ★ 2026-09-28 新增（外部审查 [P2]「日志文件重开失败后不会自行恢复」的**判别用例**）。
 // 缺陷（修复前，两处）：① 某路重开失败后**永久停写**（唯一恢复路径是进程重启 / 重新 initialize）；
 //   ② `append` 用**联合**判据 `!csv_.is_open() || !jsonl_.is_open()` ⇒ **一路坏会把健康的那一路
@@ -892,148 +883,6 @@ bool test_structured_logger_reopen_windows_are_per_path() {
         }
     }
     return ok;
-}
-
-bool test_render_metrics_logger_rotates_and_caps_generations() {
-    TempLogDir tmp("render_rotate");
-    const std::filesystem::path dir = tmp.path();
-    const std::filesystem::path jsonl = dir / "render_metrics.jsonl";
-    const std::filesystem::path gen1 = dir / "render_metrics.jsonl.1";
-    const std::filesystem::path gen2 = dir / "render_metrics.jsonl.2";
-    const std::filesystem::path gen3 = dir / "render_metrics.jsonl.3";
-
-    const std::uint64_t maxBytes = 100;  // 故意小于单条记录
-    const int maxRollFiles = 2;
-    rk_win::RenderMetricsLogger m;
-    if (!m.open(dir, maxBytes, maxRollFiles)) return false;
-
-    rk_win::RenderMetricsSample s;
-    s.tsIso8601 = std::string(200, 'x');  // 撑大单条记录
-    m.append(s);
-    const std::uintmax_t singleLine = sizeOf(jsonl);  // 首条后尚未轮转 ⇒ 即单条记录的字节数
-    // 前置假设：单条须 > maxBytes（每次写入都触发轮转）。为 0 还说明 append 未 flush（尺寸判据靠已
-    // 落盘字节，未 flush 的缓冲对 file_size 不可见）——与另外两个日志器「每次写入后 flush」语义不一致。
-    if (singleLine == 0 || singleLine * 19 <= 2 * maxBytes) {
-        std::cerr << "[render_rotate] 记录长度 " << singleLine << " 与 maxBytes=" << maxBytes
-                  << " 不匹配——用例前置假设不成立（单条须 > maxBytes 且 append 须落盘）" << std::endl;
-        return false;
-    }
-    for (int i = 0; i < 19; ++i) {  // 合计 20 条
-        m.append(s);
-    }
-
-    if (!pathExists(jsonl) || sizeOf(jsonl) == 0) {
-        std::cerr << "[render_rotate] 当前 render_metrics.jsonl 缺失或为空——写句柄可能跟随了被改名的旧文件"
-                  << std::endl;
-        return false;
-    }
-    if (!pathExists(gen1) || sizeOf(gen1) == 0) {
-        std::cerr << "[render_rotate] 未发生轮转：render_metrics.jsonl.1 缺失或为空" << std::endl;
-        return false;
-    }
-    if (!pathExists(gen2)) {
-        std::cerr << "[render_rotate] 代数未推进到 .2（maxRollFiles=" << maxRollFiles << "）" << std::endl;
-        return false;
-    }
-    if (pathExists(gen3)) {
-        std::cerr << "[render_rotate] 代数越界：出现 render_metrics.jsonl.3，超过 maxRollFiles="
-                  << maxRollFiles << std::endl;
-        return false;
-    }
-    if (sizeOf(jsonl) > maxBytes + singleLine) {
-        std::cerr << "[render_rotate] 当前 render_metrics.jsonl " << sizeOf(jsonl) << " 字节，超过上界 "
-                  << (maxBytes + singleLine) << "——轮转未生效" << std::endl;
-        return false;
-    }
-    return true;
-}
-
-// C2 maxBytes == 0 ⇒ 不轮转、一条不丢（口径同 B2）。
-// 判别点：删掉 rollIfNeededLocked 里 `maxBytes_ == 0` 的判断 ⇒ 出现 .1 ⇒ 红。
-bool test_render_metrics_logger_no_rotation_when_max_bytes_zero() {
-    TempLogDir tmp("render_norotate");
-    const std::filesystem::path dir = tmp.path();
-    const std::filesystem::path jsonl = dir / "render_metrics.jsonl";
-
-    rk_win::RenderMetricsLogger m;
-    if (!m.open(dir, 0, 5)) return false;
-
-    rk_win::RenderMetricsSample s;
-    s.tsIso8601 = std::string(200, 'x');
-    m.append(s);
-    const std::uintmax_t singleLine = sizeOf(jsonl);
-    if (singleLine == 0) {
-        std::cerr << "[render_norotate] 首条写入后 render_metrics.jsonl 为空——append 未落盘" << std::endl;
-        return false;
-    }
-    for (int i = 0; i < 19; ++i) {  // 合计 20 条
-        m.append(s);
-    }
-
-    if (pathExists(dir / "render_metrics.jsonl.1")) {
-        std::cerr << "[render_norotate] maxBytes=0 仍发生轮转（出现了 render_metrics.jsonl.1）" << std::endl;
-        return false;
-    }
-    if (sizeOf(jsonl) != singleLine * 20) {
-        std::cerr << "[render_norotate] render_metrics.jsonl " << sizeOf(jsonl) << " 字节，期望 "
-                  << (singleLine * 20) << "（不轮转路径不得丢记录/不得截断）" << std::endl;
-        return false;
-    }
-    return true;
-}
-
-// C3 open 默认实参（仅传 dir）仍能工作（源兼容）：maxBytes / maxRollFiles 缺省时 open(dir) 须可编译、
-// 返回 true、且能写入。
-// 判别点：把 open 的 maxBytes / maxRollFiles 默认实参删掉 ⇒ 本用例**编译期**即红（找不到 1 参重载）；
-//   若默认实参存在但内部未接线（0 值误传致轮转/写入异常），append 后文件仍为空 ⇒ 运行期红。
-bool test_render_metrics_logger_open_default_arguments() {
-    TempLogDir tmp("render_default_args");
-    const std::filesystem::path dir = tmp.path();
-    const std::filesystem::path jsonl = dir / "render_metrics.jsonl";
-
-    rk_win::RenderMetricsLogger m;
-    if (!m.open(dir)) {  // 仅传 dir —— 依赖 maxBytes / maxRollFiles 的默认实参（源兼容）
-        std::cerr << "[render_default_args] open(dir) 失败——默认实参缺失或文件无法创建" << std::endl;
-        return false;
-    }
-    if (!pathExists(jsonl)) {
-        std::cerr << "[render_default_args] open(dir) 后 render_metrics.jsonl 不存在" << std::endl;
-        return false;
-    }
-    rk_win::RenderMetricsSample s;
-    s.tsIso8601 = "2026-01-01T00:00:00.000";
-    m.append(s);
-    if (sizeOf(jsonl) == 0) {
-        std::cerr << "[render_default_args] append 后 render_metrics.jsonl 仍为空" << std::endl;
-        return false;
-    }
-    return true;
-}
-
-// C4 冷启动即判一次尺寸（不经 append 触发轮转——可预置超限文件 + open 触发冷启动轮转）。
-// 采用本形态而非 append 的原因：本类亦可经 append 测轮转（见 C1，RenderMetricsSample 可默认构造），
-//   但冷启动这一条只有 open() 里的那一行能保证，故单独补测。
-// 判别点：删掉 open() 里对 rollIfNeededLocked 的调用 ⇒ 冷启动不轮转 ⇒ .1 缺失、当前文件仍超限 ⇒ 红。
-bool test_render_metrics_logger_open_rolls_oversized_cold_start() {
-    TempLogDir tmp("render_coldstart");
-    const std::filesystem::path dir = tmp.path();
-    const std::filesystem::path jsonl = dir / "render_metrics.jsonl";
-    if (!writeFile(jsonl, std::string(500, 'j'))) return false;  // 直接写文件造出超限当前文件
-
-    rk_win::RenderMetricsLogger m;
-    if (!m.open(dir, 100, 2)) return false;  // 只 open，不 append
-
-    const std::filesystem::path gen1 = dir / "render_metrics.jsonl.1";
-    if (!pathExists(gen1) || sizeOf(gen1) == 0) {
-        std::cerr << "[render_coldstart] 冷启动未轮转：render_metrics.jsonl.1 缺失或为空" << std::endl;
-        return false;
-    }
-    if (sizeOf(jsonl) != 0) {
-        std::cerr << "[render_coldstart] 冷启动轮转后当前 render_metrics.jsonl 应为空，实际 "
-                  << sizeOf(jsonl) << " 字节" << std::endl;
-        return false;
-    }
-    return true;
 }
 
 // ═════════════════════════════════════════════════════════════════════

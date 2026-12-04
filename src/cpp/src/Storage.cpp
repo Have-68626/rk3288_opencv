@@ -19,19 +19,14 @@ namespace {
 
 bool Storage::ensureDirectory(const std::string& path) {
     if (path.empty()) return false;
-#ifdef _WIN32
-    try {
-        std::filesystem::path p(path);
-        std::error_code ec;
-        std::filesystem::create_directories(p, ec);
-        if (ec) return false;
-        return std::filesystem::exists(p) && std::filesystem::is_directory(p);
-    } catch (...) {
-        return false;
+    // Task 1.2.2：全平台统一无异常实现；已存在但不是目录（普通文件）必须返回 false。
+    std::error_code ec;
+    const std::filesystem::path p(path);
+    if (std::filesystem::exists(p, ec)) {
+        return !ec && std::filesystem::is_directory(p, ec) && !ec;
     }
-#else
-    return std::filesystem::create_directories(path) || std::filesystem::exists(path);
-#endif
+    std::filesystem::create_directories(p, ec);
+    return !ec && std::filesystem::is_directory(p, ec) && !ec;
 }
 
 void Storage::cleanupOldData(const std::string& directoryPath, int daysToKeep) {

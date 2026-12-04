@@ -433,7 +433,7 @@ static void logAccelSelfCheckStatus(const rk_accel::AccelContractStatus& status)
 Engine::Engine()
     : Engine(std::make_unique<VideoManager>(),
              std::make_unique<BioAuth>(),
-             std::make_unique<EventManager>()) {
+             nullptr) {  // Task 1.3e：EventManager 可选，不再强制创建
 }
 
 Engine::Engine(std::unique_ptr<VideoManager> vm,
@@ -493,6 +493,7 @@ void Engine::updateInferenceThrottle(const std::string& mode, int intervalMs) {
     detIntervalMs_.store(clampDetectionIntervalMs(intervalMs));
     recThrottleMode_.store(m);
     recIntervalMs_.store(clampRecognitionIntervalMs(intervalMs));
+    detThrottleGen_.fetch_add(1, std::memory_order_release);
     rklog::logInfo(
         "Engine",
         "updateInferenceThrottle",
@@ -526,6 +527,7 @@ int Engine::getInferenceIntervalMs() const {
 void Engine::updateDetectionThrottle(const std::string& mode, int intervalMs) {
     detThrottleMode_.store(parseInferenceThrottleMode(mode));
     detIntervalMs_.store(clampDetectionIntervalMs(intervalMs));
+    detThrottleGen_.fetch_add(1, std::memory_order_release);
     const auto current = detThrottleMode_.load();
     rklog::logInfo(
         "Engine",
@@ -588,13 +590,12 @@ bool Engine::initCommon(const std::string& cascadePath, const std::string& stora
     this->storagePath_ = base + "cache/";
 
     if (!Storage::ensureDirectory(this->storagePath_)) {
-        std::cerr << "Failed to init storage: " << this->storagePath_ << std::endl;
-        rklog::logError("Engine", __func__, "Failed to init storage");
+        rklog::logError("Engine", __func__, "Failed to init storage: " + rklog::basenameForLog(this->storagePath_));
         return false;
     }
     Storage::cleanupOldData(this->storagePath_, rk_core::config::OFFLINE_CACHE_DAYS);
     if (!bioAuth_->initialize(cascadePath)) {
-        rklog::logError("Engine", __func__, "Failed to init BioAuth with cascade: " + cascadePath);
+        rklog::logError("Engine", __func__, "Failed to init BioAuth with cascade: " + rklog::basenameForLog(cascadePath));
         return false;
     }
     // 安装后的工作目录通常没有 tests/metrics；与其他运行数据一起使用应用私有存储。
@@ -617,8 +618,7 @@ bool Engine::initialize(int cameraId, const std::string& cascadePath, const std:
     if (cameraId >= 0) {
         if (initCancelRequested_.load()) return false;
         if (!videoManager_->open(cameraId)) {
-            std::cerr << "Failed to open camera " << cameraId << "." << std::endl;
-            rklog::logError("Engine", __func__, "Failed to open camera");
+            rklog::logError("Engine", __func__, "Failed to open camera " + std::to_string(cameraId));
             return false;
         }
     } else {
@@ -638,13 +638,11 @@ bool Engine::initialize(const std::string& filePath, const std::string& cascadeP
     if (!initCommon(cascadePath, storagePath)) return false;
     if (initCancelRequested_.load()) return false;
     if (filePath.empty()) {
-        std::cerr << "Failed to open mock file: empty path" << std::endl;
         rklog::logError("Engine", __func__, "Failed to open mock file: empty path");
         return false;
     }
     if (!videoManager_->open(filePath)) {
-        // S-SEC-B07-002：mock 文件路径可能是含 userinfo 的 URL，stderr 输出前脱敏
-        std::cerr << "Failed to open mock file: " << VideoManager::sanitizeUriForLog(filePath) << std::endl;
+        // S-SEC-B07-002：mock 文件路径可能是含 userinfo 的 URL，日志输出前脱敏
         rklog::logError("Engine", __func__, "Failed to open mock file reason=" + videoManager_->getLastMockRejectReason());
         return false;
     }
@@ -655,6 +653,17 @@ bool Engine::initialize(const std::string& filePath, const std::string& cascadeP
     performAccelSelfCheck();
     initialized_.store(true);
     return true;
+}
+
+bool Engine::initialize(const Options& opt) {
+    // Options 是权威配置：maxFrames 无条件应用（0 = 不限，可清除此前设置）；
+    // 外部输入开关只在请求时开启，保持默认关闭语义。
+    setMaxFrames(opt.maxFrames);
+    if (opt.externalInputEnabled) setExternalInputEnabled(true);
+    if (!opt.filePath.empty()) {
+        return initialize(opt.filePath, opt.cascadePath, opt.storagePath);
+    }
+    return initialize(opt.cameraId, opt.cascadePath, opt.storagePath);
 }
 
 void Engine::requestCancelInit() {
@@ -675,6 +684,7 @@ void Engine::run() {
     RKLOG_ENTER("Engine");
     isRunning_ = true;
     cv::Mat frame;
+    std::uint64_t processedFrames = 0;
     // 连续异常退避（本 run() 生命周期）：超过阈值后短睡抑制错误日志风暴（Q-CQ-B06-007）
     int consecutiveErrors = 0;
     constexpr int kErrorBackoffThreshold = 50;
@@ -693,8 +703,9 @@ void Engine::run() {
         }
     };
 
-    std::cout << "Engine started." << std::endl;
+    rklog::logInfo("Engine", "run", "Engine started.");
 
+    if (externalInput_) externalInput_->reopen();
     while (isRunning_) {
         try {
             // 1. 取帧：优先消费外部帧通道，其次回退到 VideoManager
@@ -739,13 +750,22 @@ void Engine::run() {
                 cv::putText(outcome.renderFrame, "WAITING", cv::Point(20, 40),
                     cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 255, 0), 2);
                 publisher_->publish(std::move(outcome));
-                continue;
+            } else {
+                // 3-7. 委托 processFrame 管线
+                processFrame(frame, decodeMs);
             }
-
-            // 3-7. 委托 processFrame 管线
-            processFrame(frame, decodeMs);
-            // 正常走完一轮视为异常已恢复，清零连续异常计数（continue 路径不计数也不清零，无影响）
+            // 正常走完一轮视为异常已恢复，清零连续异常计数（取帧失败 continue 的路径不经过此处）
             consecutiveErrors = 0;
+            // 计数口径（与计划一致）：取到帧即计数，含 MOTION_TRIGGERED 的 WAITING 帧与
+            // processFrame 返回 false 的帧；用无符号 64 位避免不限帧（limit=0）时的符号溢出 UB。
+            ++processedFrames;
+            // 帧数上限（setMaxFrames / CLI 位置参数 maxFrames）：达上限只退出循环，不调用 stop()，
+            // 以免清空 initialized_ 或关闭可复用的外部输入通道。
+            const int limit = maxFrames_.load(std::memory_order_relaxed);
+            if (limit > 0 && processedFrames >= static_cast<std::uint64_t>(limit)) {
+                isRunning_ = false;
+                break;
+            }
         } catch (const std::exception& e) {
             rklog::logError("Engine", __func__, "处理循环异常被捕获: " + std::string(e.what()));
             backoffOnError();
@@ -776,11 +796,11 @@ bool Engine::processFrame(const cv::Mat& rawFrame, double decodeMs) {
     }
 
     // 兼容路径：检测 + 识别（委托 BioAuth，LBPH）
-    std::vector<BioAuth::FaceAuthResult> results;
     const auto inferStart = std::chrono::steady_clock::now();
-    bioAuth_->verifyMulti(processedFrame_, results, 4, true);
+    const auto authOutcome = bioAuth_->verifyMulti(processedFrame_, 4, true);
     const auto postStart = std::chrono::steady_clock::now();
     currentStats_.inferMs = std::chrono::duration<double, std::milli>(postStart - inferStart).count();
+    const auto& results = authOutcome.faces;
 
     // 5. 转化为 DetectedFace + 跟踪（委托 TrackCoordinator）
     std::vector<pipeline::DetectedFace> faces;
@@ -958,7 +978,9 @@ void Engine::revokeTrackIdentitiesLocked(const std::vector<std::string>& keepIds
         trackCoordinator_->resetIdentitiesExcept(keepIds);
         // 同步候选与稳定身份；只更新现存可见轨迹，不能复活检测失败时已隐藏的历史框。
         const auto revoked = trackCoordinator_->views();
-        for (auto& view : currentTracks_) {
+        // Task 1.3e：快照不可变——复制后修改并整体发布，避免无锁读端看到原地改写。
+        auto updated = std::make_shared<std::vector<pipeline::TrackView>>(*std::atomic_load(&currentTracks_));
+        for (auto& view : *updated) {
             const auto current = std::find_if(revoked.begin(), revoked.end(), [&view](const auto& track) {
                 return track.trackId == view.trackId;
             });
@@ -966,6 +988,8 @@ void Engine::revokeTrackIdentitiesLocked(const std::vector<std::string>& keepIds
             view.stableConfidence = current == revoked.end() ? 0.0f : current->stableConfidence;
             view.identityPending = current != revoked.end() && current->identityPending;
         }
+        std::atomic_store(&currentTracks_,
+                          std::shared_ptr<const std::vector<pipeline::TrackView>>(std::move(updated)));
     }
     // 身份已（可能）变更：递增身份版本号，使在途 renderResults 在发布点作废旧快照身份
     //（发布路径 P1）。调用方持 tracksMu_，与本函数内所有身份改动同临界区，保证版本与身份
@@ -1205,11 +1229,10 @@ bool Engine::getRealtimeEffective() const {
 }
 
 std::vector<pipeline::TrackView> Engine::getTrackViews() const {
-    // FACE-PIPE-015：本 API 会取 tracksMu_。若从结果回调（持发射门）同步重入，将并入 ABBA 死锁环；
-    // 入口检测命中即返回空快照（明确的失败结果），不取锁。
+    // FACE-PIPE-015：若从结果回调（持发射门）同步重入，将并入 ABBA 死锁环；
+    // 入口检测命中即返回空快照（明确的失败结果）。Task 1.3e：正常路径读原子快照，不再取锁。
     if (reenteredFromIdentityEmitGate(__func__)) return {};
-    std::lock_guard<std::mutex> lock(tracksMu_);
-    return currentTracks_;
+    return *std::atomic_load(&currentTracks_);
 }
 
 bool Engine::processFrameOnce(const cv::Mat& rawFrame, double decodeMs) {
@@ -1235,7 +1258,7 @@ bool Engine::processFrameRealtime(double decodeMs) {
         // 模型/管线不可用：继续预览（发布当前帧）但显式 reason（missing_model 等），
         // 清空对外轨迹以避免展示过期身份；不调用 BioAuth（禁止回退），也不新建/删除轨迹。
         std::lock_guard<std::mutex> lock(tracksMu_);
-        currentTracks_.clear();
+        std::atomic_store(&currentTracks_, std::make_shared<const std::vector<pipeline::TrackView>>());
     }
     currentStats_.postMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - postStart).count();
@@ -1274,12 +1297,34 @@ bool Engine::runRealtimeDetect(const cv::Mat& frame,
         return false;
     }
 
+    // Task 1.2.4：检测节流。必须先完成模型/快照检查（上方），模型缺失绝不能走节流返回。
+    // Manual 与 Auto 均按 detIntervalMs_ 统一节流（自适应算法在 Java 侧），不在此自造动态帧率。
+    const std::uint64_t throttleGen = detThrottleGen_.load(std::memory_order_acquire);
+    if (throttleGen != appliedDetThrottleGen_) {
+        hasLastDetTime_ = false;  // 节流配置变更后立即恢复一次检测
+        appliedDetThrottleGen_ = throttleGen;
+    }
+    const InferenceThrottleMode detMode = detThrottleMode_.load(std::memory_order_relaxed);
+    const long long nowDetMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (detMode != InferenceThrottleMode::Off && hasLastDetTime_ &&
+        nowDetMs - lastDetSteadyMs_ < detIntervalMs_.load(std::memory_order_relaxed)) {
+        // 跳过检测但返回 true、detectionRan=false：保留既有轨迹。
+        // 严禁返回 false——processFrameRealtime 会在 false 分支清空 currentTracks_ 造成闪框。
+        setRealtimeReason("ok");
+        outFaces.clear();
+        detectionRan = false;
+        return true;
+    }
+
     std::vector<RealtimeFaceBox> boxes;
     std::string err;
     if (!snap->detector->detect(frame, boxes, err)) {
         setRealtimeReason(err.empty() ? "runtime_init_failed" : err);
         return false;
     }
+    hasLastDetTime_ = true;
+    lastDetSteadyMs_ = nowDetMs;
 
     // 真实检测已执行：即使 boxes 为空也置 detectionRan=true，使「实际空检测」按
     // 任务5 规则让旧框在连续缺失 2 次后消失（区别于模型缺失的跳过语义）。
@@ -1459,20 +1504,18 @@ bool Engine::preprocessFrame(const cv::Mat& frame) {
 
 void Engine::trackFaces(const std::vector<pipeline::DetectedFace>& faces, bool detectionRan,
                         uint64_t frameGalleryGen) {
-    // 任务5/12：detectionRan = 本次是否实际执行检测。
-    // ⚠️ 生产路径**恒传 true**，本参数当前是恒真入参，理由有三：
-    //   ① 实时路径只在 runRealtimeDetect 成功时调用本函数，而该函数仅在「真实检测已执行」
-    //      的唯一成功出口把 detectionRan 置 true（含 boxes 为空的**实际空检测**，使旧框按
-    //      连续缺失规则消失，区别于「跳过检测」）；
-    //   ② 兼容路径显式传 true；
-    //   ③ 模型缺失 / 管线不可用 → runRealtimeDetect 返回 false，**根本不调用本函数**，而是走
-    //      processFrameRealtime 的 currentTracks_.clear()（清空**对外视图**；coordinator 内部
-    //      轨迹不动，仍受 TTL 约束）。故**不存在**「模型缺失时 detectionRan=false」这条路径。
-    // 由此：TrackCoordinator::update 中 `if (!detectionRan) return views();` 的早退分支在生产
-    // 路径上不可达，仅测试可构造。**该早退与 TTL 清理的相对顺序已被用例双向钉住**：
-    // tests/cpp/test_track_coordinator.cpp 的 TtlStillCullsTracksAsFallback 与 TtlBoundaryIsEnforced
-    // 都在 detectionRan=false 且超 ttlMs 时断言轨迹被清理——把早退上移到 TTL 之前即令二者翻红，
-    // 故顺序不变量不是「仅靠注释自觉」。改动调用点前请先确认这三条是否仍成立。
+    // 任务5/12 + Task 1.2.4：detectionRan = 本次是否实际执行检测。
+    // 生产路径现有两种合法来源：
+    //   ① runRealtimeDetect 真实检测成功（含 boxes 为空的**实际空检测**）⇒ true，旧框按连续缺失
+    //      规则消失；
+    //   ② 检测节流窗口内跳过检测（runRealtimeDetect 返回 true 且 detectionRan=false）⇒ false，
+    //      TrackCoordinator::update 的 `if (!detectionRan) return views();` 早退被**有意**走到，
+    //      以保留既有轨迹（不得按空检测删除）——该分支自 Task 1.2.4 起在生产可达。
+    //   兼容路径显式传 true；模型缺失 / 管线不可用 → runRealtimeDetect 返回 false，根本不调用
+    //   本函数，而是走 processFrameRealtime 的 currentTracks_.clear()（清空对外视图）。
+    // 早退与 TTL 清理的相对顺序仍被用例双向钉住：tests/cpp/test_track_coordinator.cpp 的
+    // TtlStillCullsTracksAsFallback 与 TtlBoundaryIsEnforced 在 detectionRan=false 且超 ttlMs
+    // 时断言轨迹被清理；把早退上移到 TTL 之前即令二者翻红。
     // 持 tracksMu_ 覆盖 trackCoordinator_->update 与 currentTracks_ 的更新：update 读写
     // coordinator 内部轨迹，而 applyGalleryUpdate()（JNI 线程）会在同一把锁下换库并精准改身份，
     // 二者必须互斥，否则对 tracks_ 形成数据竞争（第三波审查 #2）。
@@ -1496,7 +1539,7 @@ void Engine::trackFaces(const std::vector<pipeline::DetectedFace>& faces, bool d
     }
     const std::vector<pipeline::TrackView> views =
         trackCoordinator_->update(*effective, nowMs(), detectionRan);
-    currentTracks_ = views;
+    std::atomic_store(&currentTracks_, std::make_shared<const std::vector<pipeline::TrackView>>(views));
 }
 
 namespace {
@@ -1512,12 +1555,28 @@ void clearStableIdentities(std::vector<pipeline::TrackView>& tracks) {
 }
 }  // namespace
 
+namespace {
+// Task 1.3a（P-CPP-02）：渲染合成为纯函数——门内按最终（校验②之后）轨迹只绘制一次。
+// preClonedBuffer 非空时复用门外已克隆的底图（临界区内不再分配/拷贝），否则按需 clone。
+cv::Mat compositeFrame(const cv::Mat& baseFrame, const std::vector<pipeline::TrackView>& tracks,
+                       cv::Mat* preClonedBuffer = nullptr) {
+    if (tracks.empty()) return baseFrame;
+    if (preClonedBuffer && !preClonedBuffer->empty()) {
+        Engine::drawTracks(*preClonedBuffer, tracks);
+        return *preClonedBuffer;
+    }
+    cv::Mat out = baseFrame.clone();
+    Engine::drawTracks(out, tracks);
+    return out;
+}
+}  // namespace
+
 void Engine::renderResults() {
     pipeline::FrameOutcome outcome;
     uint64_t snapshotIdentityVer = 0;
     {
         std::lock_guard<std::mutex> lock(tracksMu_);
-        outcome.tracks = currentTracks_;
+        outcome.tracks = *std::atomic_load(&currentTracks_);
         // 记录快照时刻的身份版本：与拷贝同锁读取，保证「身份内容」与「版本」一致。
         snapshotIdentityVer = identityVersion_.load(std::memory_order_acquire);
     }
@@ -1529,21 +1588,19 @@ void Engine::renderResults() {
 #endif
 
     // 发布前校验①（绘制前）：若版本已变，说明撤销发生在拷贝之后，本次快照的稳定身份已失效；
-    // 先清为 Unknown 再绘制，避免已撤销身份被画进 renderFrame（发布路径 P1：拷贝在 tracksMu_
-    // 内、绘制/发布在锁外）。
+    // 先清为 Unknown，门内按最终轨迹绘制时直接画红框（发布路径 P1：拷贝在 tracksMu_ 内、
+    // 绘制/发布在锁外）。
     if (snapshotIdentityVer != identityVersion_.load(std::memory_order_acquire)) {
         clearStableIdentities(outcome.tracks);
     }
+    // 门外只做底图克隆（仅人脸帧；无脸路径保持零拷贝），不在门外绘制：绘制统一放到门内
+    // 校验②之后，按最终轨迹只画一次，避免旧实现「门外 3px 绿框 + 门内 2px 红框」的 1px 残留。
+    cv::Mat drawBuf;
     if (!outcome.tracks.empty()) {
         // 绘制前断开与输入帧的共享：无 flip 时 processedFrame_ 别名输入帧（浅拷贝），
-        // 就地画框会写共享缓冲，与渲染线程 copyTo 并发撕裂（A1/A2 审计）；仅有人脸帧
-        // 才 clone，无脸路径保持零拷贝
-        processedFrame_ = processedFrame_.clone();
-        // 在发布帧上绘制人脸检测框（认证绿框/未认证红框 + 标签）——
-        // 三层重构（029e43f）删除内联绘制后运行时无任何检测框，此处恢复
-        drawTracks(processedFrame_, outcome.tracks);
+        // 就地画框会写共享缓冲，与渲染线程 copyTo 并发撕裂（A1/A2 审计）。
+        drawBuf = processedFrame_.clone();
     }
-    outcome.renderFrame = processedFrame_;
     outcome.stats = currentStats_;
     // 发布前校验② + 事件发射（第五轮审查 P1）：二者必须在**同一 identityEmitMu_ 临界区**内完成。
     // 此前只做「检后再发」，JNI 线程可插在检查与 publish 之间完成 applyGalleryUpdate 并**返回**，
@@ -1561,28 +1618,14 @@ void Engine::renderResults() {
         // 测试接缝：钉在发射临界区内（见 onBeforePublishLocked 注释）。
         onBeforePublishLocked();
 #endif
+        // 发布前校验②：撤销必须与身份清理、像素输出同处这一不可分窗口。
         if (snapshotIdentityVer != identityVersion_.load(std::memory_order_acquire)) {
             clearStableIdentities(outcome.tracks);
-            // FACE-PIPE-017：校验② 只在绘制**之后**才清身份——若不重绘，上面 drawTracks
-            //（本函数内 `drawTracks(processedFrame_, outcome.tracks)`）已画上的认证**绿框**会随
-            // 发布帧发出，而对外视图已变 Unknown，形成同帧「绿框 + AUTH_FAIL Unknown」的自相矛盾。此处
-            // 就地重绘，令**发布帧像素**与对外视图在本帧内一致。放门内，是因为校验② 是发布前最后一道
-            // 判定：撤销必须在 publish 返回前就不残留旧 VERIFIED，重绘必须与清身份同处这一不可分的窗口。
-            // 必须与绘制路径（本函数内 `if (!outcome.tracks.empty()) { processedFrame_ = processedFrame_.clone();
-            // drawTracks(...); }`）同条件：仅人脸帧才 clone 出独立缓冲，重绘才安全；无脸帧
-            // （tracks.empty()）的 renderFrame 仍与输入帧别名（浅拷贝），就地绘制会写共享缓冲、与渲染
-            // 线程并发撕裂（见该处 clone 的理由注释）。故此处**不 clone**——只覆写已 clone 的那块缓冲，
-            // 保持临界区轻量。
-            // ⚠️ 本段**刻意以符号 / 代码片段而非行号作锚点**：本仓已有「注释因行号漂移而失真」的先例
-            //    （见 native_face_bridge.cpp 中同类说明），且本文件刚因增行让旧锚点（1407/1400/1404 等）
-            //    全部失准，本批一并订正。
-            // ⚠️ 不追求像素级还原：drawTracks 对未认证身份用较细线宽（2，认证为 3）且标签更短，故原认证框
-            //    的最外 1px 与更长标签的残余可能留下。本重绘消除的是「被读成已认证」的误导，不是把该区域
-            //    恢复成绘制前的像素——那需要门内 clone，与上面的轻量约束冲突。
-            if (!outcome.tracks.empty()) {
-                drawTracks(outcome.renderFrame, outcome.tracks);
-            }
         }
+        // Task 1.3a：门内按**最终**轨迹绘制一次。校验② 若已把身份清为 Unknown，则直接画红框，
+        // 不会像旧实现那样残留门外先画的 3px 绿框外圈。无脸路径不做任何绘制，renderFrame 仍与
+        // processedFrame_ 别名（零拷贝）；人脸路径复用门外克隆的 drawBuf（临界区内零分配）。
+        outcome.renderFrame = compositeFrame(processedFrame_, outcome.tracks, &drawBuf);
         publisher_->publish(std::move(outcome));
     }
 }
@@ -1613,6 +1656,8 @@ void Engine::stop() {
     isRunning_ = false;
     if (videoManager_) videoManager_->close();
     if (externalInput_) {
+        // Task 1.2.3：先关闭唤醒阻塞在 waitPop 的 run 线程，再清空队列。
+        externalInput_->close();
         externalInput_->clear();
     }
 }
@@ -1620,7 +1665,8 @@ void Engine::stop() {
 void Engine::setMode(MonitoringMode mode) {
     RKLOG_ENTER("Engine");
     currentMode_ = mode;
-    std::cout << "Switched to mode: " << (mode == MonitoringMode::CONTINUOUS ? "Continuous" : "Motion") << std::endl;
+    rklog::logInfo("Engine", "setMode",
+        std::string("Switched to mode: ") + (mode == MonitoringMode::CONTINUOUS ? "Continuous" : "Motion"));
 }
 
 void Engine::setExternalInputEnabled(bool enabled) {

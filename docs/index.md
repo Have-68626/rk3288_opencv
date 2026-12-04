@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-11-06
+as_of=2026-12-04
 -->
 
 # 文档索引
@@ -40,7 +40,7 @@ as_of=2026-11-06
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `architecture/ARCHITECTURE.md` | living | 5 条跨子系统架构契约（含合规总表——当前 **#1 仅在 `ANativeWindow`/`AndroidBitmap` 两符号族上闭环，`open/close` 族未收口**，#2–#5 待修复） |
+| `architecture/ARCHITECTURE.md` | living | 5 条跨子系统架构契约（含合规总表——#1 的 4 类词法符号族已由 `check-raii-violations.py` 覆盖且 0 违规；`allocate/free`、`begin/end` 等族与 #2–#5 仍待推进） |
 | `architecture/android-layer.md` | living | Android 层架构说明 |
 | `architecture/cpp-engine.md` | living | C++ 核心引擎架构说明 |
 
@@ -130,19 +130,16 @@ as_of=2026-11-06
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `plans/2026-10-21-build-coordination-plan.md` | snapshot | B01/B02实施结果、最终构建与测试报告位置及未验收边界 |
 | `plans/2026-11-05-linux-restoration.md` | snapshot | Linux 恢复阶段 1–3：三处修复、`unit-tests` 转阻断、`linux` 全量构建与 `linux-arm-cross` job 及验证边界；阶段 4 另行交付（见设计文档） |
 | `plans/2026-12-01-tech-debt-and-architecture-remediation-plan.md` | living | 全仓技术债治理与架构重构实施计划（Stage 1–6：核心引擎、Android、Web SPA、Win/Linux 服务、工具链/CI 与文档治理专项 + 长期架构演进） |
+| `plans/2026-12-04-pr501-closure-and-post-stage6-evolution-plan.md` | living | PR #501 合并前收口修复（Web E2E 回归 + 6 Important / 6 Minor）与 Post-Stage 6 后续演进任务执行手册（面向弱执行模型并行/串行编排） |
 | `plans/2026-10-13-pr495-audit-remediation.md` | living | PR #495 全量审计 62 项整改账本与验收边界 |
 | `plans/2026-10-16-ffmpeg-kit-build.md` | living | FFmpegKit x264/OpenSSL 双 ABI 自编译 AAR、来源与 APK 集成验证 |
 | `plans/2026-10-17-rtmp-lan-validation.md` | living | 双机局域网推流准备、候选APK与逐台设备验收边界 |
 | `plans/2026-10-17-cache-tools-integration.md` | living | 缓存工具迁入方案；任务1–4工具与静态重建已实施，消费集成及原件退出保留边界 |
 | `plans/2026-10-17-cache-cleanup.md` | living | A1合成夹具及A2编译缓存已清理；后续批次待确认 |
-| `plans/2026-10-18-storage-reorganization.md` | living | 瘦身报告复核、工具迁入、资产分类、清理与master合入准备 |
 | `plans/2026-10-19-directory-optimization.md` | living | R01—R06目录优化、独立全量重建及本地CI验收 |
 | `plans/2026-10-19-cyber-cricket-arena-benchmark-spec.md` | living | 代码修复竞技靶场可行性、题目证据边界及裁判器验收草案 |
-| `plans/2026-10-20-test-suite-coordination-plan.md` | living | 已批准套件统筹设计的TDD实施与实际验收步骤 |
-| `plans/2026-10-20-test-suite-hardening-plan.md` | living | 统筹取消终态、复现信息与六组正式变异的第一批实施 |
 | `plans/2026-10-21-test-suite-expansion-plan.md` | living | R04—R09原生计数、CI证据、真实回环契约、规则与环境加固及资产预检边界 |
 
 ### 历史计划
@@ -151,18 +148,22 @@ as_of=2026-11-06
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `plans/2026-07-03-triple-refactor-plan.md` | snapshot | 三层重构实施计划 |
+| `plans/archive/2026-07-03-triple-refactor-plan.md` | snapshot | 三层重构实施计划 |
+| `plans/archive/2026-07-04-governance-plan.md` | snapshot | 全项目治理实施计划 |
+| `plans/archive/2026-07-06-architecture-governance-plan.md` | snapshot | 架构治理实施计划 |
+| `plans/archive/2026-07-06-docs-compliance-plan.md` | snapshot | 文档合规推进计划 |
+| `plans/archive/2026-07-18-win-ci-optimization-audit.md` | snapshot | Windows CI 优化审计 |
+| `plans/archive/2026-07-18-win-ci-speedup.md` | snapshot | Windows CI 提速实施计划 |
+| `plans/archive/2026-07-21-agent-guide-audit.md` | snapshot | 助手指南（AGENTS.md/CLAUDE.md）审计与镜像治理 |
 | `plans/archive/2026-10-13-pr495-review-fixes.md` | snapshot | PR #495 九项审查修复、回归与变异验证计划 |
 | `plans/archive/2026-10-16-android-ncnn-build-remediation.md` | snapshot | Android ncnn 路径查找、消费方编译选项及双 ABI 编译/链接验证 |
 | `plans/archive/2026-10-16-cypress-e2e-remediation.md` | snapshot | Cypress 启动恢复、34项 E2E、原覆盖率门槛与五组变异验证 |
 | `plans/archive/2026-10-17-rtmp-lan-handoff.md` | snapshot | 双机推流实测结果、安全落点与接续命令 |
 | `plans/archive/2026-10-18-temp-reuse-and-cleanup.md` | snapshot | 外部临时目录审计工具复用、证据保全与清理审批 |
-| `plans/2026-07-04-governance-plan.md` | snapshot | 全项目治理实施计划 |
-| `plans/2026-07-06-architecture-governance-plan.md` | snapshot | 架构治理实施计划 |
-| `plans/2026-07-06-docs-compliance-plan.md` | snapshot | 文档合规推进计划 |
-| `plans/2026-07-18-win-ci-optimization-audit.md` | snapshot | Windows CI 优化审计 |
-| `plans/2026-07-18-win-ci-speedup.md` | snapshot | Windows CI 提速实施计划 |
-| `plans/2026-07-21-agent-guide-audit.md` | snapshot | 助手指南（AGENTS.md/CLAUDE.md）审计与镜像治理 |
+| `plans/archive/2026-10-18-storage-reorganization.md` | snapshot | 瘦身报告复核、工具迁入、资产分类与清理；随 #496 合入 master |
+| `plans/archive/2026-10-20-test-suite-coordination-plan.md` | snapshot | 已批准套件统筹设计的 TDD 实施与实际验收；随 #498 合入 master |
+| `plans/archive/2026-10-20-test-suite-hardening-plan.md` | snapshot | 统筹取消终态、复现信息与六组正式变异的第一批实施；随 #498 合入 master |
+| `plans/archive/2026-10-21-build-coordination-plan.md` | snapshot | B01/B02实施结果、最终构建与测试报告位置及未验收边界 |
 | `plans/int8-quantization-plan.md` | snapshot | INT8 量化实现计划（任务级） |
 
 ## specs/

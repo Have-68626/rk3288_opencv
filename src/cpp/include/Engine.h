@@ -93,6 +93,20 @@ public:
     bool initialize(const std::string& filePath, const std::string& cascadePath, const std::string& storagePath);
 
     /**
+     * @brief 聚合初始化参数（任务 1.3e）。
+     * filePath 非空时按文件源初始化，否则按 cameraId；maxFrames/externalInputEnabled 在初始化前应用。
+     */
+    struct Options {
+        std::string cascadePath;
+        std::string storagePath;
+        int cameraId = -1;
+        std::string filePath;
+        int maxFrames = 0;
+        bool externalInputEnabled = false;
+    };
+    bool initialize(const Options& opt);
+
+    /**
      * @brief Starts the main processing loop.
      * Blocks until stop() is called.
      */
@@ -340,10 +354,13 @@ public:
     InferenceThrottleMode getRecognitionThrottleMode() const;
     int getRecognitionIntervalMs() const;
 
-    // ⚠️ 如实标注：maxFrames_ 目前是**只写不读**的字段——Engine 内无任何读取方（run() 的主循环
-    // 不含帧数上限判断），故本 setter 不产生任何效果。CLI 的 --max-frames 经 main.cpp 调用本
-    // 接口，同样不生效。改动前请先确认该事实是否已变。
-    void setMaxFrames(int max) { maxFrames_ = max; }
+    // 设置本次 run() 生命周期内最多处理的帧数；0 表示不限制。
+    // run() 在每处理一帧后读取该值，达到上限时仅置 isRunning_=false 并退出循环（不调用 stop()，
+    // 保留初始化状态与可复用的外部输入通道）。可在运行中热更新；上限按 run() 开始后的总处理数计。
+    void setMaxFrames(int max) { maxFrames_.store(max > 0 ? max : 0, std::memory_order_relaxed); }
+
+    /** @brief 是否已完成初始化（initialize 成功）；stop() 会将其置回 false。 */
+    bool isInitialized() const { return initialized_.load(); }
 
     void setOnResultCallback(std::function<void(std::string)> callback);
 
@@ -536,7 +553,7 @@ private:
     //     "re-entered from result callback while holding identity emit gate" 记录并**拒绝执行**——
     //     于是同步回入得到的是明确错误，而非 ABBA 死锁。
     //     ⚠️ 本条目**刻意以符号名而非行号作锚点**：行号在重构中极易漂移失准，本仓已有
-    //     「注释两次因行号漂移而失真」的先例（见 native_face_bridge.cpp 中同类说明）。
+    //     「注释两次因行号漂移而失真」的先例（见 bridge_runtime.cpp 中同类说明）。
     //   · 时间上**有界但非强制上界**：该上行受结果节流，观测量级为每秒 ≤1–1.5 次、单次 0.1–1 ms。
     //     节流参数可变，**不得**据此假定回调耗时不会增长；此处的「有界」纯属观测，不是硬保证。
     mutable std::mutex identityEmitMu_;
@@ -575,24 +592,26 @@ private:
     // 节流
     std::atomic<InferenceThrottleMode> detThrottleMode_{InferenceThrottleMode::Off};
     std::atomic<int> detIntervalMs_{kDetectionIntervalDefaultMs};
-    // ⚠️ 如实标注（同 maxFrames_ 的处理方式）：lastDetStartMs_ / lastRecStartMs_ 目前是**从未被
-    // 写入也从未被读取**的残留字段——全仓无任何引用（节流的时间推进不靠它们）。保留仅为不改布局，
-    // 不得据此推断存在「上次检测/识别起始时刻」的记账逻辑。
-    std::atomic<long long> lastDetStartMs_{0};
+    // Task 1.2.4：检测节流代次（配置变更时递增）+ 推理线程局部计时状态（仅 runRealtimeDetect 读写）。
+    std::atomic<std::uint64_t> detThrottleGen_{0};
+    bool hasLastDetTime_ = false;
+    long long lastDetSteadyMs_ = 0;
+    std::uint64_t appliedDetThrottleGen_ = 0;
     std::atomic<InferenceThrottleMode> recThrottleMode_{InferenceThrottleMode::Off};
     std::atomic<int> recIntervalMs_{kRecognitionIntervalDefaultMs};
-    std::atomic<long long> lastRecStartMs_{0};
 
     // === processFrame 子方法间共享状态 ===
     cv::Mat processedFrame_;
-    // currentTracks_ 由推理线程写、getTrackViews()/渲染读，统一由 tracksMu_ 保护
+    // currentTracks_ 由推理线程写、getTrackViews()/渲染读。写入统一经 std::atomic_store
+    // （C++17 自由函数）发布不可变快照；写端仍持 tracksMu_，渲染在锁内读取原子快照。
     mutable std::mutex tracksMu_;
-    std::vector<pipeline::TrackView> currentTracks_;
+    std::shared_ptr<const std::vector<pipeline::TrackView>> currentTracks_ =
+        std::make_shared<const std::vector<pipeline::TrackView>>();
     pipeline::PerfStats currentStats_;
 
     // 其他
     std::string storagePath_;
-    int maxFrames_ = 0;
+    std::atomic<int> maxFrames_{0};
 };
 
 } // namespace rk_core

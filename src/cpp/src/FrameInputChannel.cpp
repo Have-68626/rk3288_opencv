@@ -36,10 +36,26 @@ std::size_t FrameInputChannel::capacity() const {
 }
 
 void FrameInputChannel::clear() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        hasLatest_ = false;
+        latest_ = ExternalFrame{};
+        q_.clear();
+    }
+    cv_.notify_all();
+}
+
+void FrameInputChannel::close() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        closed_ = true;
+    }
+    cv_.notify_all();
+}
+
+void FrameInputChannel::reopen() {
     std::lock_guard<std::mutex> lock(mu_);
-    hasLatest_ = false;
-    latest_ = ExternalFrame{};
-    q_.clear();
+    closed_ = false;
 }
 
 FrameChannelStats FrameInputChannel::stats() const {
@@ -100,10 +116,11 @@ bool FrameInputChannel::tryPop(ExternalFrame& out) {
 
 bool FrameInputChannel::waitPop(ExternalFrame& out, int timeoutMs) {
     std::unique_lock<std::mutex> lock(mu_);
-    auto pred = [&]() -> bool {
+    auto hasFrame = [&]() -> bool {
         if (mode_ == FrameBackpressureMode::LatestOnly) return hasLatest_;
         return !q_.empty();
     };
+    auto pred = [&]() -> bool { return closed_ || hasFrame(); };
 
     if (timeoutMs <= 0) {
         cv_.wait(lock, pred);
@@ -112,6 +129,9 @@ bool FrameInputChannel::waitPop(ExternalFrame& out, int timeoutMs) {
             return false;
         }
     }
+
+    // 因 close() 唤醒且无帧：立即返回 false（Engine::stop 依赖此路径尽快退出 run 循环）。
+    if (!hasFrame()) return false;
 
     if (mode_ == FrameBackpressureMode::LatestOnly) {
         out = std::move(latest_);

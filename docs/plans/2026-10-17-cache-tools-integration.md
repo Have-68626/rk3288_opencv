@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-10-18
+as_of=2026-12-03
 -->
 
 # 缓存可复用工具并入项目方案
@@ -123,7 +123,7 @@ as_of=2026-10-18
 
 ## 待确认范围
 
-上一轮仅实施任务1–3。任务4已由[2026-10-18存储整理](2026-10-18-storage-reorganization.md)承接：Java源码重建、双ABI原生构建、26库静态检查与独立候选AAR组装通过，见[执行报告](../audits/archive/2026-10-18-storage-reorganization-result.md)。上方含“组装APK”的复合项仍未勾选：新消费APK集成和设备验收不在本轮范围，不能套用旧APK结论。任务5的正式提交、完整历史证据归档与原件退出仍按各自确认边界执行；旧来源ZIP、镜像和唯一证据继续保留。
+上一轮仅实施任务1–3。任务4已由[2026-10-18存储整理](archive/2026-10-18-storage-reorganization.md)承接：Java源码重建、双ABI原生构建、26库静态检查与独立候选AAR组装通过，见[执行报告](../audits/archive/2026-10-18-storage-reorganization-result.md)。上方含“组装APK”的复合项仍未勾选：新消费APK集成和设备验收不在本轮范围，不能套用旧APK结论。任务5的正式提交、完整历史证据归档与原件退出仍按各自确认边界执行；旧来源ZIP、镜像和唯一证据继续保留。
 
 ## 本轮实现裁定与验证
 

@@ -88,6 +88,22 @@ jobs:
         run: python3 -m pip install --quiet --user --break-system-packages pytest
       - name: Run quantize pairing tests (pytest)
         run: python3 -m pytest tests/scripts/test_quantize_ncnn_int8_pairing.py -q
+      - name: RAII lexical scan (non-blocking)
+        id: raii_scan
+        # 词法边界检查，不证明资源配对/生命周期；先以非阻断信号运行，稳定后再授权转门禁。
+        continue-on-error: true
+        run: python3 scripts/check-raii-violations.py
+      - name: Warn if RAII scan failed (visible, non-blocking)
+        # 非阻断步骤的 conclusion 恒为 success；只能用 outcome 判断，failure() 会恒假。
+        if: steps.raii_scan.outcome == 'failure'
+        run: |
+          {
+            echo ':warning: **RAII 词法扫描失败** —— 覆盖 4 个符号族（Android 锁、fopen/fclose、open/close、socket/closesocket/closeSocket）的裸调用检查未通过。'
+            echo ''
+            echo '扫描器只做词法边界判据，不证明资源配对或生命周期；**本 step 非阻断**（稳定后再授权转门禁）。'
+            echo '请定位新增的裸调用，或确认是否为扫描器误报。'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=raii-scan-failed::RAII lexical scan failed - see job summary (non-blocking)."
       - name: Upload cleanup reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -161,6 +177,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # JNI 宿主测试与探针需要 jni.h；与 windows job 保持一致。
+      - name: Setup Java (JNI host probes)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -215,6 +238,7 @@ jobs:
           set -euo pipefail
           cmake --build "$BUILD_DIR" -j "$(nproc)" --target \
             core_unit_tests core_gtest_tests face_infer_unit_tests \
+            jni_engine_exception_probe \
             rk3288_cli opencv_verify_cli inference_bench_cli linux_local_service
 
       - name: Run selected CTest
@@ -222,7 +246,7 @@ jobs:
         run: |
           set -euo pipefail
           ctest --test-dir "$BUILD_DIR" \
-            -R "unit_tests|core_gtest_tests|engine_run_reentry_behavior|linux_service_smoke" \
+            -R "unit_tests|core_gtest_tests|engine_run_reentry_behavior|jni_engine_exception_probe|linux_service_smoke" \
             --output-on-failure
 
       - name: Upload Test Reports
@@ -339,6 +363,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # as_of 漂移审计需要 merge-base origin/master；浅克隆会让该检查静默跳过。
+          fetch-depth: 0
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -514,16 +541,14 @@ jobs:
       - name: Build and Test (Skip OpenCV)
         run: ./gradlew -PRK_SKIP_OPENCV=true :app:assembleDebug :app:checkApkFaceModels :app:testDebugUnitTest :app:lintDebug --no-daemon
 
-      # 八个 JNI 源文件的语法检查（非阻断）——闭合「真实 JNI 实现从未被任何 CI job 编译」的盲区。
+      # 11 个 JNI 源文件的语法检查（Task 5d 起为门禁）——闭合「真实 JNI 实现从未被任何 CI job 编译」的盲区。
       # 清单对应 cmake/android.cmake 中 `if(NOT RK_SKIP_OPENCV)` 块内 add_library(native-lib ...) 所列的
-      # **8 个 JNI 源**（该 add_library 另列 4 个 `src/win/src/*.cpp`，不属 JNI、故不在本清单内）。
-      # ⚠️ 勿据此以为该 add_library「除 8 个 JNI 源外只有 4 个 win 源」——其条目实为 **4 个 CMake 变量组**
-      # （`${RK_CORE_LITE_SOURCES}` `${RK_FACE_INFER_CORE_SOURCES}` `${RK_ADAPTER_SOURCES}` `${RK_PIPELINE_SOURCES}`）
-      # **+ 12 个字面 `.cpp`**（上述 8 个 JNI 源 + 4 个 win 源）；4 个变量组展开后另有 **37 个 `.cpp`**
-      # （8 + 15 + 9 + 5，见 cmake/core.cmake 与 cmake/face_infer.cmake 的 set 定义）⇒ 该 target 共 49 个源：
+      # **11 个 JNI 源**（该 add_library 另列 4 个 `src/win/src/*.cpp`，不属 JNI、故不在本清单内）：
       # src/cpp/native-lib.cpp + src/cpp/src/JniMethodRegistry.cpp +
-      # src/cpp/jni/{camera,engine,preview,config,native_face_bridge,registry}.cpp。
-      # 此前本 step 仅喂其中 2 个（native-lib.cpp、native_face_bridge.cpp），其余 6 个在全部 CI job 中
+      # src/cpp/jni/{camera,engine,preview,config,native_face_bridge,bridge_runtime,bridge_gallery,bridge_enrollment,registry}.cpp。
+      # ⚠️ 该 add_library 还列了 4 个 CMake 变量组（`${RK_CORE_LITE_SOURCES}` 等），其元素随实现演进；
+      # 本注释不重复计数（历史上「8 个 / 共 49 个」的算术已因拆分漂移），以 cmake/*.cmake 的 set 定义为准。
+      # 此前本 step 仅喂其中 2 个（native-lib.cpp、native_face_bridge.cpp），其余 JNI 源在全部 CI job 中
       # 零编译；本 step 末尾会以 checked_files=<N> 打印**本数组的元素个数**。⚠️ 该数组是硬编码字面量，
       # 与 cmake 侧**不**自动联动 ⇒ 它只是给人看的「人工比对锚」，并不能自动发现「cmake 新增而此处漏加」。
       # 背景：`native-lib` target 只在 Android 构建（cmake/android.cmake），且本 job 传
@@ -552,20 +577,23 @@ jobs:
       #   【不传】-D__ANDROID__、不指定 ABI/API level、不定义 RK_HAVE_*（MPP/ncnn/libyuv 等）。
       #   即它验证的【不是】生产 Android 的交叉编译配置，只能抓粗粒度编译错；真实 Android 配置
       #   仍以本 job 的 ./gradlew :app:assembleDebug 与真机构建为准。
-      # 为何非阻断（step 级 continue-on-error）：本机无等价环境，转正条件为先观察一轮全绿
-      # （与本 job 内 rk3288_cli 的既有先例一致）。
+      # 转正历史（Task 5d）：原为 step 级 continue-on-error（本机无等价环境，先观察）。远端实测发现
+      # 该 step 在 NDK r27 头下恒因 clang 专属注解宏（_Nullable/__INTRODUCED_IN…）解析失败而被掩码，
+      # 「连续绿灯」从未真实成立；本批先修复环境兼容（见下方 -D 说明）再取消 continue-on-error。
       # 抗「静默跳过」（FACE-CI-002）：环境不满足时不再只是一条无痕 ::notice:: —— 配置级/布局级跳过
       # 改走 ::warning::（进 PR Annotations），瞬时抖动才留 ::notice::；同时恒把「本次未执行 ⇒ 该盲区
       # 仍【打开】」写进 Step Summary、并把 skipped/skipped_reason 写入 $GITHUB_OUTPUT，否则环境长期
       # 不满足会让盲区长期静默、人更易忽略。NDK 版本改为「钉死 27.0.12077973 优先 + glob 兜底」
       # （消除 glob 猜路径的不确定性），钉死来源见 step 内注释。
-      - name: Compile-check JNI sources (all 8, per cmake/android.cmake) (non-blocking, closes the "never compiled" blind spot)
+      - name: Compile-check JNI sources (all 11, per cmake/android.cmake) (blocking, closes the "never compiled" blind spot)
         id: check_native_lib_compile
-        continue-on-error: true
+        env:
+          # 仓库事故逃生门：仅当该变量为 true 时允许环境未就绪跳过；默认严格失败。
+          JNI_CHECK_ALLOW_SKIP: ${{ vars.JNI_CHECK_ALLOW_SKIP }}
         run: |
           set -euo pipefail
 
-          # 【跳过协议】任何「环境未就绪」一律走本函数：成功结束（exit 0）+ 非阻断，令「环境问题」与
+          # 【跳过协议】任何「环境未就绪」一律走本函数：成功结束（exit 0，不判定为失败），令「环境问题」与
           # 「代码真错」（后者由下一 step 的 outcome=failure 捕获）在 UI / outcome 上可区分。
           # 但【跳过本身必须无法被忽略】，且按严重度分级：
           #   · warning 级 = 配置级/布局级回归（非瞬时抖动）：如「pkg-config 认 opencv4 在、但头缺失」
@@ -577,7 +605,9 @@ jobs:
           # 该输出已有下游消费者：本 job 末尾的「Report JNI source check outcome」step 会读 skipped 并把
           # 跳过状态写进 Step Summary（此前该输出无任何 step 读取，属「可被消费但无人消费」）。
           # Step Summary 恒以加粗 + 引用块明示「本次未执行 ⇒ 盲区仍打开」，让人一眼看出这不是「通过」。
-          # ⚠️ 有意不 exit 非零、不把 warning 升级为失败：本 job 非阻断，变红会与设计冲突、并跳过后继 step。
+          # ⚠️ 本 step 已是门禁：环境未就绪默认 **exit 1**（盲区未闭合不能让 job 变绿）。
+          # 仅当仓库变量 JNI_CHECK_ALLOW_SKIP=true（runner 事故的显式逃生门）时才 exit 0 跳过，
+          # 且仍写摘要与注解。逃生门关闭后恢复严格失败。
           skip_env_not_ready() {
             # $1 = 严重度（warning | notice）；$2 = 人类可读的未就绪原因
             local level="$1" reason="$2"
@@ -586,18 +616,28 @@ jobs:
             # title 只改显示名，不改严重度（warning 仍 warning、notice 仍 notice），也不改阻断性。
             local title="env-transient"
             if [ "$level" = "warning" ]; then title="env-not-ready"; fi
-            echo "::${level} title=${title}::环境未就绪：$reason——跳过 JNI 源文件语法检查（全部 8 个 JNI 源文件）（非代码问题）。"
-            echo "skipped=true" >> "$GITHUB_OUTPUT"
             echo "skipped_reason=$reason" >> "$GITHUB_OUTPUT"
+            if [ "${JNI_CHECK_ALLOW_SKIP:-}" = "true" ]; then
+              echo "::${level} title=${title}::环境未就绪：$reason——管理员逃生门 JNI_CHECK_ALLOW_SKIP=true 已开启，跳过 JNI 源文件语法检查（全部 11 个 JNI 源文件）（非代码问题）。"
+              echo "skipped=true" >> "$GITHUB_OUTPUT"
+              {
+                echo ":grey_exclamation: **JNI 源文件语法检查（全部 11 个 JNI 源文件）本次【未执行】（环境未就绪：$reason；逃生门已开启）**"
+                echo ''
+                echo '> ⚠️ 这**不是「通过」**：本次没有任何编译期校验发生。'
+                echo '> **「这些 JNI 源文件的真实实现从未被 CI 编译」这一盲区，此刻仍处于【打开】状态**。'
+                echo '> 逃生门 `JNI_CHECK_ALLOW_SKIP=true` 只用于 runner 事故期间的临时放行；事故结束后必须关闭。'
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::门禁失败：JNI 语法检查环境未就绪：$reason（盲区未闭合；如为 runner 事故，可临时设置仓库变量 JNI_CHECK_ALLOW_SKIP=true）"
             {
-              echo ":grey_exclamation: **JNI 源文件语法检查（全部 8 个 JNI 源文件）本次【未执行】（环境未就绪：$reason）**"
+              echo ':x: **JNI 源文件语法检查（全部 11 个 JNI 源文件）本次【未执行】：环境未就绪**'
               echo ''
-              echo '> ⚠️ 这**不是「通过」**：本次没有任何编译期校验发生。'
-              echo '> **「这些 JNI 源文件的真实实现从未被 CI 编译」这一盲区，此刻仍处于【打开】状态**，'
-              echo '> 直到环境恢复、本 step 真正执行并给出信号为止都未闭合。'
-              echo "> 原因：$reason（环境问题，非代码回归）；下轮 CI 环境恢复后本 step 才会产出真实信号。"
+              echo "> 原因：$reason（环境问题，非代码回归）。"
+              echo '> 本 step 已是门禁 ⇒ 本 job 失败，避免「环境问题静默变绿、盲区长期打开」。'
+              echo '> 仅为 runner 事故保留显式逃生门 `JNI_CHECK_ALLOW_SKIP=true`；开启后仍会记录跳过状态。'
             } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           }
 
           # OpenCV 头（opencv2/opencv.hpp / opencv2/core/ocl.hpp）——经 Engine.h → VideoManager.h
@@ -659,8 +699,8 @@ jobs:
             # 取首个（break）而非「继续扫到最后一个」：后者会取到排序最靠后的一版，行为随 runner
             # 预装 NDK 的集合/顺序漂移，与「钉死以消除不确定性」自相矛盾。首个匹配 = glob 拼接顺序
             # （SDK_ROOT → ANDROID_HOME → 系统路径）中第一个存在 native_window.h 的 NDK；同一目录内按
-            # 版本名字典序。残留：runner 若装多个 NDK 且首个过旧，此处会用较旧版本——但本 step 是非阻断
-            # 的编译期烟测，android/* 头跨 NDK 版本稳定，且上方钉死分支已优先命中目标版本，此残留可接受。
+            # 版本名字典序。残留：runner 若装多个 NDK 且首个过旧，此处会用较旧版本——但本 step 只是编译期烟测，
+            # android/* 头跨 NDK 版本稳定，且上方钉死分支已优先命中目标版本，此残留可接受。
             for cand in "${ANDROID_SDK_ROOT:-}"/ndk/* "${ANDROID_HOME:-}"/ndk/* /usr/local/lib/android/sdk/ndk/*; do
               if [ -f "$cand/$SYSROOT_REL/android/native_window.h" ]; then NDK="$cand"; break; fi
             done
@@ -674,10 +714,10 @@ jobs:
           # 用 -idirafter（而非 -I/-isystem）挂 NDK 头：仅当宿主缺失某头时（jni.h / android/*）
           # 才回落到 NDK，标准 C 头仍取宿主 glibc/libstdc++，避免 bionic 与 glibc 头相互遮蔽。
           # 待检查的 JNI 源文件清单——必须与 cmake/android.cmake 的 `if(NOT RK_SKIP_OPENCV)` 块内
-          # add_library(native-lib ...) 列出的 8 个 JNI 源一一对应（此前本 step 仅喂 2 个；
-          # camera/engine/preview/config/registry/JniMethodRegistry 这 6 个在全部 CI job 中零编译）。
+          # add_library(native-lib ...) 列出的 11 个 JNI 源一一对应（Task 2.2 起人脸桥接域拆为
+          # native_face_bridge + bridge_runtime/bridge_gallery/bridge_enrollment 四个 .cpp）。
           # 抽成数组并把 ${#JNI_SOURCES[@]} 打印为 checked_files=。⚠️ 该数组是**硬编码字面量**、与 cmake
-          # 侧不自动联动 ⇒ checked_files 只是**人工比对锚**（看它是否仍等于 8），**不能**自动发现「cmake 新增而此处漏加」。
+          # 侧不自动联动 ⇒ checked_files 只是**人工比对锚**（看它是否仍等于 11），**不能**自动发现「cmake 新增而此处漏加」。
           JNI_SOURCES=(
             src/cpp/native-lib.cpp
             src/cpp/src/JniMethodRegistry.cpp
@@ -686,9 +726,20 @@ jobs:
             src/cpp/jni/preview.cpp
             src/cpp/jni/config.cpp
             src/cpp/jni/native_face_bridge.cpp
+            src/cpp/jni/bridge_runtime.cpp
+            src/cpp/jni/bridge_gallery.cpp
+            src/cpp/jni/bridge_enrollment.cpp
             src/cpp/jni/registry.cpp
           )
+          # 中和 NDK r27 头对 clang 专属注解的依赖：-idirafter 让宿主 glibc 的 sys/cdefs.h 优先，
+          # 因而 NDK 头里的 _Nullable/_Nonnull 与 __INTRODUCED_IN 等宏未定义，g++ 会在
+          # android/hardware_buffer.h 报出与项目代码无关的解析错误（远端实测；旧版曾把这类环境
+          # 错误误当成 JNI 代码回归）。这些宏只是空值/可用性注解，定义为空不影响语法与类型检查，
+          # 真正的代码错误仍会照常报出。改 NDK 或编译器时须复核本组定义是否仍必要。
           g++ -fsyntax-only -std=c++17 \
+            -D_Nullable= -D_Nonnull= -Dnull_unspecified= \
+            '-D__INTRODUCED_IN(x)=' '-D__INTRODUCED_IN_32(x)=' '-D__INTRODUCED_IN_64(x)=' \
+            '-D__DEPRECATED_IN(x,...)=' '-D__REMOVED_IN(x,...)=' \
             -Isrc/cpp/include \
             -Isrc/cpp/include/adapters \
             -Isrc/win/include \
@@ -698,25 +749,21 @@ jobs:
           echo "checked_files=${#JNI_SOURCES[@]}"
           echo "JNI 源文件语法检查通过（${#JNI_SOURCES[@]} 个源文件；仅编译期：真实 OpenCV 头 + NDK jni.h/native_window.h；不覆盖 JNI 引用管理等运行期语义）。"
 
-      # 失败可见化（对应上一 step 的 continue-on-error）。为什么单独加这一步：continue-on-error
-      # 只保证「本 step 变红但不中止 job」，job 结论仍为 success，且无下游 step 消费其 outcome
-      # ⇒ 真实编译回归只会在展开列表里留一个红叉。本步在上一 step outcome 为 failure 时把告警写进
-      # job 的 Step Summary 并打 ::warning:: 注解，令该信号无法被忽略。
-      # 信号区分：上一 step 的【环境未就绪】分支（NDK 缺失 / apt 或 pkg-config 不可用 / 头缺失）已
-      # 统一走 skip_env_not_ready：打 ::notice::（瞬时）或 ::warning::（布局级，文案含「环境未就绪」）、
-      # 在 Step Summary 明示「本次未执行 ⇒ 盲区仍打开」、并以成功结束 ⇒ 不会触发本 step
-      # （本 step 的 ::warning:: 文案是「语法检查失败（编译期错误）」，与跳过文案可区分）。
-      # 故【本告警出现 ⇒ 大概率是真实代码/配置问题】，而非环境噪声；这正是与「永久噪声掩盖真信号」相反的设计。
-      # 取舍（显式选择：仅报警、不 exit 1）：本 JNI 源文件检查非门禁，本 job 无等价本地环境，
-      # 转正条件为先观察一轮全绿；若本步也 exit 1 会令 job 变红并跳过后面的 Upload Artifacts，
-      # 与「用 continue-on-error 保护的初衷」相矛盾。
-      - name: Warn if JNI sources failed to compile (visible, non-blocking)
-        if: steps.check_native_lib_compile.outcome == 'failure'
+      # 失败可见化（上一 step 在 Task 5d 已成为门禁）。门禁失败本身已让 job 变红；本步在 failure()
+      # 下再写一次 Step Summary 与 ::warning:: 注解，让只看 PR Annotations / 摘要的人不必展开红叉
+      # step 也能看到失败原因。
+      # 信号区分：上一 step 的【环境未就绪】分支（NDK 缺失 / apt 或 pkg-config 不可用 / 头缺失）
+      # 默认走 skip_env_not_ready 的**失败**路径（exit 1），并在 Step Summary 明示「盲区未闭合」；
+      # 只有仓库变量 JNI_CHECK_ALLOW_SKIP=true 时才降级为 ::notice::/::warning:: 并跳过。
+      # 本 step 的 ::warning:: 文案同时覆盖「编译失败」与「环境未就绪导致门禁失败」，便于红叉外定位。
+      # 本步自身仍只做可见化（exit 0），不改变成败语义；门禁判定在上一 step。
+      - name: Warn if JNI sources failed to compile (visible, blocking gate above)
+        if: failure() && steps.check_native_lib_compile.outcome == 'failure'
         run: |
           {
-            echo ':warning: **JNI 源文件语法检查失败（编译期错误）** —— 这是「JNI 真实实现从未在 CI 编译」盲区被点亮的信号，请检查而非忽略。'
+            echo ':warning: **JNI 源文件语法检查失败（编译期错误，或环境未就绪导致门禁失败）** —— 这是「JNI 真实实现从未在 CI 编译」盲区被点亮的信号，请检查而非忽略。'
             echo ''
-            echo '这些文件（cmake/android.cmake 中 native-lib 的全部 8 个 JNI 源）是 Android JNI 真实实现（8703e83 含每线程 JNIEnv 缓存、jclass/jmethodID 缓存与'
+            echo '这些文件（cmake/android.cmake 中 native-lib 的全部 11 个 JNI 源）是 Android JNI 真实实现（8703e83 含每线程 JNIEnv 缓存、jclass/jmethodID 缓存与'
             echo 'NewLocalRef/DeleteLocalRef 引用管理）；此前仅 native-lib-stub.cpp 参与 CI，真实实现从未被任何 job 编译。'
             echo ''
             echo '**本 step 的能力边界**：失败 ⇒ 编译期问题（头文件解析 / 标识符 / 签名 / 类型 / 预处理配置）；'
@@ -724,24 +771,25 @@ jobs:
             echo '后者需真机运行期验证。'
             echo ''
             echo '**如何区分环境与代码**：环境未就绪（NDK 缺失 / apt 或 pkg-config 不可用 / OpenCV 头缺失）'
-            echo '已改为按严重度打 ::notice::（瞬时抖动）或 ::warning::（布局级/配置级）、在 Step Summary 明示「本次未执行 ⇒ 盲区仍打开」并以成功结束、不触发本告警。'
-            echo '因此【出现本告警 ⇒ 删掉环境噪声后大概率是真实代码/配置问题】，请定位并修复。'
+            echo '默认按门禁失败处理（exit 1）；只有仓库变量 JNI_CHECK_ALLOW_SKIP=true 时才降级为 notice/warning'
+            echo '并在 Step Summary 明示「本次未执行 ⇒ 盲区仍打开」。'
+            echo '因此出现本告警时，请先检查 runner 环境；环境正常则按编译错误定位。'
             echo ''
-            echo '本告警**不阻断** job（有意取舍：先观察一轮全绿再考虑转正为门禁）。'
+            echo '本检查已是门禁：该 step 失败会令本 job 失败。本摘要与上方注解是红叉之外的第二落点，便于直接定位原因。'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::warning title=native-lib-compile-failed::JNI sources (all 8, per cmake/android.cmake) failed -fsyntax-only in CI - likely a real compile-time error (env-not-ready cases are reported as ::notice::/::warning:: and never reach this step); see job summary."
+          echo "::warning title=native-lib-compile-failed::JNI sources (all 11, per cmake/android.cmake) failed -fsyntax-only or the environment gate failed (skipped via JNI_CHECK_ALLOW_SKIP is the only case that reaches the skipped branch); see job summary."
 
       # [FACE-CI-003] 给上一步（check_native_lib_compile）写出的 skipped / skipped_reason 输出加【下游消费者】
       # ——此前该输出无任何 step 读取，「连续 N 次跳过」无法被统计，跳过只剩一句 ::notice::/::warning::
-      # 便再无痕迹。本步非阻断：不 exit 1、不引入任何第三方 action、if: always() 恒执行、脚本体恒以 exit 0
-      # 结束（与本 job 对 JNI 源文件检查「非门禁」的定位一致），只做可见化，不改变任何 step 的成败语义。
+      # 便再无痕迹。本步自身不阻断：不 exit 1、不引入任何第三方 action、if: always() 恒执行、脚本体
+      # 恒以 exit 0 结束（门禁判定在 check_native_lib_compile 本身），只做可见化，不改变任何成败语义。
       # 相对上一步自带的 Step Summary 的增量价值（非纯冗余）：上一步只在【真跳过】时写摘要；若它被 GitHub
       # 因上游 step 失败而跳过（outcome=skipped）或根本没走到（outcome 为空），则不会有任何摘要。本步用
       # 按 outcome 归为「跳过 / 已执行通过 / 编译失败 / 未运行」四类，覆盖 outcome 的 5 个可能取值
       # （success / failure / cancelled / skipped / 空），补齐那段无摘要的盲区。
       # ⚠️ 能力边界（如实）：Step Summary 每次 run 独立，本步只能反映【本次】是否跳过；跨 run 的「连续跳过
       #    次数」需外部（run 历史 / 外部监控）统计，本步不声称能自行累加——它只保证「每次跳过」都有可见落点。
-      - name: Report JNI source check outcome (visibility only, non-blocking)
+      - name: Report JNI source check outcome (visibility only)
         if: always()
         env:
           NL_SKIPPED: ${{ steps.check_native_lib_compile.outputs.skipped }}
@@ -751,17 +799,17 @@ jobs:
           set -uo pipefail
           if [ "${NL_SKIPPED}" = "true" ]; then
             {
-              echo ":warning: **本 job 的 JNI 源文件语法检查（全部 8 个 JNI 源文件）：跳过**（原因：${NL_SKIP_REASON:-未知}）"
+              echo ":warning: **本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：跳过**（原因：${NL_SKIP_REASON:-未知}）"
               echo ''
               echo '> 连续跳过意味着「JNI 源文件真实实现从未被 CI 编译」这一盲区持续未闭合；'
               echo '> 请检查环境（Android NDK / libopencv-dev 头 / pkg-config）而非忽略本提示。'
             } >> "$GITHUB_STEP_SUMMARY"
           elif [ "${NL_OUTCOME}" = "success" ]; then
-            echo ':white_check_mark: 本 job 的 JNI 源文件语法检查（全部 8 个 JNI 源文件）：**已执行并通过**（仅编译期语义，不覆盖运行期）。' >> "$GITHUB_STEP_SUMMARY"
+            echo ':white_check_mark: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**已执行并通过**（仅编译期语义，不覆盖运行期）。' >> "$GITHUB_STEP_SUMMARY"
           elif [ "${NL_OUTCOME}" = "failure" ]; then
-            echo ':x: 本 job 的 JNI 源文件语法检查（全部 8 个 JNI 源文件）：**编译失败**（编译期错误）——见上方告警与摘要。' >> "$GITHUB_STEP_SUMMARY"
+            echo ':x: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**编译失败或环境未就绪导致门禁失败**——见上方告警与摘要。' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo ":grey_question: 本 job 的 JNI 源文件语法检查（全部 8 个 JNI 源文件）：**本次未运行**（上游 step 未成功，outcome=${NL_OUTCOME:-空}）——盲区状态未知。" >> "$GITHUB_STEP_SUMMARY"
+            echo ":grey_question: 本 job 的 JNI 源文件语法检查（全部 11 个 JNI 源文件）：**本次未运行**（上游 step 未成功，outcome=${NL_OUTCOME:-空}）——盲区状态未知。" >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
 
@@ -800,6 +848,13 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+
+      # JNI 宿主探针（jni_engine_exception_probe / test_jni_exception_handling）需要 jni.h。
+      - name: Setup Java (JNI host probes)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -909,36 +964,26 @@ jobs:
           # 为何纳入这个 CLI：它是「视频 → 检测序列」导出器，源码不被任何单测 target 引用
           # （其序列化器部分由 core_unit_tests 覆盖，CLI 外壳自身没有）。不在此编译，它的
           # 编译期错误会一路静默到有人本地全量构建——本 job 已具备完整 OpenCV，增量成本低。
-          cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target core_unit_tests win_unit_tests face_infer_unit_tests core_gtest_tests win_replay_export_cli ncnn_precision_test ncnn_calibration_images inference_bench_cli win_face_bench_cli win_face_database_perf -- /m
+          cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target core_unit_tests win_unit_tests face_infer_unit_tests core_gtest_tests jni_engine_exception_probe win_replay_export_cli ncnn_precision_test ncnn_calibration_images inference_bench_cli win_face_bench_cli win_face_database_perf -- /m
 
-      # 单独编译 rk3288_cli（非阻断）。为何独立成 step 而不并入上面主构建行的 --target 清单：
-      # GitHub Actions 中一个 step 失败会中止整个 job，排在其后的测试 step 会被跳过——若 rk3288_cli
-      # 在 CI 的源/工具链组合下编不过，会连带丢掉既有的、有价值的测试覆盖，属净损失。故此处用
-      # continue-on-error 兜底：编不过只作提示，不中止 job、不影响后续 ctest。该 target 位于
-      # CMakeLists.txt 的 if(NOT RK_SKIP_OPENCV) 块内，曾被所有 CI job 零覆盖，且曾因
-      # EventManager.h 传递依赖 <gtest/gtest_prod.h> 触发 C1083（因 CI 从不编译它而长期静默）；
-      # 本步用于消除这一「从未在 CI 编译」的盲区。
-      # 转正条件：连续观察一轮全绿（本步稳定通过）后，可将其并入上方主构建行的 --target 清单。
-      - name: Build rk3288_cli (non-blocking, closes the "never compiled in CI" blind spot)
+      # 单独编译 rk3288_cli（Task 5d 起为门禁）。为何独立成 step 而不并入上面主构建行的 --target 清单：
+      # 两处失败都会中止 job；独立 step 让「哪一项没编过」在 checks 列表里一目了然，也免去改动主构建行。
+      # 该 target 位于 CMakeLists.txt 的 if(NOT RK_SKIP_OPENCV) 块内，曾被所有 CI job 零覆盖，且曾因
+      # EventManager.h 传递依赖 <gtest/gtest_prod.h> 触发 C1083（因 CI 从不编译它而长期静默）。
+      # ⚠️ 转正后的有意行为变化：rk3288_cli 编不过会令本 job 变红并跳过其后的 ctest。原设计用
+      # continue-on-error 保护测试覆盖；Task 5d 获授权转为门禁后接受该取舍（先保证该 target 可编译）。
+      - name: Build rk3288_cli (blocking, closes the "never compiled in CI" blind spot)
         id: build_rk3288_cli
-        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target rk3288_cli -- /m
 
-      # 失败可见化（本步对应上一本步的 continue-on-error）。为什么单独加这一步：continue-on-error
-      # 只保证「本 step 变红但不中止 job」，job 结论仍为 success，且**无任何下游 step 消费其 outcome**
-      # ⇒ 真实编译回归只会在上一步的展开列表里留一个红叉，扫 checks 状态的人看不到（「盲区已闭合」仅
-      # 纸面成立）。本步在上一步 outcome 为 failure 时，把告警写进 job 的 Step Summary（run 页面顶部
-      # 可见）并打 ::warning:: 注解，令该信号无法被忽略。
-      #
-      # 取舍（显式选择①：**仅报警、不 exit 1**）：若本步也失败，job 会变红并跳过其后的 ctest，
-      # 牺牲既有测试覆盖——这与「用 continue-on-error 保护的初衷」自相矛盾。rk3288_cli 非门禁
-      # target，其构建失败可由人从 summary 感知并跟进，故此处选择「可见但不阻断」，真正的门禁仍是
-      # ctest 与其它 required checks。
-      - name: Warn if rk3288_cli failed to compile (visible, non-blocking)
-        if: steps.build_rk3288_cli.outcome == 'failure'
+      # 失败可见化（上一 step 在 Task 5d 已成为门禁）。门禁失败本身已让 job 变红；本步在 failure()
+      # 下补一份 Step Summary 与 ::warning:: 注解，让只看摘要的人不必展开红叉 step 也能定位原因。
+      # 本步自身仍只做可见化（exit 0），不改变成败语义。
+      - name: Warn if rk3288_cli failed to compile (visible, blocking gate above)
+        if: failure() && steps.build_rk3288_cli.outcome == 'failure'
         shell: pwsh
         run: |
           $lines = @(
@@ -947,7 +992,7 @@ jobs:
             '该 target 曾因 `EventManager.h` 传递依赖 `<gtest/gtest_prod.h>` 触发 C1083，且长期未被任何',
             'CI job 编译（本步即为消除该盲区而加）。**请定位并修复**，或确认是环境噪声后重跑。',
             '',
-            '本告警**不阻断** job：后续 ctest 仍会正常运行（这是有意的取舍——保护既有测试覆盖）。'
+            '本 step 已是门禁：rk3288_cli 编译失败会令本 job 失败（Task 5d 转正后接受 ctest 被跳过的取舍）。'
           )
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($lines -join "`n")
           Write-Host "::warning title=rk3288_cli build failed::rk3288_cli failed to compile in CI — see job summary; coverage-gap signal, please investigate."
@@ -962,7 +1007,7 @@ jobs:
           python scripts/record-ci-result.py start --output tests/reports/ci-observed/windows-ctest --unit target --junit $report
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # --output-junit 的相对路径以 --test-dir 为基准；传构建树内路径才能与上面相对仓库根的 $report 指向同一文件。
-          ctest --test-dir $env:BUILD_DIR -C $env:CMAKE_BUILD_CONFIG -R "unit_tests|core_gtest_tests|engine_run_reentry_behavior" --output-on-failure --output-junit "Testing/ci-ctest.xml"
+          ctest --test-dir $env:BUILD_DIR -C $env:CMAKE_BUILD_CONFIG -R "unit_tests|core_gtest_tests|engine_run_reentry_behavior|jni_engine_exception_probe" --output-on-failure --output-junit "Testing/ci-ctest.xml"
           $raw = $LASTEXITCODE
           python scripts/record-ci-result.py finish --output tests/reports/ci-observed/windows-ctest --exit-code $raw
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <utility>
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
@@ -38,14 +39,8 @@ static float reduceAdd(float32x4_t v) {
 }
 
 static float dotProductNeon(const float* a, const float* b, std::size_t dim) {
-    // Use aligned loads when possible; vld1q_f32 on ARMv7 handles unaligned addresses
-    // but some older ARM implementations may trap.  Check alignment and fall back
-    // to scalar for sub-16-byte-aligned pointers.
-    constexpr std::size_t kAlign = 16;
-    const bool aligned = (reinterpret_cast<std::uintptr_t>(a) & (kAlign - 1)) == 0 &&
-                         (reinterpret_cast<std::uintptr_t>(b) & (kAlign - 1)) == 0;
-    if (!aligned) return dotProductScalar(a, b, dim);
-
+    // Task 1.2.1：直接使用 NEON 加载。浮点数组满足 float 自然对齐（alignof(float)==4）即可，
+    // 不再要求双指针 16 字节对齐——该要求会让 RK3288（32 位，仅 8 字节对齐）约 75% 调用退化标量。
     std::size_t i = 0;
     float32x4_t acc = vdupq_n_f32(0.0f);
     for (; i + 4 <= dim; i += 4) {
@@ -59,10 +54,7 @@ static float dotProductNeon(const float* a, const float* b, std::size_t dim) {
 }
 
 static float l2NormNeon(const float* v, std::size_t dim) {
-    constexpr std::size_t kAlign = 16;
-    const bool aligned = (reinterpret_cast<std::uintptr_t>(v) & (kAlign - 1)) == 0;
-    if (!aligned) return l2NormScalar(v, dim);
-
+    // Task 1.2.1：同 dotProductNeon，去掉 16 字节对齐门槛（仅要求 float 自然对齐）。
     std::size_t i = 0;
     float32x4_t acc = vdupq_n_f32(0.0f);
     for (; i + 4 <= dim; i += 4) {
@@ -117,7 +109,7 @@ void eraseEntriesSecretsInPlace(std::vector<FaceSearchEntry>& entries) {
     for (auto& e : entries) eraseEntrySecretsInPlace(e);
 }
 
-// 作用域清零守卫（与 native_face_bridge.cpp 同款 RAII 模式）：覆盖所有提前 return 分支
+// 作用域清零守卫（与 native_face_bridge_internal.h 的 ScopeClearGuard 同款 RAII 模式）：覆盖所有提前 return 分支
 // 与异常展开路径，杜绝"手写漏一个 return"重新引入红线缺陷。
 template <typename Fn>
 class ScopeClearGuard {
@@ -226,12 +218,35 @@ std::vector<FaceSearchHit> FaceSearchLinearIndex::searchTopK(const std::vector<f
     }
 
     const float eps = opt.tieEpsilon >= 0.0f ? opt.tieEpsilon : 0.0f;
+    // 严格弱序（Task 1.2.1）：非有限值排在有限值之后；eps>0 时按量化桶排序、桶内按 index 打破平局。
+    // 直接比较 score 差值（|a-b|<=eps 视为并列）会构成不可传递的比较环（A~B、B~C、A>C），
+    // std::sort/std::partial_sort 在环上属未定义行为。
+    const auto quantize = [eps](float score) -> long long {
+        const double q = static_cast<double>(score) / static_cast<double>(eps);
+        if (!std::isfinite(q)) {
+            return q > 0.0 ? std::numeric_limits<long long>::max()
+                           : std::numeric_limits<long long>::min();
+        }
+        if (q >= static_cast<double>(std::numeric_limits<long long>::max())) {
+            return std::numeric_limits<long long>::max();
+        }
+        if (q <= static_cast<double>(std::numeric_limits<long long>::min())) {
+            return std::numeric_limits<long long>::min();
+        }
+        return std::llround(q);
+    };
     auto comp = [&](const FastHit& a, const FastHit& b) {
-        const float da = a.score;
-        const float db = b.score;
-        const float diff = da - db;
-        if (diff > eps) return true;
-        if (-diff > eps) return false;
+        const bool aFinite = std::isfinite(a.score);
+        const bool bFinite = std::isfinite(b.score);
+        if (aFinite != bFinite) return aFinite;
+        if (!aFinite) return a.index < b.index;
+        if (eps > 0.0f) {
+            const long long qa = quantize(a.score);
+            const long long qb = quantize(b.score);
+            if (qa != qb) return qa > qb;
+            return a.index < b.index;
+        }
+        if (a.score != b.score) return a.score > b.score;
         return a.index < b.index;
     };
 

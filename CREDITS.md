@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-11-06
+as_of=2026-12-03
 -->
 
 # 致谢与许可证（CREDITS）
@@ -138,7 +138,7 @@ CameraX 的传递依赖（已解析）：
 
 **处置（受控回补）**：因无法升级到含修复的官方 ncnn，本仓库在模型加载路径新增前置校验 `src/cpp/include/NcnnParamGuard.h`，镜像上游修复语义（归一化后 `id < 0 || id >= 32` 拒绝）+ 数组长度上限封堵公告另列弱点，已接入全部 4 个 `load_param` 调用点（YoloFaceDetector / ArcFaceEmbedder / MobileFaceNetAdapter / inference_bench_cli），配 8 个恶意 param 负面测试（`tests/cpp/test_ncnn_param_guard.cpp`，含 CVE 官方 PoC `-1=305419896`），随 `core_unit_tests` 在 CI（`RK_SKIP_OPENCV=ON`）下构建运行。
 
-**升级/回补监控**：monitor 上游 ncnn 新发布（含 `src/paramdict.cpp` 两处 `id < 0` 修复）。出现后：替换本地 `NCNN_DIR` 指向新预编译库 → 同步本表版本/commit/SHA-256 → 运行 `core_unit_tests` 确认负面测试仍全过、真实模型无误拒。替换前可移除本仓库前置守卫或保留（无害的双保险）。
+**升级/回补监控**：monitor 上游 ncnn 新发布（含上游 ncnn 的 paramdict 实现两处 `id < 0` 修复）。出现后：替换本地 `NCNN_DIR` 指向新预编译库 → 同步本表版本/commit/SHA-256 → 运行 `core_unit_tests` 确认负面测试仍全过、真实模型无误拒。替换前可移除本仓库前置守卫或保留（无害的双保险）。
 
 **可测面说明**：Android 无模拟器、本机无 host ncnn 运行时，负面测试为**纯文本前置校验**（不依赖 ncnn/OpenCV）；真机运行时验证需 RK3288 设备（模型加载时恶意 .param 应在 `load_param` 之前被拒绝）。
 

@@ -4,7 +4,27 @@
 
 namespace pipeline {
 
+namespace {
+long long steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
 ResultPublisher::ResultPublisher() {}
+
+long long ResultPublisher::nowMs() const {
+#ifdef RK_ENABLE_TEST_SEAMS
+    if (nowFn_) return nowFn_();
+#endif
+    return steadyNowMs();
+}
+
+#ifdef RK_ENABLE_TEST_SEAMS
+void ResultPublisher::setNowFnForTest(std::function<long long()> fn) {
+    nowFn_ = std::move(fn);
+}
+#endif
 
 void ResultPublisher::setCallback(TextCallback cb) {
     std::lock_guard<std::mutex> lk(cbMu_);
@@ -12,12 +32,8 @@ void ResultPublisher::setCallback(TextCallback cb) {
 }
 
 void ResultPublisher::publish(FrameOutcome&& outcome) {
-    long long now = outcome.events.empty() ? 0 : outcome.events[0].timestampMs;
-    if (now == 0) {
-        // 尝试从 stats 推断或使用当前时间
-        now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-    }
+    // 节流只依赖单调钟：即使调用方在 events 中携带 system_clock 时间戳，也不得参与判据。
+    const long long now = nowMs();
 
     // 锁内复制回调快照、锁外调用：换回调与发布并发时，正在执行的回调不被 setCallback 销毁
     TextCallback cb;
@@ -27,13 +43,15 @@ void ResultPublisher::publish(FrameOutcome&& outcome) {
     }
     if (cb) {
         if (outcome.tracks.empty()) {
-            if (now - lastNoFaceMs_ > 2000) {
+            if (!hasLastNoFace_ || now - lastNoFaceMs_ > 2000) {
                 lastNoFaceMs_ = now;
+                hasLastNoFace_ = true;
                 cb("NO_FACE");
             }
         } else if (outcome.tracks.size() > 1) {
-            if (now - lastMultiMs_ > 650) {
+            if (!hasLastMulti_ || now - lastMultiMs_ > 650) {
                 lastMultiMs_ = now;
+                hasLastMulti_ = true;
                 std::string msg = "FACES " + std::to_string(outcome.tracks.size());
                 for (const auto& t : outcome.tracks) {
                     msg += " T" + std::to_string(t.trackId) + "=" + t.stableId;
@@ -46,19 +64,22 @@ void ResultPublisher::publish(FrameOutcome&& outcome) {
         } else {
             const auto& t = outcome.tracks[0];
             if (t.identityPending) {
-                if (now - lastPendingMs_ > 800) {
+                if (!hasLastPending_ || now - lastPendingMs_ > 800) {
                     lastPendingMs_ = now;
+                    hasLastPending_ = true;
                     cb("RECOGNIZING");
                 }
             } else if (t.stableId != "Unknown") {
-                if (now - lastVerifiedMs_ > 800) {
+                if (!hasLastVerified_ || now - lastVerifiedMs_ > 800) {
                     lastVerifiedMs_ = now;
+                    hasLastVerified_ = true;
                     cb("VERIFIED " + t.stableId + " " +
                         std::to_string(static_cast<int>(t.stableConfidence * 100)) + "%");
                 }
             } else {
-                if (now - lastUnknownMs_ > 1200) {
+                if (!hasLastUnknown_ || now - lastUnknownMs_ > 1200) {
                     lastUnknownMs_ = now;
+                    hasLastUnknown_ = true;
                     cb("AUTH_FAIL Unknown");
                 }
             }

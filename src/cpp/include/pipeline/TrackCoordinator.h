@@ -65,8 +65,9 @@ public:
     //   （InternalTrack::missedActual = 0——已确认轨迹的「连续缺失」是连续语义，命中即断链）。
     //   调度跳过检测(detectionRan=false)：不计缺失、不新建/匹配，保持现状。
     //   ⚠️ 注意：TTL 清理在本分支之前无条件执行，故跳过检测时 TTL 仍照常生效（由两条 TTL
-    //   用例钉住，见 TrackCoordinator.cpp 中的顺序说明）；而本分支在生产**不可达**——调用方
-    //   Engine::trackFaces 恒传 detectionRan=true（detThrottleMode_ 未接线去跳过检测）。
+    //   用例钉住，见 TrackCoordinator.cpp 中的顺序说明）。本分支自 Task 1.2.4 起在生产可达：
+    //   Engine::runRealtimeDetect 的检测节流跳过出口返回 true 且 detectionRan=false，
+    //   经 Engine::trackFaces 透传；跳过帧不得按空检测删除轨迹。
     // 输出：返回值（views()）仅包含已确认轨迹（连续实际检测命中 ≥ stableFrames），
     //   未确认轨迹不对外输出（避免首帧误检立即显示）；内部仍保留以累计确认/删除计数。
     //

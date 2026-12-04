@@ -13,6 +13,11 @@ void logError(const char* module, const char* function, const std::string& msg);
 // 掩码为 ***。纯函数，可独立单测（core_unit_tests 的可测 seam）。若消息不含任何敏感键
 // 则原样返回（零分配、无正则开销）。
 std::string maskSensitiveData(const std::string& msg);
+
+// 取路径末段用于日志，避免把本机绝对路径写入日志（隐私与可移植性）。
+// 同时接受 `/` 与 `\` 分隔符；尾部分隔符会被忽略（"/a/b/" → "b"）；
+// 无分隔符或全为分隔符时分别返回原串/空串。
+std::string basenameForLog(const std::string& path);
 }
 
 #define RKLOG_ENTER(MODULE) rklog::logDebug((MODULE), __func__, "ENTER")

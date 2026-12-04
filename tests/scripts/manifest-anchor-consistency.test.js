@@ -14,7 +14,12 @@ const test = require("node:test");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const CASCADE = "app/src/main/assets/lbpcascade_frontalface.xml";
-const FRAME_PIPELINE = path.join(REPO_ROOT, "src", "win", "src", "FramePipeline.cpp");
+// Task 4c 起 manifest 自检（checkModelManifestsLocked）位于 RuntimeReloadCoordinator.cpp；
+// 保留 FramePipeline.cpp 作为候选，断言两处合计仍只有一个期望值。
+const MANIFEST_SOURCES = [
+  path.join(REPO_ROOT, "src", "win", "src", "FramePipeline.cpp"),
+  path.join(REPO_ROOT, "src", "win", "src", "RuntimeReloadCoordinator.cpp"),
+];
 
 function git(args) {
   const r = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "buffer" });
@@ -27,11 +32,14 @@ function blobSha256() {
   return crypto.createHash("sha256").update(git(["show", ":" + CASCADE])).digest("hex");
 }
 
-// 从 FramePipeline.cpp 的 cascade 快照块提取硬编码期望 hash（64 位 hex），要求唯一。
+// 从 manifest 自检源码提取硬编码期望 hash（64 位 hex），要求唯一。
 function codeExpectedSha256() {
-  const src = fs.readFileSync(FRAME_PIPELINE, "utf8");
-  const found = [...src.matchAll(/m\.hash == "([0-9a-f]{64})"/g)].map((m) => m[1]);
-  assert.equal(found.length, 1, `FramePipeline.cpp 中 m.hash 期望值应唯一，实际 ${found.length} 个`);
+  const found = [];
+  for (const file of MANIFEST_SOURCES) {
+    const src = fs.readFileSync(file, "utf8");
+    for (const m of src.matchAll(/m\.hash == "([0-9a-f]{64})"/g)) found.push(m[1]);
+  }
+  assert.equal(found.length, 1, `manifest 自检中的 m.hash 期望值应唯一，实际 ${found.length} 个`);
   return found[0];
 }
 

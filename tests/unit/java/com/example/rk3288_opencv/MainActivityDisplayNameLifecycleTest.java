@@ -35,10 +35,21 @@ public class MainActivityDisplayNameLifecycleTest {
 
     private static final String MAIN_ACTIVITY =
             "src/java/com/example/rk3288_opencv/MainActivity.java";
+    /**
+     * Task 2.1a：模型管理与人员注册逻辑迁入控制器。守卫的射程随之扩为「MainActivity + 控制器」
+     * ——契约不变，只是被钉住的源码换了落点；销毁清理经 {@code modelUi.onHostDestroyed()} 收敛，
+     * 见 {@link #memoryDisplayNameIsClearedOnCancelCommitAndDestroy()}。
+     */
+    private static final String CONTROLLER =
+            "src/java/com/example/rk3288_opencv/EnrollmentAndModelUiController.java";
 
     private static String source() throws IOException {
-        File src = new File(findRepoRoot(), MAIN_ACTIVITY);
-        assertTrue("MainActivity.java 应存在", src.isFile());
+        return read(MAIN_ACTIVITY) + "\n" + read(CONTROLLER);
+    }
+
+    private static String read(String path) throws IOException {
+        File src = new File(findRepoRoot(), path);
+        assertTrue(path + " 应存在", src.isFile());
         return new String(Files.readAllBytes(src.toPath()), StandardCharsets.UTF_8);
     }
 
@@ -129,8 +140,14 @@ public class MainActivityDisplayNameLifecycleTest {
 
         int destroy = text.indexOf("protected void onDestroy()");
         assertTrue("应有 onDestroy", destroy >= 0);
-        int destroyClear = text.indexOf("pendingEnrollmentDisplayName = null;", destroy);
-        assertTrue("销毁路径必须清空内存显示名", destroyClear > destroy && destroyClear - destroy < 400);
+        // Task 2.1a：采集状态归控制器所有，销毁清理收敛为 modelUi.onHostDestroyed()。
+        // 断言改为「onDestroy 必须调用该钩子」+「钩子内清空内存显示名」，语义不变。
+        int hook = text.indexOf("modelUi.onHostDestroyed();", destroy);
+        assertTrue("onDestroy 必须调用控制器的销毁清理钩子", hook > destroy && hook - destroy < 800);
+        int hookBody = text.indexOf("void onHostDestroyed()", destroy);
+        assertTrue("控制器应提供销毁清理钩子", hookBody > destroy);
+        int destroyClear = text.indexOf("pendingEnrollmentDisplayName = null;", hookBody);
+        assertTrue("销毁路径必须清空内存显示名", destroyClear > hookBody && destroyClear - hookBody < 800);
     }
 
     /**

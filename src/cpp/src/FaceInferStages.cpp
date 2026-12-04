@@ -5,6 +5,7 @@ using namespace rk_core;
 #include "ArcFaceEmbedder.h"
 #include "FaceAlign.h"
 #include "FaceTemplate.h"
+#include "GalleryDirLoader.h"
 #include "ModelRegistry.h"
 #include "NativeLog.h"
 #include "YoloFaceDetector.h"
@@ -69,86 +70,6 @@ static FaceDetections fakeDetectCenterFace(const cv::Mat& bgr) {
     d.bbox = cv::Rect2f(x, y, bw, bh);
     d.score = 1.0f;
     return {d};
-}
-
-static bool readAllBytes(const std::filesystem::path& p, std::vector<std::uint8_t>& out, std::string& err) {
-    err.clear();
-    out.clear();
-    std::ifstream f(p, std::ios::binary);
-    if (!f.is_open()) {
-        err = "open_failed";
-        return false;
-    }
-    f.seekg(0, std::ios::end);
-    const std::streamoff n = f.tellg();
-    if (n <= 0) {
-        err = "empty_file";
-        return false;
-    }
-    f.seekg(0, std::ios::beg);
-    out.resize(static_cast<size_t>(n));
-    f.read(reinterpret_cast<char*>(out.data()), n);
-    if (!f) {
-        err = "read_failed";
-        return false;
-    }
-    return true;
-}
-
-static bool loadGalleryDir(const std::string& dir,
-                           std::vector<FaceSearchEntry>& entriesOut,
-                           std::vector<std::string>& warningsOut,
-                           std::string& err) {
-    err.clear();
-    entriesOut.clear();
-    warningsOut.clear();
-    if (dir.empty()) return true;
-
-    std::filesystem::path root(dir);
-    std::error_code ec;
-    if (!std::filesystem::exists(root, ec)) return true;
-    if (!std::filesystem::is_directory(root, ec)) {
-        err = "gallery_not_directory";
-        return false;
-    }
-
-    for (const auto& it : std::filesystem::directory_iterator(root, ec)) {
-        if (ec) break;
-        if (!it.is_regular_file()) continue;
-
-        const auto p = it.path();
-        const std::string id = p.stem().string();
-        if (id.empty()) continue;
-
-        std::vector<std::uint8_t> bytes;
-        std::string ioErr;
-        if (!readAllBytes(p, bytes, ioErr)) {
-            warningsOut.push_back(id + ":io:" + ioErr);
-            continue;
-        }
-
-        std::string parseErr;
-        auto t = deserializeFaceTemplate(bytes, &parseErr);
-        if (!t.has_value()) {
-            warningsOut.push_back(id + ":parse:" + parseErr);
-            continue;
-        }
-
-        FaceSearchEntry e;
-        e.id = id;
-        e.embedding = std::move(t->embedding);
-        if (e.embedding.size() != static_cast<size_t>(ArcFaceEmbedding::kDim)) {
-            warningsOut.push_back(id + ":dim_mismatch");
-            continue;
-        }
-        entriesOut.push_back(std::move(e));
-    }
-
-    if (ec) {
-        err = "gallery_iter_failed";
-        return false;
-    }
-    return true;
 }
 
 static size_t pickMainFaceIndex(const FaceInferRequest& req, const FaceDetections& faces) {

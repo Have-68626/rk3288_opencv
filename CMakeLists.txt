@@ -44,7 +44,6 @@ option(RK_BUILD_CORE_UNIT_TESTS "Build core unit tests" ON)
 
 option(RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION "Build Windows Camera Face Recognition Test System" ON)
 option(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE "Build Windows Local Web Service (no Win32 UI)" ON)
-option(RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION_UI "Build legacy Win32 UI app (rollback only)" OFF)
 
 # ── MPP 检测 ──────────────────────────────────────
 if(RK_ENABLE_MPP)
@@ -91,7 +90,7 @@ set(RK_COMMON_DEFS RK_HAVE_MPP=${RK_HAVE_MPP} RK_HAVE_QUALCOMM=${RK_HAVE_QUALCOM
 # Collect non-test engine target names for per-target include/dep application
 set(RK_ENGINE_TARGETS
     core_unit_tests rk3288_cli opencv_verify_cli native-lib
-    win_local_service win_camera_face_recognition
+    win_local_service
     face_infer_unit_tests ncnn_precision_test
     inference_bench_cli win_face_eval_cli win_face_bench_cli win_replay_export_cli
     win_unit_tests win_face_database_perf
@@ -174,6 +173,9 @@ if(NOT RK_SKIP_OPENCV)
 # Native Executable (CLI) for RK3288 (and Host Testing)
 add_executable(rk3288_cli
     "src/cpp/main.cpp"
+    "src/cpp/cli/cmd_analyze.cpp"
+    "src/cpp/cli/cmd_face_infer.cpp"
+    "src/cpp/cli/cmd_baseline.cpp"
     ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES} ${RK_PIPELINE_SOURCES}
     "src/win/src/FaceDetector.cpp"
     "src/win/src/LbphEmbedder.cpp"
@@ -252,7 +254,8 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
         target_compile_options(face_infer_unit_tests PRIVATE /utf-8)
     endif()
     target_compile_definitions(face_infer_unit_tests PRIVATE
-            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>
+            RK_ENABLE_TEST_SEAMS)
     if(WIN32)
         target_compile_definitions(face_infer_unit_tests PRIVATE
             NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
@@ -346,6 +349,8 @@ if(NOT ANDROID)
         "tests/cpp/test_scrfd_ncnn_adapter.cpp"
         "tests/cpp/test_frame_transform.cpp"
         "tests/cpp/test_platform.cpp"
+        "tests/cpp/test_camera_format_enumeration.cpp"
+        "tests/cpp/test_scoped_handles.cpp"
         "src/win/src/JsonLite.cpp"
         "src/win/src/Platform.cpp"
         "src/win/src/PlatformNet.cpp"
@@ -358,6 +363,19 @@ if(NOT ANDROID)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win)
+    # JNI 异常行为测试需要 jni.h；仅在配置时提供 JDK 头的环境启用（CI 由 setup-java 提供）。
+    if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
+        target_sources(core_gtest_tests PRIVATE "tests/cpp/test_jni_exception_handling.cpp")
+        if(WIN32)
+            target_include_directories(core_gtest_tests PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
+        else()
+            target_include_directories(core_gtest_tests PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
+        endif()
+    else()
+        message(STATUS "JNI host test disabled: cross-compiling or JAVA_HOME/include/jni.h not found (JNI exception coverage absent)")
+    endif()
     if(MSVC)
         target_compile_options(core_gtest_tests PRIVATE /utf-8)
     endif()
@@ -435,6 +453,54 @@ if(NOT ANDROID)
             --gtest_filter=EngineTest.DISABLED_RunReentryFromEmitGateReturnsImmediately
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(engine_run_reentry_behavior PROPERTIES TIMEOUT 15)
+
+    # JNI 引擎包装层异常路径探针：以宿主 JNI 函数表驱动 engine.cpp，仅需 JDK 头。
+    # 与 core_gtest_tests 分开成独立可执行（探针自带 main 与 JNI 全局桩）。
+    if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
+        add_executable(jni_engine_exception_probe
+            "tests/cpp/jni_engine_exception_probe.cpp"
+            "src/win/src/JsonLite.cpp"
+            "src/win/src/Platform.cpp"
+            "src/win/src/PlatformNet.cpp"
+            ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
+            ${RK_PIPELINE_SOURCES}
+            "src/win/src/DnnSsdFaceDetector.cpp" "src/win/src/FaceDetector.cpp"
+            "src/win/src/LbphEmbedder.cpp")
+        if(WIN32)
+            target_sources(jni_engine_exception_probe PRIVATE "src/win/src/WinCrypto.cpp")
+        endif()
+        target_include_directories(jni_engine_exception_probe PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
+        if(WIN32)
+            target_include_directories(jni_engine_exception_probe PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
+        else()
+            target_include_directories(jni_engine_exception_probe PRIVATE
+                "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
+        endif()
+        target_compile_definitions(jni_engine_exception_probe PRIVATE
+            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+        if(MSVC)
+            target_compile_options(jni_engine_exception_probe PRIVATE /utf-8)
+        endif()
+        if(WIN32)
+            target_compile_definitions(jni_engine_exception_probe PRIVATE
+                NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
+            target_link_libraries(jni_engine_exception_probe ws2_32 bcrypt crypt32)
+        endif()
+        target_link_libraries(jni_engine_exception_probe ${RK_OPENCV_FULL_LIBS})
+        if(RK_HAVE_NCNN AND RK_NCNN_TARGET)
+            target_link_libraries(jni_engine_exception_probe ${RK_NCNN_TARGET})
+        endif()
+        add_test(NAME jni_engine_exception_probe COMMAND jni_engine_exception_probe
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    else()
+        message(STATUS "jni_engine_exception_probe disabled: cross-compiling or JAVA_HOME/include/jni.h not found")
+    endif()
 
     # win_unit_tests contains GTest files (test_http_faces_server.cpp), need GTest::gtest (no _main to avoid main() conflict)
     if(WIN32 AND TARGET win_unit_tests AND TARGET GTest::gtest)

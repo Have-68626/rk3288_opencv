@@ -86,18 +86,27 @@ const routeSpy = vi.hoisted(() => ({
 
 // antd 重组件（ConfigProvider/message/Spin/theme/locale）在无 jsdom 环境不可渲染，
 // mock 为透传/空实现（ErrorBoundary 仅异常时渲染 Result/Button，此处提供空实现即可）。
-vi.mock('antd', () => ({
-  ConfigProvider: ({ children }: { children?: unknown }) => children,
-  message: {
-    loading: () => () => {},
-    success: () => {},
-    error: () => {},
-  },
-  Spin: () => null,
-  Button: ({ children }: { children?: unknown }) => children,
-  Result: () => null,
-  theme: { darkAlgorithm: {}, defaultAlgorithm: {} },
-}))
+// ConfigProvider 显式模拟 antd@5 的条件包裹语义：locale 从 undefined 变为对象时，
+// 子节点类型由 children 切换为 LocaleProvider，React 会卸载并重挂载整棵路由树。
+vi.mock('antd', async () => {
+  const React = await import('react')
+  function MockLocaleProvider({ children }: { children?: unknown }) {
+    return React.createElement(React.Fragment, null, children as never)
+  }
+  return {
+    ConfigProvider: ({ children, locale }: { children?: unknown; locale?: unknown }) =>
+      locale ? React.createElement(MockLocaleProvider, null, children as never) : children,
+    message: {
+      loading: () => () => {},
+      success: () => {},
+      error: () => {},
+    },
+    Spin: () => null,
+    Button: ({ children }: { children?: unknown }) => children,
+    Result: () => null,
+    theme: { darkAlgorithm: {}, defaultAlgorithm: {} },
+  }
+})
 vi.mock('antd/locale/en_US', () => ({ default: {} }))
 vi.mock('antd/locale/zh_CN', () => ({ default: {} }))
 
@@ -362,6 +371,18 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
     expect(m.hash()).toBe('#/')
   })
 
+  // 回归：antd locale 异步到达时，ConfigProvider 由「无 locale」切到「有 locale」。
+  // 若 App 以 undefined 起步，antd@5 会在 locale 到来后插入 LocaleProvider，导致
+  // HashRouter/SplashPage 整棵重挂载、did ref 重置并双发 GET /api/v1/settings。
+  it('locale 异步到达不重挂载路由树（SplashPage 仅渲染一次）', async () => {
+    await mountApp('/')
+    // 多冲刷几轮微任务，确保动态 import('antd/locale/zh_CN') 的 then 已执行。
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    expect(routeSpy.splash).toHaveBeenCalledTimes(1)
+  })
+
   it('hash=#/home 渲染 HomePage', async () => {
     const m = await mountApp('/home')
     expect(routeSpy.home).toHaveBeenCalledTimes(1)
@@ -416,9 +437,10 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
   // P3-4a：CVE-2026-40181 原语钉住 —— 直接调用 useNavigate()('//evil.example')，
   // 不经 App 路由/兜底（该回归用例覆盖的是"应用第二道防线"，本用例钉的是"原语本体"）。
   // 探针路由镜像 App 的兜底（* → <Navigate to="/" replace />）：navigate 收到
-  // `//` 协议相对路径时，修复版本（6.30.4+）将其视为站内 pathname（hash 历史以
-  // fragment 承载），再由兜底归一为 #/；若 react-router 降级 <6.30.4，navigate 会把
-  // `//evil.example` 当协议相对外部 URL 逃逸（桩模拟真实浏览器：href 变为外部源）→ RED。
+  // `//` 协议相对路径时，6.30.4 将其视为站内 pathname（hash 历史以 fragment 承载），
+  // 而 v7（7.18.7）的 validateNavigationTarget 更严格地直接拒绝并抛出
+  // `Error: External navigation is not allowed`；两种实现均不得把 location 带出站内
+  // （若回退至有漏洞版本将把 `//evil.example` 当协议相对外部 URL 逃逸 → href 变为外部源 → RED）。
   it('useNavigate 原语：navigate("//evil.example") 不得离开站内（CVE-2026-40181 本体）', async () => {
     const env = installHashEnvironment('/')
     const container = env.makeContainer()
@@ -436,13 +458,20 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
       )
     })
     expect(navigate).not.toBeNull()
+    let caught: unknown = null
     await act(async () => {
-      navigate!('//evil.example')
+      try {
+        navigate!('//evil.example')
+      } catch (err) {
+        caught = err
+      }
     })
     await act(async () => {})
     await act(async () => {})
-    // 判别点：hash 被兜底归一为站内 #/，href 始终停留在 http://localhost ——
-    // 原语不得把 location 带出站内（协议相对逃逸时 href 为外部源，下列断言 RED）。
+    // 判别点：v7 严格抛出 External navigation is not allowed 阻断外部跳转，
+    // 且 hash 与 href 始终停留在站内 http://localhost/#/。
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).message).toMatch(/External navigation is not allowed/i)
     expect(env.hash()).toBe('#/')
     expect(env.href()).toMatch(/^http:\/\/localhost\//)
     expect(env.href()).not.toContain('evil.example')
@@ -453,5 +482,9 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
   // 原语用例仍可能不 RED，但本用例直接断言安装版本 ≥ 6.30.4 即 RED。
   it('react-router-dom 安装版本 ≥ 6.30.4（CVE-2026-40181 修复版）', () => {
     expect(versionAtLeast(reactRouterDomPkg.version, '6.30.4')).toBe(true)
+  })
+
+  it('react-router-dom 安装版本 ≥ 7.18.3（GHSA-x8j4-g9rr-8j87 修复版）', () => {
+    expect(versionAtLeast(reactRouterDomPkg.version, '7.18.3')).toBe(true)
   })
 })

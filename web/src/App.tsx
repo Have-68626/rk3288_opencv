@@ -1,11 +1,10 @@
-import { lazy, Suspense } from 'react'
-import { ConfigProvider, message, Spin, theme } from 'antd'
-import enUS from 'antd/locale/en_US'
-import zhCN from 'antd/locale/zh_CN'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { ConfigProvider, Spin, theme } from 'antd'
+import type { Locale } from 'antd/es/locale'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { SplashPage } from './app/pages/SplashPage'
-import { AppStoreProvider, setNotify, useAppStore } from './app/state/AppStore'
+import { AppStoreProvider, useAppStore } from './app/state/AppStore'
 import { ErrorBoundary } from './app/ui/ErrorBoundary'
 import { MainLayout } from './app/ui/MainLayout'
 
@@ -25,6 +24,12 @@ const SettingsPage = lazy(() =>
 const FacesPage = lazy(() =>
   import('./app/pages/FacesPage').then((m) => ({ default: m.FacesPage })),
 )
+
+// 首帧占位 locale：antd 的 ConfigProvider 仅在 locale 为 truthy 时才插入
+// LocaleProvider。若这里从 undefined 起步，异步语言包到达时子节点类型切换会让
+// HashRouter/SplashPage 整棵重挂载（did ref 重置、settings 双发）。
+// locale.locale 为空串时 antd useLocale 原生回退 en_US，且不引入额外语言包。
+const EMPTY_LOCALE = { locale: '' } as Locale
 
 // 懒加载 fallback：全屏居中 antd Spin（避免白屏闪烁）
 function RouteFallback() {
@@ -52,6 +57,26 @@ function AntdAndRouteRoot() {
 
 function AntdAndRouteInner() {
   const { prefs } = useAppStore()
+  // antd locale 动态加载：顶层静态 import 会把 en_US/zh_CN 两份语言包都钉进首屏 chunk。
+  // 用预加载 + 取消门：语言快速切换时，迟到的旧语言结果不得覆盖新选择。
+  const [locale, setLocale] = useState<Locale>(EMPTY_LOCALE)
+
+  useEffect(() => {
+    let cancelled = false
+    const load = prefs.language === 'en-US'
+      ? import('antd/locale/en_US')
+      : import('antd/locale/zh_CN')
+    load
+      .then((m) => {
+        if (!cancelled) setLocale(m.default)
+      })
+      .catch(() => {
+        // 语言包加载失败时保持 antd 默认（英文）locale，不影响功能。
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [prefs.language])
 
   const resolvedThemeMode =
     prefs.theme === 'system'
@@ -60,16 +85,10 @@ function AntdAndRouteInner() {
         : 'light'
       : prefs.theme
 
-  return (
-    <ConfigProvider
-      locale={prefs.language === 'en-US' ? enUS : zhCN}
-      theme={{
-        algorithm:
-          resolvedThemeMode === 'dark'
-            ? theme.darkAlgorithm
-            : theme.defaultAlgorithm,
-      }}
-    >
+  // 路由子树与主题/locale 无关：用 useMemo 固定元素身份，使 locale 异步到达时 React 直接
+  // bail out、不重渲染整个路由树（首屏 SplashPage 的挂载/渲染次数保持稳定，路由回归用例按此计数）。
+  const routedApp = useMemo(
+    () => (
       <HashRouter>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
@@ -88,16 +107,26 @@ function AntdAndRouteInner() {
           </Routes>
         </Suspense>
       </HashRouter>
+    ),
+    [],
+  )
+
+  return (
+    <ConfigProvider
+      locale={locale}
+      theme={{
+        algorithm:
+          resolvedThemeMode === 'dark'
+            ? theme.darkAlgorithm
+            : theme.defaultAlgorithm,
+      }}
+    >
+      {routedApp}
     </ConfigProvider>
   )
 }
 
 export default function App() {
-  setNotify({
-    loading: (msg: string) => message.loading(msg, 0),
-    success: (msg: string) => message.success(msg),
-    error: (msg: string) => message.error(msg),
-  })
   return (
     <AppStoreProvider>
       <AntdAndRouteRoot />

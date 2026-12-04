@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-21
+as_of=2026-12-03
 -->
 
 # 本地测试套件统筹
@@ -121,7 +121,7 @@ python scripts/run-test-suites.py run --suite windows `
 
 scripts/record-ci-result.py的start/finish用于CI运行前后快照，保存真实退出码、JUnit或LCOV身份及Step Summary；缺失、空白或未改变证据不算通过。workflow保留E2E非阻断策略，页面状态与最终job阻断性质分别解释。
 
-增量工程检查使用`python scripts/check-raii-violations.py --changed --base HEAD`及`git diff --check`。不带--changed时扫描跟踪C++文件；旧sh入口转发同一Python实现。词法规则只覆盖ANativeWindow与AndroidBitmap锁族及指定封装类体，不展开宏、追踪别名或证明open/close配对；全仓扫描通过不等于全部RAII契约完成。规则尚未作为新CI静态门禁。
+增量工程检查使用`python scripts/check-raii-violations.py --changed --base HEAD`及`git diff --check`。不带--changed时扫描跟踪C++文件；旧sh入口转发同一Python实现。词法规则覆盖4个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`）及指定封装类体，不展开宏、追踪别名或证明资源配对与生命周期；全仓扫描通过不等于全部RAII契约完成。规则已在`repo-hygiene`以非阻断step运行，稳定后再授权转门禁。
 
 执行器在启动前对本次短TEMP进行UTF-8写读检查，只删除自身探针文件。环境和协调边界异常保留类型、errno、winerror及阶段，不写异常正文或环境全集。卫生目录缓存分别限于一次只读盘点或scan规则展开，不缓存文件stat；clean/restore及后续快照重新读盘，不共享过期缓存。
 
