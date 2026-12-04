@@ -134,6 +134,7 @@ inline std::vector<CameraFormat> buildCameraFormats(const std::wstring& subtype,
     };
 
     auto addForSize = [&](int width, int height) {
+        if (width <= 0 || height <= 0) return;
         std::vector<int> fpsList;
         if (source.enumInterval) {
             for (unsigned index = 0;; ++index) {
@@ -168,7 +169,9 @@ inline std::vector<CameraFormat> buildCameraFormats(const std::wstring& subtype,
     FrameSize first;
     if (source.enumSize && source.enumSize(0, first)) {
         if (first.type == FrameSizeType::Discrete) {
-            for (unsigned index = 0;; ++index) {
+            // index 0 已由上面的 first 取得，直接消费，避免重复触发驱动往返。
+            addForSize(first.width, first.height);
+            for (unsigned index = 1;; ++index) {
                 FrameSize size;
                 if (!source.enumSize(index, size)) break;
                 addForSize(size.width, size.height);

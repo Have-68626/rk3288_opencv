@@ -112,10 +112,13 @@ std::vector<CameraFormat> readFormats(int fd, std::uint32_t pixelFormat, const s
         out = mapInterval(interval);
         return true;
     };
-    source.current = [fd](int& width, int& height, int& fps) {
+    source.current = [fd, pixelFormat](int& width, int& height, int& fps) {
         v4l2_format format{};
         format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
         if (xioctl(fd, VIDIOC_G_FMT, &format) != 0) return false;
+        // G_FMT 返回的是设备当前格式；若与正在枚举的 pixelFormat 不一致，
+        // 不能把它的分辨率/帧率挂到当前格式名下。
+        if (format.fmt.pix.pixelformat != pixelFormat) return false;
         width = static_cast<int>(format.fmt.pix.width);
         height = static_cast<int>(format.fmt.pix.height);
         fps = 0;
@@ -132,14 +135,27 @@ std::vector<CameraFormat> readFormats(int fd, std::uint32_t pixelFormat, const s
 }
 
 void appendFormats(int fd, std::vector<CameraFormat>& out) {
-    v4l2_fmtdesc desc{};
-    desc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    for (desc.index = 0; xioctl(fd, VIDIOC_ENUM_FMT, &desc) == 0; ++desc.index) {
+    for (unsigned index = 0;; ++index) {
+        // 每轮重新清零：V4L2 UAPI 要求 reserved 等保留字段为 0。
+        v4l2_fmtdesc desc{};
+        desc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        desc.index = index;
+        if (xioctl(fd, VIDIOC_ENUM_FMT, &desc) != 0) break;
         const std::wstring subtype = fourccToWide(desc.pixelformat);
         auto formats = readFormats(fd, desc.pixelformat, subtype);
         out.insert(out.end(), std::make_move_iterator(formats.begin()),
                    std::make_move_iterator(formats.end()));
     }
+    if (!out.empty()) return;
+
+    // 某些驱动不支持 ENUM_FMT：按设备当前实际像素格式做一次兜底。
+    v4l2_format format{};
+    format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (xioctl(fd, VIDIOC_G_FMT, &format) != 0) return;
+    const std::uint32_t pixelFormat = format.fmt.pix.pixelformat;
+    auto formats = readFormats(fd, pixelFormat, fourccToWide(pixelFormat));
+    out.insert(out.end(), std::make_move_iterator(formats.begin()),
+               std::make_move_iterator(formats.end()));
 }
 
 #if RK_WIN_HAS_OPENCV
@@ -256,16 +272,21 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         }
         if (!fd) {
             const int savedErrno = errno;
-            rklog::logWarn("CameraSource", __func__,
-                           "skip " + path.string() + " open failed errno=" + std::to_string(savedErrno));
+            // /dev/video0..63 中不存在的节点是常态，不打印告警避免刷屏。
+            if (savedErrno != ENOENT) {
+                rklog::logWarn("CameraSource", __func__,
+                               "skip " + path.string() + " open failed errno=" + std::to_string(savedErrno));
+            }
             continue;
         }
 
         v4l2_capability capability{};
         if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) {
             const int savedErrno = errno;
-            rklog::logWarn("CameraSource", __func__,
-                           "skip " + path.string() + " QUERYCAP failed errno=" + std::to_string(savedErrno));
+            if (savedErrno != ENOENT) {
+                rklog::logWarn("CameraSource", __func__,
+                               "skip " + path.string() + " QUERYCAP failed errno=" + std::to_string(savedErrno));
+            }
             continue;
         }
         // 声明了 DEVICE_CAPS 时以 device_caps 为准（顶层 capabilities 可能是全能力合集）；

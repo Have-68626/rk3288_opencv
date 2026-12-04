@@ -248,4 +248,41 @@ TEST(CameraFormatEnumeration, RetryOnEintrDoesNotRetryOtherErrors) {
     EXPECT_EQ(calls, 1);
 }
 
+TEST(CameraFormatEnumeration, DiscreteSizeDoesNotCallIndexZeroTwice) {
+    std::vector<unsigned> sizeCalls;
+    FrameFormatSource source;
+    source.enumSize = [&](unsigned index, FrameSize& out) {
+        sizeCalls.push_back(index);
+        if (index >= 2) return false;
+        out = discreteSize(index == 0 ? 640 : 1280, index == 0 ? 480 : 720);
+        return true;
+    };
+    source.enumInterval = [](unsigned index, int, int, FrameInterval& out) {
+        if (index != 0) return false;
+        out = discreteInterval(1, 30);
+        return true;
+    };
+    buildCameraFormats(L"YUYV", source);
+    EXPECT_EQ(std::count(sizeCalls.begin(), sizeCalls.end(), 0u), 1)
+        << "index 0 只能枚举一次，不得为取 first 重复调用";
+}
+
+TEST(CameraFormatEnumeration, NonPositiveSizeSkipsIntervalEnumeration) {
+    int intervalCalls = 0;
+    FrameFormatSource source;
+    source.enumSize = [](unsigned index, FrameSize& out) {
+        if (index != 0) return false;
+        out = discreteSize(0, 480); // 非法宽度
+        return true;
+    };
+    source.enumInterval = [&](unsigned, int, int, FrameInterval& out) {
+        ++intervalCalls;
+        out = discreteInterval(1, 30);
+        return true;
+    };
+    const auto formats = buildCameraFormats(L"YUYV", source);
+    EXPECT_EQ(intervalCalls, 0);
+    EXPECT_TRUE(formats.empty());
+}
+
 }  // namespace
