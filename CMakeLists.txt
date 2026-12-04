@@ -364,7 +364,7 @@ if(NOT ANDROID)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win)
     # JNI 异常行为测试需要 jni.h；仅在配置时提供 JDK 头的环境启用（CI 由 setup-java 提供）。
-    if(DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
+    if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
         target_sources(core_gtest_tests PRIVATE "tests/cpp/test_jni_exception_handling.cpp")
         if(WIN32)
             target_include_directories(core_gtest_tests PRIVATE
@@ -374,7 +374,7 @@ if(NOT ANDROID)
                 "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
         endif()
     else()
-        message(STATUS "JNI host test disabled: JAVA_HOME/include/jni.h not found (JNI exception coverage absent)")
+        message(STATUS "JNI host test disabled: cross-compiling or JAVA_HOME/include/jni.h not found (JNI exception coverage absent)")
     endif()
     if(MSVC)
         target_compile_options(core_gtest_tests PRIVATE /utf-8)
@@ -456,7 +456,7 @@ if(NOT ANDROID)
 
     # JNI 引擎包装层异常路径探针：以宿主 JNI 函数表驱动 engine.cpp，仅需 JDK 头。
     # 与 core_gtest_tests 分开成独立可执行（探针自带 main 与 JNI 全局桩）。
-    if(DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
+    if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
         add_executable(jni_engine_exception_probe
             "tests/cpp/jni_engine_exception_probe.cpp"
             "src/win/src/JsonLite.cpp"
@@ -491,9 +491,6 @@ if(NOT ANDROID)
             target_compile_definitions(jni_engine_exception_probe PRIVATE
                 NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
             target_link_libraries(jni_engine_exception_probe ws2_32 bcrypt crypt32)
-        elseif(NOT CMAKE_CROSSCOMPILING)
-            find_package(OpenSSL REQUIRED)
-            target_link_libraries(jni_engine_exception_probe OpenSSL::Crypto)
         endif()
         target_link_libraries(jni_engine_exception_probe ${RK_OPENCV_FULL_LIBS})
         if(RK_HAVE_NCNN AND RK_NCNN_TARGET)
@@ -502,7 +499,7 @@ if(NOT ANDROID)
         add_test(NAME jni_engine_exception_probe COMMAND jni_engine_exception_probe
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     else()
-        message(STATUS "jni_engine_exception_probe disabled: JAVA_HOME/include/jni.h not found")
+        message(STATUS "jni_engine_exception_probe disabled: cross-compiling or JAVA_HOME/include/jni.h not found")
     endif()
 
     # win_unit_tests contains GTest files (test_http_faces_server.cpp), need GTest::gtest (no _main to avoid main() conflict)
