@@ -8,7 +8,7 @@ as_of=2026-12-04
 
 > **基线与现状口径（三层对齐）**：
 > 1. **初始盘点基线**：`25ed275`（PR #499 后 `master`）；原工作分支 `docs/linux-alignment-2026-11-06`（`2746896`）相对 `25ed275` 领先 **5** 笔提交（`ea362a0`、`0196736`、`ecd7292`、`20ea576`、`2746896`），已通过 PR #500 squash 合入 `origin/master`（`f94e67a`，故 `2746896` 非 `f94e67a` 祖先）。
-> 2. **当前执行进度（PR #501 `feat/tech-debt-stage4-6` @ `7a4de8a`）**：基于 `origin/master`（`f94e67a`）已在 PR #501 累计交付 **31** 笔提交——`Stage 1`（`a458f22`～`9ec850d`）、`Stage 2`（`44a02ec`～`eb4708a`）、`Stage 3 + SEC-15`（`e98bb70`、`617511a`）、`Stage 4`（`8d06dbd`～`1a54533`）、`Stage 5` 代码/脚本/部分 CI 门禁（`e0f6b86`～`d5ee945`）、`Stage 6`（`46760f2`～`7ed1297`）以及 PR 收口（`31197b4` 补 `win_face_database_perf` 链接并升级 `react-router-dom`、`80d2374`～`7a4de8a` 的 RAII/JNI 门禁与 V4L2/ODR/JNI 异常修复）。本批已推送至 PR；**未完结边界为 `Task 5a` 实机 Linux/ARM 与 systemd 验收（缺硬件阻塞）、`linux`/`linux-arm-cross`/Web E2E 后续转正与 `§4` 长期跨子系统架构演进**。
+> 2. **当前执行进度（PR #501 `feat/tech-debt-stage4-6` @ `74d1e67`（C1–C6 已提交））**：基于 `origin/master`（`f94e67a`）已在 PR #501 累计交付 **37** 笔提交——`Stage 1`（`a458f22`～`9ec850d`）、`Stage 2`（`44a02ec`～`eb4708a`）、`Stage 3 + SEC-15`（`e98bb70`、`617511a`）、`Stage 4`（`8d06dbd`～`1a54533`）、`Stage 5` 代码/脚本/部分 CI 门禁（`e0f6b86`～`d5ee945`）、`Stage 6`（`46760f2`～`7ed1297`）以及 PR 收口（`31197b4` 补 `win_face_database_perf` 链接并升级 `react-router-dom`、`80d2374`～`d3081b5` 的 RAII/JNI 门禁与 V4L2/ODR/JNI 异常修复）。C1–C6 收口修复已提交（`67839bf`～`74d1e67`）；**未完结边界为 `Task 5a` 实机 Linux/ARM 与 systemd 验收（缺硬件阻塞）、`linux`/`linux-arm-cross`/Web E2E 后续转正与 `§4` 长期跨子系统架构演进**。
 > 3. **图谱与粒度声明**：`graphify-out/GRAPH_REPORT.md` 已随 `73ce658` 更新至 `96528dca`（较 `HEAD` 的增量变化仍须对照现行源码复核）。微任务粒度**默认 ≤ 5 个核心源码文件；跨域微任务在对应任务卡内显式列全 Allowlist 并注明理由**。
 >
 > **总体排期（并行轨道见 §2）**：`Stage 0 [已完成]` → `Stage 1 [已完成]` → `Stage 2 [已完成]` → `Stage 3 [已完成 + PR #501 漏洞补修]` → `Stage 4 [已完成 + PR #501 链接补修]` → `Stage 5 [代码/工具链/JNI+CLI 门禁已完成；Task 5a 实机未验收]` → `Stage 6 [已完成 + 文档收口]` → `§4（长期跨子系统架构演进，待单独立项）`。
@@ -195,9 +195,9 @@ flowchart TD
 
 ## 3. 已完成登记表与分阶段归档记录
 
-### 3.0 已完成任务与门禁修复登记表（PR #501 `feat/tech-debt-stage4-6` @ `7ed1297` + 待合入补修）
+### 3.0 已完成任务与门禁修复登记表（PR #501 `feat/tech-debt-stage4-6` @ `74d1e67`）
 
-> `Stage 0`（PR #500）及下方 **26 笔** PR #501 提交 + 本批工作区 CI 修复构成完整 Stage 1–6 执行账本，**禁止重复执行已完成卡片**。
+> `Stage 0`（PR #500）及下方 **37 笔** PR #501 提交，构成完整 Stage 1–6 执行账本，**禁止重复执行已完成卡片**。
 
 | 阶段/任务 | 提交 SHA | 核心变更与验收备忘 |
 |---|---|---|
@@ -228,7 +228,8 @@ flowchart TD
 | `Task 6.1` | `46760f2` | 2 文件：消除 `CHANGELOG.md` 与 `CREDITS.md` 真实失效 `refpath` 告警 |
 | `Task 6.2` | `bbf05aa` | 17 文件：归档 7 份 2026-07 快照与 4 份已完结 2026-10 计划至 `docs/plans/archive/`，同步 `docs/index.md` 与入链 |
 | `Task 6.3` | `7ed1297` | 7 文件：更新 `capability-matrix.md`、`deploy_and_rollback.md`、`face-db-encryption.md`、`architecture.md`、`feature_parity.md`、`config.schema.json`、`openapi.yaml` 下线旧 Win UI 并固化分母 4 口径 |
-| `PR #501 CI 修复与文档收口` | 待提交（当前工作区） | 补 `cmake/windows.cmake` `win_face_database_perf` `NativeLog.cpp`；升级 `web/package.json` `react-router-dom@^7.18.7` 修 `GHSA-x8j4-g9rr-8j87` 并同步 `vite.config.ts`/`App.routes.test.tsx`（锁文件与 `webroot/` 待 Windows PowerShell 刷新验证）；收口本计划、`AGENTS.md` 与 `ARCHITECTURE.md` |
+| `PR #501 CI 修复与文档收口` | `31197b4`～`d3081b5` | `31197b4` 补 `cmake/windows.cmake` `win_face_database_perf` 的 `NativeLog.cpp` 并升级 `react-router-dom@^7.18.7` 修 `GHSA-x8j4-g9rr-8j87`；`80d2374`～`d3081b5` 完成 RAII/JNI 门禁、as_of 审计、V4L2/ODR/JNI 异常修复与文档收口 |
+| `PR #501 收口 C1–C6` | `67839bf`、`9f43768`、`a1e8f28`、`2dd24e4`、`28000a6`、`74d1e67` | Web 首帧 Locale 占位、V4L2 ENOENT/G_FMT/枚举边界、RAII 五类漏报、JNI OOM/明文顺序与 Scoped 自重置、asof-drift 缓存与 HEAD^ 回退、CMake 交叉编译 JDK/冗余 OpenSSL 清理 |
 
 ---
 
@@ -357,14 +358,14 @@ flowchart TD
 
 ---
 
-### Stage 6：文档治理与卫生处置专项（归档卡 `[已完成 @ 46760f2～7ed1297 + 本批文档收口]`）
+### Stage 6：文档治理与卫生处置专项（归档卡 `[已完成 @ 46760f2～d3081b5 + C1–C6 收口]`）
 
 - **已完成子项**：
   1. **`Task 6.1 [已完成 @ 46760f2]`**：已清理 `CHANGELOG.md` 与 `CREDITS.md` 真实失效 `refpath`（例如将上游 ncnn 的 paramdict 实现改为普通文字引用，不再带本仓库反引号路径前缀）。
   2. **`Task 6.2 [已完成 @ bbf05aa]`**：已将 7 份 2026-07 `snapshot` 计划与 4 份已完结 2026-10 计划移入 `docs/plans/archive/`，并同步 `docs/index.md`、`DEVELOP.md`、`docs/guides/build-coordination.md` 等入链，根目录保留 11 份计划文件（含本文件）。
   3. **`Task 6.3 [已完成 @ 7ed1297 + 本批收口]`**：`7ed1297` 已更新 `docs/capability-matrix.md`、`docs/security/face-db-encryption.md`、`docs/windows-web-spa/architecture.md`、`docs/windows-web-spa/feature_parity.md`、`docs/guides/windows-service/deploy_and_rollback.md`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`，移除旧 Win UI 入口并固化 3 核心 + 1 预留分母 4 口径；本批同步完成 `AGENTS.md`、`docs/architecture/ARCHITECTURE.md` 与本计划文档收口，全量 `docs-sync-audit` 维持 `high: 0, medium: 0` 且本计划 `refpath` 告警归零。
-- **PR #501 联动补修（待提交与本机 Windows 验收）**：
-  - `web/package.json`、`web/vite.config.ts`、`web/src/__tests__/App.routes.test.tsx`：升级 `react-router-dom` 至 `^7.18.7` 修复 `GHSA-x8j4-g9rr-8j87`（High）并同步分块及回归断言；需在 Windows 原生 PowerShell 运行 `pnpm -C web install`（刷新 `web/pnpm-lock.yaml`）、等价 `pnpm audit` 门禁、`lint`、`test`、`build`（刷新 `src/win/app/webroot/`）及 `bundle:check` 后与 `cmake/windows.cmake` 及本批 3 份文档收口一并提交。
+- **PR #501 联动补修（已提交 `31197b4`～`d3081b5`，Windows 本机验证通过）**：
+  - `web/package.json`、`web/vite.config.ts`、`web/src/__tests__/App.routes.test.tsx`：`31197b4` 升级 `react-router-dom` 至 `^7.18.7` 修复 `GHSA-x8j4-g9rr-8j87`（High）；随后在 Windows PowerShell 完成 `pnpm install`、audit、`lint`、`test`、`build`（刷新 `src/win/app/webroot/`）与 `bundle:check`，并与 `cmake/windows.cmake` 及文档收口一并提交。
 
 ---
 
@@ -378,3 +379,5 @@ flowchart TD
 | **`P-ARCH-02` JSON 与日志重复建设** | 引入新第三方 JSON 库（增加供应链/编译/许可审查成本），或强行跨 C++/Java 共享同一日志库 | **先在 C++ 内部收敛**：待服务层稳定后，将现有无外部依赖的 `JsonLite` 下沉至 `src/cpp/` 替代手写 JSON 解析；Android 侧在 `MainActivity.JsonText` 独立后评估切向内置 `org.json.JSONObject`。日志保持三端门面，以静态门禁封堵 `cerr`/`cout`/`printStackTrace` 旁路 |
 | **`P-ARCH-03` 配置多处镜像与伪开关** | 人工持续同步四处文档与代码 | **单一事实源 + 契约校验**：将 `acceleration.enableLibyuv` 等伪开关在 Schema/Web UI 显式降级为只读状态展示（或移除可写项）；以 `docs/windows-web-spa/config.schema.json` 为唯一事实源，扩展 `config-contract.test.js` 自动校验前后端字段对齐 |
 | **`P-ARCH-04` `src/win/` 命名倒挂** | 当前直接重命名 `src/win/` → `src/service/`（会与 Stage 4/5 大量改动冲突并失效历史链接） | **稳定后双步迁移**：待 Linux 实机验收（`Stage 5a`）与文档归档（`Stage 6`）完成后，先引入 `rk_service` 命名空间别名与过渡头，再分批迁移目录并同步更新 CMake 与文档索引 |
+
+> 后续执行：PR #501 收口与 Post-Stage 6 演进见 [2026-12-04 执行手册](2026-12-04-pr501-closure-and-post-stage6-evolution-plan.md)。

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-12-03
+as_of=2026-12-04
 -->
 
 # RK3288 OpenCV 架构契约
@@ -116,14 +116,9 @@ ArcFaceEmbedder::embedAlignedFaceBgr(
     const EmbedParams& params) noexcept;
 ```
 
-### 待改造
-
-| 位置 | 当前模式 | 目标模式 |
-|------|----------|----------|
-| `BioAuth::verifyMulti()` | `bool` + 输出参数 | `Result<AuthOutcome>` |
-
 ### 已合规（无需修改）
 
+- `BioAuth::verifyMulti()` — `9ec850d` 起返回 `AuthOutcome` 结构体，不再使用 `bool` + 输出参数（未引入 `Result<T>` 模板，按现行形态登记）
 - `Config.h` — header-only 编译期常量，无运行时加载，无异常抛出
 - `ArcFaceEmbedder::embedAlignedFaceBgr()` — 返回 `std::optional`，符合规范
 
@@ -151,7 +146,10 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 | 位置 | 问题 | 目标 |
 |------|------|------|
 | 单图边界 `FaceInferRequest` / `FaceInferOutcome` / `runFaceInferOnce` | 旧文档按不存在的具体类公共方法计数，须按现行数据/函数边界复核 | 依据实际调用者评估接口隔离，不先假定必须新增类 |
-| `Engine` 类 | 公共头文件暴露初始化顺序依赖 | 增加 `Engine::Options` 配置对象 |
+
+### 已合规（无需修改）
+
+- `Engine` 类 — `9ec850d` 起提供 `Engine::Options` 配置对象，初始化顺序依赖收口到该结构
 
 ---
 
@@ -159,11 +157,11 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 | 契约 | 违规数 | 修复状态 |
 |------|--------|----------|
-| #1 RAII 资源封装 | 0 处（覆盖 `ANativeWindow`/`AndroidBitmap`、`fopen/fclose`、`open/close`、`socket` 四族词法检查；`allocate/free`、`begin/end` 待覆盖） | 四族已收口（#444 + Stage 1/4/5c） |
+| #1 RAII 资源封装 | 0 处（覆盖 `ANativeWindow`/`AndroidBitmap`、`fopen/fclose`、`open/close`、`socket` 四族词法检查；`allocate/free`、`begin/end` 待覆盖） | 四个词法族已清零，不代表契约 #1 整体闭环（#444 + Stage 1/4/5c） |
 | #2 纯函数管线 | 1 处 (P1) | 待修复 |
 | #3 原子状态提交 | 2 处 (P1) | 待修复 |
-| #4 错误通道 | 2 处 (P1) | 待修复 |
-| #5 接口隔离与符号隐藏 | 待复核（旧类计数失效） | 待修复；不据符号订正宣称已闭环 |
+| #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
+| #5 接口隔离与符号隐藏 | 1 处待复核（`FaceInferRequest` 边界） | `Engine::Options` 已落地；接口隔离整体待复核，不据符号订正宣称已闭环 |
 
 ---
 
