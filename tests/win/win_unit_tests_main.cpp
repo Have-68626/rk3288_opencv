@@ -84,6 +84,7 @@ bool test_pipeline_open_failure();
 bool test_pipeline_enroll_writeback_does_not_overwrite_new_request();
 bool test_pipeline_reload_reruns_manifest_check();
 bool test_pipeline_processor_metrics_match_identify();
+bool test_pipeline_processor_throttle_track_lifecycle();
 bool test_pipeline_failed_reload_preserves_runtime();
 bool test_pipeline_reload_cancels_pending_enrollment();
 bool test_pipeline_reload_cancels_pending_clear();
@@ -340,6 +341,7 @@ int main(int argc, char** argv) {
         {"pipeline_enroll_writeback_does_not_overwrite_new_request", test_pipeline_enroll_writeback_does_not_overwrite_new_request},
         {"pipeline_reload_reruns_manifest_check", test_pipeline_reload_reruns_manifest_check},
         {"pipeline_processor_metrics_match_identify", test_pipeline_processor_metrics_match_identify},
+        {"pipeline_processor_throttle_track_lifecycle", test_pipeline_processor_throttle_track_lifecycle},
         {"pipeline_failed_reload_preserves_runtime", test_pipeline_failed_reload_preserves_runtime},
         {"pipeline_reload_cancels_pending_enrollment", test_pipeline_reload_cancels_pending_enrollment},
         {"pipeline_reload_cancels_pending_clear", test_pipeline_reload_cancels_pending_clear},

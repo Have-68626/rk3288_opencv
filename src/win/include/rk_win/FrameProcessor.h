@@ -4,6 +4,9 @@
 #include <vector>
 #include <string>
 
+#include "InferenceThrottle.h"
+#include "pipeline/TrackCoordinator.h"
+
 namespace rk_win {
 
 class IRecognizer;
@@ -25,6 +28,10 @@ struct ControlCommand {
     std::uint64_t enrollEpoch = 0;  // 注册代次：requestEnroll 递增，随命令透传；FramePipeline 回写时凭它守卫不覆盖新请求
     int detectStride = 1;
     int frameCounter = 0;
+    // E3-2：推理节流。默认 Off 保持直接调用 FrameProcessor 的既有行为；
+    // FramePipeline 从 AppConfig.inference 填充（服务默认 auto/150ms）。
+    InferenceThrottleMode throttleMode = InferenceThrottleMode::Off;
+    int throttleIntervalMs = kInferenceIntervalDefaultMs;
 };
 
 // FrameProcessor::run() 的输出：绘制帧、匹配结果、消耗后的命令状态
@@ -50,6 +57,13 @@ public:
 private:
     IRecognizer* recognizer_;
     double lastInferMs_ = 0.0;
+    // E3-2：跨帧跟踪（框立即确认、身份仍按 TrackCoordinator 的连续 3 次实际识别稳定）。
+    pipeline::TrackCoordinator tracks_;
+    // 节流窗口状态：模式/间隔变化时重置，下一帧立即推理。
+    bool hasLastInfer_ = false;
+    long long lastInferSteadyMs_ = 0;
+    InferenceThrottleMode lastThrottleMode_ = InferenceThrottleMode::Off;
+    int lastThrottleIntervalMs_ = kInferenceIntervalDefaultMs;
 };
 
 }  // namespace rk_win

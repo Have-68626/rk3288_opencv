@@ -15,6 +15,7 @@ set(RK_LINUX_PROFILE_SOURCES
     "src/cpp/src/FaceRuntimeProfile.cpp"
     "src/cpp/src/FaceAlign.cpp"
     "src/cpp/src/pipeline/RealtimeFacePipeline.cpp"
+    "src/cpp/src/pipeline/TrackCoordinator.cpp"
     "src/cpp/src/pipeline/ScrfdDecoder.cpp"
     "src/cpp/src/pipeline/FacePostProcessor.cpp"
     "src/cpp/src/adapters/ScrfdNcnnAdapter.cpp"
