@@ -22,7 +22,7 @@ jobs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Classify changed paths
@@ -59,9 +59,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Scan workspace junk (dry-run)
@@ -88,25 +88,24 @@ jobs:
         run: python3 -m pip install --quiet --user --break-system-packages pytest
       - name: Run quantize pairing tests (pytest)
         run: python3 -m pytest tests/scripts/test_quantize_ncnn_int8_pairing.py -q
-      - name: RAII lexical scan (non-blocking)
+      - name: RAII lexical scan (blocking)
         id: raii_scan
-        # 词法边界检查，不证明资源配对/生命周期；先以非阻断信号运行，稳定后再授权转门禁。
-        continue-on-error: true
+        # 词法边界检查，不证明资源配对/生命周期；已稳定为零违规，转正为阻断门禁。
         run: python3 scripts/check-raii-violations.py
-      - name: Warn if RAII scan failed (visible, non-blocking)
-        # 非阻断步骤的 conclusion 恒为 success；只能用 outcome 判断，failure() 会恒假。
-        if: steps.raii_scan.outcome == 'failure'
+      - name: Warn if RAII scan failed (visible)
+        # 阻断步骤失败时 job 已红；此步补摘要与注解，便于直接定位。
+        if: failure() && steps.raii_scan.outcome == 'failure'
         run: |
           {
             echo ':warning: **RAII 词法扫描失败** —— 覆盖 4 个符号族（Android 锁、fopen/fclose、open/close、socket/closesocket/closeSocket）的裸调用检查未通过。'
             echo ''
-            echo '扫描器只做词法边界判据，不证明资源配对或生命周期；**本 step 非阻断**（稳定后再授权转门禁）。'
+            echo '扫描器只做词法边界判据，不证明资源配对或生命周期；**本 step 为阻断门禁**。'
             echo '请定位新增的裸调用，或确认是否为扫描器误报。'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::warning title=raii-scan-failed::RAII lexical scan failed - see job summary (non-blocking)."
+          echo "::warning title=raii-scan-failed::RAII lexical scan failed - see job summary (blocking)."
       - name: Upload cleanup reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cleanup-reports
           path: |
@@ -126,7 +125,7 @@ jobs:
     # 3) 与 WSL 本地验证同代 —— 钉 ubuntu-24.04，与本地 WSL 的 GCC 13 对齐，便于复现。
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -150,7 +149,7 @@ jobs:
 
       - name: Upload Test Reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-unit-tests-reports
           path: build_ci/Testing/
@@ -173,13 +172,13 @@ jobs:
       OPENCV_BUILD_LIST: "core,imgproc,imgcodecs,objdetect,features2d,flann,calib3d,dnn,ml,photo,face,video,videoio,highgui,stitching"
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       # JNI 宿主测试与探针需要 jni.h；与 windows job 保持一致。
       - name: Setup Java (JNI host probes)
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -191,7 +190,7 @@ jobs:
           sudo apt-get install -y cmake ninja-build g++ libssl-dev libcurl4-openssl-dev
 
       - name: Cache _deps (opencv sources)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEPS_DIR }}
           key: deps-${{ runner.os }}-opencv-${{ env.OPENCV_VERSION }}-contrib-${{ env.OPENCV_CONTRIB_VERSION }}-v1
@@ -251,7 +250,7 @@ jobs:
 
       - name: Upload Test Reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-build-reports
           path: ${{ env.BUILD_DIR }}/Testing/
@@ -286,7 +285,7 @@ jobs:
       OPENCV_BUILD_LIST: "core,imgproc,imgcodecs,objdetect,features2d,flann,calib3d,dnn,ml,photo,face,video,videoio,highgui,stitching"
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -296,7 +295,7 @@ jobs:
           sudo apt-get install -y cmake ninja-build build-essential ${{ matrix.packages }}
 
       - name: Cache _deps (opencv sources)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEPS_DIR }}
           key: deps-${{ runner.os }}-opencv-${{ env.OPENCV_VERSION }}-contrib-${{ env.OPENCV_CONTRIB_VERSION }}-v1
@@ -362,12 +361,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # as_of 漂移审计需要 merge-base origin/master；浅克隆会让该检查静默跳过。
           fetch-depth: 0
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Run docs-sync-audit gate
@@ -378,7 +377,7 @@ jobs:
         run: node scripts/docs-sync-audit.js --skip-links --out-dir tests/reports/docs-sync-audit
       - name: Upload audit reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-audit-reports
           path: tests/reports/docs-sync-audit/
@@ -391,14 +390,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pnpm
         # 固定经过冻结锁文件与Web回归验证的版本，避免全局版本漂移。
         run: npm install -g pnpm@10.33.0
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "pnpm"
@@ -444,7 +443,7 @@ jobs:
       - name: Upload Vitest JUnit report
         # 单测失败也必须能取到 junit 报告（失败可判别、可回放），故 if: always()
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-vitest-junit
           path: web/tests/reports/junit.xml
@@ -458,12 +457,11 @@ jobs:
         run: cd web && pnpm exec cypress install
 
       - name: Test (E2E)
-        # E2E 失败不阻断 job（历史决策），但 coverage 报告仍需尽力生成。
+        # E2E 已转正为阻断门禁：本地连续 3 次 34/34 通过，失败会令 job 变红。
         # 插桩语义（vite-plugin-istanbul v6）：web/vite.config.ts 仅在 CYPRESS_COVERAGE==='1'
         # 时注册 istanbul 插件，且该插件 apply 仅作用于 serve 命令——`vite build`/`vite preview`
         # 都不做转译插桩（build 产物永不含插桩代码）。因此 CI 必须与本地 run-web-e2e.ps1 一致，
         # 用 dev server + CYPRESS_COVERAGE=1 提供插桩后的代码，才能让 coverage 报告有数据。
-        continue-on-error: true
         env:
           # 与 dev server 实际端口（127.0.0.1:5173）对齐；默认值即 5173，显式给出以防配置漂移
           CYPRESS_BASE_URL: "http://127.0.0.1:5173"
@@ -481,7 +479,7 @@ jobs:
             sleep 1
           done
           # 就绪失败必须显式失败而非静默继续：否则 vite 未启动时 cypress 空跑、
-          # coverage 静默为空（continue-on-error 掩盖）——输出 vite 日志便于排查（S3 CONFIRMED P2）
+          # coverage 静默为空——输出 vite 日志便于排查（S3 CONFIRMED P2）
           if ! curl -sf http://127.0.0.1:5173 >/dev/null 2>&1; then
             echo "vite dev server 未就绪，E2E 将空跑；日志如下："
             cat /tmp/preview.log || true
@@ -504,7 +502,7 @@ jobs:
 
       - name: Upload Artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-coverage-reports
           path: |
@@ -522,10 +520,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Java
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -815,7 +813,7 @@ jobs:
 
       - name: Upload Artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-reports
           path: |
@@ -845,19 +843,19 @@ jobs:
       OPENCV_BUILD_LIST: "core,imgproc,imgcodecs,objdetect,features2d,flann,calib3d,dnn,ml,photo,face,video,videoio,highgui,stitching"
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       # JNI 宿主探针（jni_engine_exception_probe / test_jni_exception_handling）需要 jni.h。
       - name: Setup Java (JNI host probes)
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -868,7 +866,7 @@ jobs:
           node scripts/clean-repo-junk.js scan --ci
 
       - name: Cache _deps (opencv sources, GTest build)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ env.DEPS_DIR }}
@@ -1094,7 +1092,7 @@ jobs:
 
       - name: Upload Test Reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-unit-tests-reports
           path: |

@@ -12,7 +12,7 @@ const test = require("node:test");
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const CI_YML = path.join(REPO_ROOT, ".github", "workflows", "ci.yml");
 
-const BLOCKING_IDS = ["check_native_lib_compile", "build_rk3288_cli"];
+const BLOCKING_IDS = ["check_native_lib_compile", "build_rk3288_cli", "raii_scan"];
 
 function collectSteps(text) {
   const steps = [];
@@ -59,24 +59,17 @@ function auditBlocking(text) {
     if (/Warn if rk3288_cli failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
       problems.push("rk3288_cli 失败可见化步骤缺少 failure() 条件");
     }
-    // 非阻断步骤的 conclusion 恒为 success，必须只依赖 outcome；failure() 会让它恒假。
-    if (id === "raii_scan" && /^\s*continue-on-error:\s*true\s*$/m.test(body)) {
-      const warn = steps.find((s) => /RAII scan failed/.test(s.name));
-      if (warn) {
-        const warnBody = warn.lines.join("\n");
-        const warnIf = (warnBody.split("\n").find((line) => /^\s*if:/.test(line)) || "");
-        if (!/^\s*if:.*steps\.raii_scan\.outcome\s*==\s*'failure'/m.test(warnBody)) {
-          problems.push("RAII 失败可见化必须只依赖 steps.raii_scan.outcome");
-        }
-        if (/failure\(\)/.test(warnIf)) {
-          problems.push("RAII 非阻断步骤不得用 failure()（conclusion 恒为 success）");
-        }
-      }
+    if (/RAII scan failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
+      problems.push("RAII 失败可见化步骤缺少 failure() 条件");
     }
   }
   const jni = steps.find((s) => stepId(s) === "check_native_lib_compile");
   if (jni && !/vars\.JNI_CHECK_ALLOW_SKIP/.test(jni.lines.join("\n"))) {
     problems.push("check_native_lib_compile 缺少 vars.JNI_CHECK_ALLOW_SKIP 逃生门接线");
+  }
+  const e2e = steps.find((s) => s.name === "Test (E2E)");
+  if (e2e && /^\s*continue-on-error:\s*true\s*$/m.test(e2e.lines.join("\n"))) {
+    problems.push("Test (E2E): Web E2E 已转阻断，不得设置 continue-on-error: true");
   }
   return problems;
 }
@@ -138,15 +131,36 @@ test("阻断属性：门禁 id 或可见化步骤被改名必须被测试抓住"
   assert.match(problems, /Warn if rk3288_cli failed: 失败可见化步骤不存在/);
 });
 
-test("阻断属性：RAII 非阻断步骤的可见化不得依赖 failure()", () => {
+test("阻断属性：RAII 转阻断后加回 continue-on-error 必须被抓住", () => {
   const fixture = `
-      - name: RAII lexical scan (non-blocking)
+      - name: RAII lexical scan (blocking)
         id: raii_scan
         continue-on-error: true
         run: echo ok
-      - name: Warn if RAII scan failed (visible, non-blocking)
+      - name: Warn if RAII scan failed (visible)
         if: failure() && steps.raii_scan.outcome == 'failure'
         run: echo warn
 `;
-  assert.match(auditBlocking(fixture).join("\n"), /RAII 非阻断步骤不得用 failure/);
+  assert.match(auditBlocking(fixture).join("\n"), /raii_scan: 不得设置 continue-on-error/);
+});
+
+test("阻断属性：RAII 可见化缺少 failure() 必须被抓住", () => {
+  const fixture = `
+      - name: RAII lexical scan (blocking)
+        id: raii_scan
+        run: echo ok
+      - name: Warn if RAII scan failed (visible)
+        if: steps.raii_scan.outcome == 'failure'
+        run: echo warn
+`;
+  assert.match(auditBlocking(fixture).join("\n"), /RAII 失败可见化步骤缺少 failure/);
+});
+
+test("阻断属性：Web E2E 转阻断后加回 continue-on-error 必须被抓住", () => {
+  const fixture = `
+      - name: Test (E2E)
+        continue-on-error: true
+        run: echo ok
+`;
+  assert.match(auditBlocking(fixture).join("\n"), /Web E2E 已转阻断/);
 });
