@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-04
+as_of=2026-12-05
 -->
 
 # Android 端人员注册设计（目标 vs 已落地）
@@ -116,6 +116,17 @@ as_of=2026-12-04
 ### 2.4 模型管理器 `FaceModelManager`
 
 APK 不内置模型，用户经 SAF 导入 ZIP；校验链、ZIP 契约与原子启用细节见 `docs/designs/model-acquisition-import.md`。
+
+### 2.5 代码结构拆分（Phase E2-3，2026-12-05）
+
+为降低 `AndroidEnrollmentRepository`（原 1637 行）的职责密度，按「公共门面不动、文件格式与文件系统细节外移」拆出两个包内可见协作者：
+
+- `EnrollmentRegistryCodec` —— 注册表文本格式（FREG1/FREG2）解析、`.tmp`/`.bak` sidecar 恢复与原子落盘（tmp + fsync → dst→bak → tmp→dst）。仓库保留目录锁、平台门禁、模板加解密与全部结果文案，`loadRegistry`/`persistRegistry` 仅委托；恢复顺序、状态码、`complete`/`authoritative` 判据与错误文案逐字未变。
+- `EnrollmentOrphanQuarantine` —— 孤儿模板的直属文件扫描、恢复目录与唯一目标名；平台/注册表权威性门禁与文案仍由仓库负责。`uniqueOrphanTarget` 保留为 `@VisibleForTesting` 委托方法，既有测试调用点不变。
+
+公共 API、`templateSpaceId` 目录隔离、`FeatureTemplateEncryptedStore` 加密落盘与 `readTemplate` 明文回调均未改动；`AndroidEnrollmentRepositoryTest`、`RegistryQuarantineRecoveryTest`、`OrphanTemplateRecoveryTest` 与 `FeaturePlaintextCopyZeroingStructureTest` 原样作为行为与安全网。新增 `EnrollmentRegistryCodecTest` 直接钉住编解码、FREG1 兼容、sidecar 提升/只读与截断判据。
+
+**`JsonText` 的处置（评估后不替换）**：`JsonText` 是仅 327 行的扁平 JSON 字段扫描器（非通用解析器），生产调用集中在 `MainActivity` 与 `EnrollmentAndModelUiController`。不切换 `org.json` 的原因：① Android 的 `org.json` 在本地 JVM 单测中无实现，切换需新增 `testImplementation` 依赖并带来供应链审查；② 现有宽容扫描语义（畸形/截断 JSON、重复键、缺失与 `false` 的区分）已被 `MainActivityJsonTextTest` 钉住，换实现会改变边界行为。若后续确有替换需求，应先建立 `JsonText` 与 `org.json` 的等价性测试矩阵，再另立卡实施。
 
 ## 3. 未落地（任务 18 及以后）
 

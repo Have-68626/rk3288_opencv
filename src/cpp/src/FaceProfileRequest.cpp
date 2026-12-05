@@ -1,6 +1,6 @@
 #include "FaceProfileRequest.h"
 
-#include "rk_win/JsonLite.h"
+#include "JsonLite.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -32,12 +32,12 @@ std::string readTextFile(const std::filesystem::path& p, std::string& err) {
 // 直接在原文上取：FaceRuntimeProfile 的 precision 字段即使由 parseV1 填充，此处亦显式以原文为准，
 // 避免依赖 parseV1 的实现细节（旧 manifest 缺键 ⇒ fp32）。
 std::string readPrecision(const std::string& jsonText, const char* section) {
-    rk_win::JsonValue root;
+    rk_core::JsonValue root;
     std::string perr;
-    if (!rk_win::parseJson(jsonText, root, perr) || !root.isObject()) return "fp32";
-    const rk_win::JsonValue* sec = root.find(section);
+    if (!rk_core::parseJson(jsonText, root, perr) || !root.isObject()) return "fp32";
+    const rk_core::JsonValue* sec = root.find(section);
     if (!sec || !sec->isObject()) return "fp32";
-    const rk_win::JsonValue* pv = sec->find("precision");
+    const rk_core::JsonValue* pv = sec->find("precision");
     if (!pv || !pv->isString()) return "fp32";
     return pv->s == "int8" ? "int8" : "fp32";
 }

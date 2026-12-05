@@ -1,8 +1,10 @@
 #include "rk_win/ProfileWinRecognizer.h"
+#include "FaceSearch.h"
 #include "rk_win/FaceRecognizer.h"
 #include "FaceAlign.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -59,11 +61,45 @@ bool ProfileWinRecognizer::initialize(const std::filesystem::path& profileDir,
     }
     threshold_ = state->profile.identitySimilarity;
     ready_ = true;
+    rebuildSearchIndex();
     err.clear();
     return true;
 }
 
 std::shared_ptr<const rk_core::RealtimePipelineSnapshot> ProfileWinRecognizer::snapshot() const { return pipeline_.snapshot(); }
+
+void ProfileWinRecognizer::rebuildSearchIndex() {
+    std::lock_guard<std::mutex> lock(indexMu_);
+    const auto state = ready_ ? pipeline_.snapshot() : nullptr;
+    const int dim = state ? state->profile.embeddingDim : 0;
+    if (dim <= 0) {
+        std::atomic_store(&index_, std::shared_ptr<const FaceSearchLinearIndex>());
+        return;
+    }
+    std::vector<FaceSearchEntry> entries;
+    {
+        const auto persons = db_.persons();
+        entries.reserve(persons.size());
+        for (const auto& entry : persons) {
+            std::vector<float> mean = entry.second.mean;
+            // 与既有识别路径一致：维度/有限值/零范数非法的条目逐人跳过，不整库失败。
+            if (!normalizeEmbedding(mean, dim)) continue;
+            entries.push_back(FaceSearchEntry{entry.first, std::move(mean)});
+        }
+    }
+    // 固定顺序使并列分数的裁决不依赖 unordered_map 的迭代顺序。
+    std::sort(entries.begin(), entries.end(), [](const FaceSearchEntry& a, const FaceSearchEntry& b) {
+        return a.id < b.id;
+    });
+    auto next = std::make_shared<FaceSearchLinearIndex>();
+    std::string err;
+    if (!next->reset(std::move(entries), static_cast<std::size_t>(dim), err)) {
+        // 超过线性索引上限或结构异常：清空索引，identify 回退到逐人线性扫描。
+        std::atomic_store(&index_, std::shared_ptr<const FaceSearchLinearIndex>());
+        return;
+    }
+    std::atomic_store(&index_, std::shared_ptr<const FaceSearchLinearIndex>(std::move(next)));
+}
 
 bool ProfileWinRecognizer::embedFace(const cv::Mat& bgr, const rk_core::RealtimeFaceBox& box,
                                       std::vector<float>& out) const {
@@ -87,7 +123,7 @@ std::vector<FaceMatch> ProfileWinRecognizer::identify(const cv::Mat& bgr) {
     std::vector<rk_core::RealtimeFaceBox> boxes;
     std::string err;
     if (!pipeline_.detect(bgr, boxes, err)) return matches;
-    const auto persons = db_.persons();
+    const auto index = std::atomic_load(&index_);
     for (const auto& box : boxes) {
         FaceMatch match;
         match.rect = cv::Rect(cvRound(box.x), cvRound(box.y), cvRound(box.width), cvRound(box.height)) & cv::Rect(0, 0, bgr.cols, bgr.rows);
@@ -97,12 +133,23 @@ std::vector<FaceMatch> ProfileWinRecognizer::identify(const cv::Mat& bgr) {
         if (embedFace(bgr, box, embedding)) {
             double best = -1.0;
             std::string bestId;
-            for (const auto& entry : persons) {
-                auto known = entry.second.mean;
-                if (!normalizeEmbedding(known, static_cast<int>(embedding.size()))) continue;
-                double similarity = 0.0;
-                for (std::size_t i = 0; i < known.size(); ++i) similarity += static_cast<double>(known[i]) * embedding[i];
-                if (similarity > best) { best = similarity; bestId = entry.first; }
+            if (index) {
+                std::string searchErr;
+                const auto hits = index->searchTopK(embedding, 1, FaceSearchOptions{}, searchErr);
+                if (!hits.empty()) {
+                    best = hits.front().score;
+                    bestId = hits.front().id;
+                }
+            } else {
+                // 索引不可用（超过线性索引上限或重建失败）时的原有路径。
+                const auto persons = db_.persons();
+                for (const auto& entry : persons) {
+                    auto known = entry.second.mean;
+                    if (!normalizeEmbedding(known, static_cast<int>(embedding.size()))) continue;
+                    double similarity = 0.0;
+                    for (std::size_t i = 0; i < known.size(); ++i) similarity += static_cast<double>(known[i]) * embedding[i];
+                    if (similarity > best) { best = similarity; bestId = entry.first; }
+                }
             }
             match.distance = 1.0 - best;
             if (!bestId.empty() && best >= threshold_) {
@@ -129,6 +176,7 @@ bool ProfileWinRecognizer::enrollFromFrame(const std::string& personId, const cv
     std::vector<float> embedding;
     if (!embedFace(bgr, *largest, embedding) || !db_.updateMean(personId, embedding)) return false;
     samplesTakenOut = 1;
+    rebuildSearchIndex();
     return true;
 }
 
@@ -137,9 +185,21 @@ void ProfileWinRecognizer::clearDb() {
     if (!ready_) return;
     db_.clear();
     saveDb();
+    rebuildSearchIndex();
 }
 double ProfileWinRecognizer::threshold() const { return threshold_; }
 void ProfileWinRecognizer::setThreshold(double t) { if (std::isfinite(t) && t > 0.0 && t <= 1.0) threshold_ = t; }
 std::vector<std::string> ProfileWinRecognizer::personIds() const { return db_.listPersonIds(); }
+
+#if defined(RK_ENABLE_TEST_SEAMS)
+bool ProfileWinRecognizer::searchIndexReadyForTesting() const {
+    return std::atomic_load(&index_) != nullptr;
+}
+
+std::size_t ProfileWinRecognizer::searchIndexSizeForTesting() const {
+    const auto index = std::atomic_load(&index_);
+    return index ? index->size() : 0;
+}
+#endif
 
 } // namespace rk_win

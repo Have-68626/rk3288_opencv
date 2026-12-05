@@ -49,7 +49,7 @@ scripts/check-raii-violations.sh
 
 > 已知边界：
 > - 仅作词法级作用域边界判据：**不证明跨方法或长生命周期句柄（如 `release()` 移交、`pthread`/`Win32 HANDLE` 等）的生命周期安全**。
-> - 已在 `repo-hygiene` job 以**非阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解）；稳定后再授权转阻断。
+> - 已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。
 
 ---
 

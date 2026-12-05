@@ -3,6 +3,7 @@
 #include "rk_win/RuntimeBootstrap.h"
 #include "rk_win/IRecognizer.h"
 #include "rk_win/FaceRecognizer.h"
+#include "rk_win/ProfileWinRecognizer.h"
 #include "rk_win/FramePipeline.h"
 #include "rk_win/FrameProcessor.h"
 #include "pipeline/RealtimeFacePipeline.h"
@@ -268,7 +269,28 @@ bool test_profile_bootstrap_enroll_identify_and_space_isolation() {
     if (!keptLegacy.load(cfgA.recognition.databasePath) || !keptLegacy.hasPerson("legacy_synthetic")) return false;
     const bool ok = cleared.ok && cleared.recognizer->personIds().empty() && keptB.ok && keptB.recognizer->personIds() == std::vector<std::string>{"synthetic_shared"};
     if (!ok) std::fprintf(stderr, "profile clear/reopen failed cleared=%d count=%zu keptB=%d count=%zu warning=%s\n", cleared.ok, cleared.recognizer->personIds().size(), keptB.ok, keptB.recognizer->personIds().size(), cleared.warning.c_str());
-    return ok;
+    if (!ok) return false;
+
+    // Phase E3-1：直接验证 ProfileWinRecognizer 的只读检索索引快照生命周期。
+    // 初始化后为空索引；注册后重建为 1；识别命中；清库后回到空索引且未知。
+    rk_win::ProfileWinRecognizer indexed(syntheticProfileHooks());
+    auto indexedCfg = files.config(std::string(64, 'f'));
+    std::string indexedErr;
+    if (!indexed.initialize(indexedCfg.model.faceProfileDir, indexedCfg.recognition.databasePath, indexedErr)) {
+        std::fprintf(stderr, "indexed profile initialize failed: %s\n", indexedErr.c_str());
+        return false;
+    }
+    if (!indexed.searchIndexReadyForTesting() || indexed.searchIndexSizeForTesting() != 0) return false;
+    int indexedTaken = 0;
+    if (!indexed.enrollFromFrame("synthetic_indexed", image, 1, indexedTaken) || indexedTaken != 1) return false;
+    if (!indexed.searchIndexReadyForTesting() || indexed.searchIndexSizeForTesting() != 1) return false;
+    const auto indexedMatches = indexed.identify(image);
+    if (indexedMatches.size() != 1 || !indexedMatches[0].accepted || indexedMatches[0].personId != "synthetic_indexed") return false;
+    indexed.clearDb();
+    if (!indexed.searchIndexReadyForTesting() || indexed.searchIndexSizeForTesting() != 0) return false;
+    const auto indexedCleared = indexed.identify(image);
+    if (indexedCleared.size() != 1 || indexedCleared[0].accepted || indexedCleared[0].personId != "UNKNOWN") return false;
+    return true;
 }
 
 bool test_profile_bootstrap_empty_space_and_bad_manifest() {

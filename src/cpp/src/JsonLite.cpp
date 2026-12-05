@@ -1,4 +1,4 @@
-#include "rk_win/JsonLite.h"
+#include "JsonLite.h"
 
 #include <cassert>
 #include <cctype>
@@ -9,7 +9,7 @@
 #include <limits>
 #include <sstream>
 
-namespace rk_win {
+namespace rk_core {
 namespace {
 
 constexpr int kMaxParseDepth = 64;
@@ -465,5 +465,5 @@ void deepMergeObject(JsonValue& baseObj, const JsonValue& patchObj) {
     }
 }
 
-}  // namespace rk_win
+}  // namespace rk_core
 

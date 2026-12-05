@@ -31,6 +31,7 @@ std::wstring readIniW(const std::filesystem::path& iniPath, const wchar_t* secti
     DWORD n = GetPrivateProfileStringW(section, key, def, out, static_cast<DWORD>(std::size(out)), iniPath.wstring().c_str());
     // 若 n == size-1，值可能被截断；日志记录以便排查
     if (n >= static_cast<DWORD>(std::size(out)) - 1) {
+        // LOG_BYPASS_OK: readIniW 发生在任何 logger 初始化之前，stderr 是唯一可用通道；仅截断时告警。
         std::cerr << "WinConfig: readIniW 缓冲区可能不足, key=" << (key ? "" : "null")
                   << " n=" << n << " max=" << (std::size(out) - 1) << std::endl;
     }

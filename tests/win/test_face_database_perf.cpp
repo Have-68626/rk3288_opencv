@@ -1,4 +1,5 @@
 #include "rk_win/FaceDatabase.h"
+#include "FaceSearch.h"
 
 #include <iostream>
 #include <chrono>
@@ -101,6 +102,85 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ── Phase E3-1：索引检索 vs 朴素逐人归一化点积（正确性 + 指标，不做时序断言）──
+    constexpr std::size_t kIndexDim = 512;
+    constexpr std::size_t kIndexCount = 100;
+    constexpr std::size_t kIndexQueries = 200;
+    std::vector<std::vector<float>> known;
+    std::vector<FaceSearchEntry> entries;
+    known.reserve(kIndexCount);
+    entries.reserve(kIndexCount);
+    for (std::size_t i = 0; i < kIndexCount; ++i) {
+        std::vector<float> v(kIndexDim);
+        for (auto& x : v) x = dist(rng);
+        double square = 0.0;
+        for (float x : v) square += static_cast<double>(x) * x;
+        const double norm = std::sqrt(square);
+        for (auto& x : v) x = static_cast<float>(x / norm);
+        known.push_back(v);
+        entries.push_back(FaceSearchEntry{"person_" + std::to_string(i), v});
+    }
+    FaceSearchLinearIndex index;
+    std::string indexErr;
+    const auto indexBuildStart = std::chrono::steady_clock::now();
+    if (!index.reset(std::move(entries), kIndexDim, indexErr)) {
+        std::cerr << "TEST_RESULT: FAIL index_reset " << indexErr << "\n";
+        return 1;
+    }
+    const double indexBuildMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - indexBuildStart).count();
+
+    const auto micros = [](std::chrono::steady_clock::time_point a,
+                           std::chrono::steady_clock::time_point b) {
+        return std::chrono::duration<double, std::micro>(b - a).count();
+    };
+    std::vector<double> indexSamples, naiveSamples;
+    indexSamples.reserve(kIndexQueries);
+    naiveSamples.reserve(kIndexQueries);
+    bool indexTop1Ok = true;
+    for (std::size_t q = 0; q < kIndexQueries; ++q) {
+        const auto& query = known[q % known.size()];
+        const auto indexStart = std::chrono::steady_clock::now();
+        const auto hits = index.searchTopK(query, 1, FaceSearchOptions{}, indexErr);
+        const auto indexEnd = std::chrono::steady_clock::now();
+        if (hits.empty()) {
+            indexTop1Ok = false;
+            break;
+        }
+        indexSamples.push_back(micros(indexStart, indexEnd));
+
+        // 复现旧 ProfileWinRecognizer 的逐人「拷贝 + 归一化 + 点积」路径作为对照。
+        const auto naiveStart = std::chrono::steady_clock::now();
+        double best = -1.0;
+        std::string bestId;
+        for (std::size_t i = 0; i < known.size(); ++i) {
+            std::vector<float> candidate = known[i];
+            double square = 0.0;
+            for (float x : candidate) square += static_cast<double>(x) * x;
+            const double norm = std::sqrt(square);
+            if (!(norm > 0.0)) continue;
+            for (auto& x : candidate) x = static_cast<float>(x / norm);
+            double similarity = 0.0;
+            for (std::size_t j = 0; j < kIndexDim; ++j) {
+                similarity += static_cast<double>(candidate[j]) * query[j];
+            }
+            if (similarity > best) {
+                best = similarity;
+                bestId = "person_" + std::to_string(i);
+            }
+        }
+        const auto naiveEnd = std::chrono::steady_clock::now();
+        naiveSamples.push_back(micros(naiveStart, naiveEnd));
+        if (bestId != hits.front().id) indexTop1Ok = false;
+    }
+    std::sort(indexSamples.begin(), indexSamples.end());
+    std::sort(naiveSamples.begin(), naiveSamples.end());
+    const auto microPercentile = [](const std::vector<double>& samples, double p) {
+        return samples.empty() ? 0.0
+                               : samples[static_cast<std::size_t>(std::ceil(p * samples.size())) - 1];
+    };
+    if (!indexTop1Ok) valid = false;
+
     std::cout << "TEST_RESULT: " << (valid ? "PASS" : "FAIL") << "\n";
     std::cout << "SAVE_TIME_MS: " << saveDuration << "\n";
     std::cout << "LOAD_TIME_MS: " << loadDuration << "\n";
@@ -110,6 +190,10 @@ int main(int argc, char** argv) {
     std::cout << "SAVE_P95_MS: " << percentile(saveSamples, 0.95) << "\n";
     std::cout << "LOAD_P50_MS: " << percentile(loadSamples, 0.50) << "\n";
     std::cout << "LOAD_P95_MS: " << percentile(loadSamples, 0.95) << "\n";
+    std::cout << "INDEX_BUILD_MS: " << indexBuildMs << "\n";
+    std::cout << "INDEX_SEARCH_P50_US: " << microPercentile(indexSamples, 0.50) << "\n";
+    std::cout << "NAIVE_SEARCH_P50_US: " << microPercentile(naiveSamples, 0.50) << "\n";
+    std::cout << "INDEX_TOP1_MATCH: " << (indexTop1Ok ? "true" : "false") << "\n";
 
     return valid ? 0 : 1;
 }

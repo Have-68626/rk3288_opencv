@@ -1100,5 +1100,124 @@ test("值域：poster.postUrl 加密分支的 v 三处对拍（[1, 1]）；alg �
   );
 });
 
+// ---- Phase E1-2：buildSettingsDocSchema 全段/全字段四端机械对拍 ----
+//
+// 补的缺口：本文件此前对运行时 schema 只机械校验了 recognition 段（字段集与 required）；
+//   camera/inference/dnn/model/http/poster/log/ui/display/acceleration 的运行时属性键**没有**
+//   任何四端对拍。运行时漏加/多加一个属性键时，config.schema.json / openapi.yaml / types.ts
+//   三处即使彼此一致也不会变红——而 PUT 的 additionalProperties: false 会直接拒绝该键。
+//
+// 四端：① JsonSchemaValidator.cpp buildSettingsDocSchema() 运行时 schema
+//       ② config.schema.json（权威）
+//       ③ docs/windows-web-spa/openapi.yaml 各 *Settings 组件
+//       ④ web/src/app/api/types.ts ServerSettingsDoc
+//
+// 提取手法（与既有 extractRuntimeBounds 同源）：先按 4 空格注释标记 `    // <section>` 切段，
+//   再在段内定位 `X.o["properties"] = std::move(<propVar>);`，收集 `<propVar>.o["<key>"] =`。
+//   属性表变量名不写死（段间会复用变量名），故不会串段。
+//
+// 会在下列改法下变红：任一端新增/删除一个段或一个属性键而其余端漏改；运行时 schema 改了但
+//   config.schema.json / openapi.yaml / types.ts 任一未同步；提取器与源码写法脱节（非空断言先行示警）。
+
+function extractRuntimeSettingsSections(text) {
+  const lines = text.split(/\r?\n/);
+  const fnStart = lines.findIndex((l) =>
+    l.includes("JsonValue JsonSchemaValidator::buildSettingsDocSchema()")
+  );
+  assert.ok(fnStart >= 0, "未定位 JsonSchemaValidator::buildSettingsDocSchema()");
+  const fnEnd = lines.findIndex(
+    (l, i) => i > fnStart && /^\s*schema\.o\["properties"\]\s*=\s*std::move\(props\);/.test(l)
+  );
+  assert.ok(
+    fnEnd > fnStart,
+    'buildSettingsDocSchema 末尾未定位 schema.o["properties"] = std::move(props);'
+  );
+
+  const markers = [];
+  for (let i = fnStart + 1; i < fnEnd; i++) {
+    const m = /^    \/\/ ([a-z][a-z0-9]*)(?:[ (（].*)?$/.exec(lines[i]);
+    if (m) markers.push({ idx: i, name: m[1] });
+  }
+  assert.ok(markers.length > 0, "JsonSchemaValidator.cpp 未定位到任何段注释标记（提取射程失效）");
+
+  const out = {};
+  markers.forEach((mk, k) => {
+    const start = mk.idx;
+    const end = k + 1 < markers.length ? markers[k + 1].idx : fnEnd;
+    // 段内属性表变量：`<sectionVar>.o["properties"] = std::move(<propVar>);`（排除根 props 装配）。
+    let propVar = null;
+    for (let i = start; i < end; i++) {
+      const pm = /^\s*\w+\.o\["properties"\]\s*=\s*std::move\((\w+)\);/.exec(lines[i]);
+      if (pm && pm[1] !== "props") propVar = pm[1];
+    }
+    assert.ok(propVar, `运行时 schema 段 ${mk.name}: 未定位 properties 装配行`);
+    const keyRe = new RegExp(`^\\s*${propVar}\\.o\\["([^"]+)"\\]\\s*=`);
+    const keys = [];
+    for (let i = start; i < end; i++) {
+      const km = keyRe.exec(lines[i]);
+      if (km) keys.push(km[1]);
+    }
+    out[mk.name] = { keys };
+  });
+  return out;
+}
+
+test("buildSettingsDocSchema 运行时 schema ↔ config.schema.json ↔ openapi ↔ types.ts 全段全字段集合相等", () => {
+  const runtime = extractRuntimeSettingsSections(jsonSchemaValidatorText);
+  const schemaSections = Object.keys(canonical).sort();
+
+  // 段集：运行时不得漏段/多段。
+  assert.deepEqual(
+    Object.keys(runtime).sort(),
+    schemaSections,
+    `运行时 schema 段集与 config.schema.json 不一致；运行时 [${Object.keys(runtime).sort().join(", ")}]`
+  );
+
+  // 防「静默通过」：锚键分布在多个段，抽空/漏抽时先行示警（不写成会腐烂的固定计数）。
+  const anchors = ["acceleration.enableLibyuv", "recognition.arcFaceInputName", "display.anisoLevel"];
+  const runtimeAll = new Set(
+    Object.entries(runtime).flatMap(([s, v]) => v.keys.map((k) => `${s}.${k}`))
+  );
+  for (const anchor of anchors) {
+    assert.ok(runtimeAll.has(anchor), `运行时 schema 未抽到锚键 ${anchor}（提取器与源码写法脱节？）`);
+  }
+
+  for (const section of schemaSections) {
+    const rt = runtime[section];
+    assert.ok(rt, `运行时 schema 缺段 ${section}`);
+    assert.ok(rt.keys.length > 0, `运行时 schema 段 ${section} 未抽出任何属性键（提取射程失效）`);
+    assert.equal(
+      new Set(rt.keys).size,
+      rt.keys.length,
+      `运行时 schema 段 ${section} 属性键重复（字面量 ${rt.keys.length} 条 ≠ 去重 ${new Set(rt.keys).size} 条）`
+    );
+
+    const reference = [...canonical[section].fields].sort();
+    const actual = [...new Set(rt.keys)].sort();
+    const missing = reference.filter((k) => !actual.includes(k));
+    const extra = actual.filter((k) => !reference.includes(k));
+    assert.deepEqual(
+      actual,
+      reference,
+      `运行时 schema ${section} 属性集与 config.schema.json 不一致；缺 [${missing.join(", ")}]；多 [${extra.join(", ")}]`
+    );
+
+    const comp = comps[componentName(section)];
+    assert.ok(comp, `openapi 缺 ${componentName(section)} 组件`);
+    assert.deepEqual(
+      [...comp.props].sort(),
+      reference,
+      `openapi ${componentName(section)} properties 与 config.schema.json ${section} 不一致`
+    );
+
+    const tsFields = [...(ts[section] || new Set())].map((f) => f.replace(/^\?/, "")).sort();
+    assert.deepEqual(
+      tsFields,
+      reference,
+      `types.ts ${section} 字段与 config.schema.json 不一致`
+    );
+  }
+});
+
 
 

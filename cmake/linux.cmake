@@ -11,6 +11,7 @@ find_package(Threads REQUIRED)
 
 set(RK_LINUX_PROFILE_SOURCES
     "src/win/src/ProfileWinRecognizer.cpp"
+    "src/cpp/src/FaceSearch.cpp"
     "src/cpp/src/FaceRuntimeProfile.cpp"
     "src/cpp/src/FaceAlign.cpp"
     "src/cpp/src/pipeline/RealtimeFacePipeline.cpp"
@@ -25,7 +26,7 @@ add_executable(linux_local_service
     "src/win/src/PlatformNet.cpp"
     "src/win/src/CameraSource.cpp"
     "src/win/src/WinConfig.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
     "src/win/src/ConfigFileOps.cpp"

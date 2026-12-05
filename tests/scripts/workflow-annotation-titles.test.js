@@ -47,8 +47,9 @@ const CI_YML = path.join(REPO_ROOT, ".github", "workflows", "ci.yml");
  *   - env-not-ready            —— 布局级/配置级环境未就绪，warning 级；
  *   - native-lib-compile-failed —— JNI 源文件（cmake/android.cmake 的全 11 个）语法检查真实失败（编译期错误），warning 级；
  *   - rk3288_cli build failed  —— rk3288_cli 未编过，warning 级；
- *   - raii-scan-failed         —— RAII 词法扫描失败（非阻断），warning 级。
- * 改动任一 title、或新增第 5 个 title，都必须在此显式登记 —— 这正是本测试要拦的事。
+ *   - raii-scan-failed         —— RAII 词法扫描失败（非阻断），warning 级；
+ *   - log-bypass-scan-failed   —— 生产日志旁路扫描失败（非阻断），warning 级。
+ * 改动任一 title、或新增任一 title，都必须在此显式登记 —— 这正是本测试要拦的事。
  */
 const TITLE_WHITELIST = [
   "env-not-ready",
@@ -56,6 +57,7 @@ const TITLE_WHITELIST = [
   "native-lib-compile-failed",
   "rk3288_cli build failed",
   "raii-scan-failed",
+  "log-bypass-scan-failed",
 ];
 
 /**
@@ -69,6 +71,7 @@ const LEVEL_BY_TITLE = {
   "native-lib-compile-failed": "warning",
   "rk3288_cli build failed": "warning",
   "raii-scan-failed": "warning",
+  "log-bypass-scan-failed": "warning",
 };
 
 /**

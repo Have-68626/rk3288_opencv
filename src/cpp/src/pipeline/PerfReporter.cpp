@@ -63,6 +63,7 @@ void PerfReporter::workerLoop() {
         double p95 = totals[static_cast<size_t>(std::ceil(totals.size() * 0.95)) - 1];
         double maxVal = totals.back();
 
+        // LOG_BYPASS_OK: 性能汇总行是 PerfReporter 的按批对外报告面，不是调试日志；改走 rklog 会改变报告输出契约。
         std::cout << "Perf Total: Mean=" << mean << "ms, P50=" << p50
                   << "ms, P95=" << p95 << "ms, Max=" << maxVal
                   << "ms | Sampled Peak RSS: " << (sampledPeakRss / 1024 / 1024)

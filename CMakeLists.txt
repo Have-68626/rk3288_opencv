@@ -180,7 +180,7 @@ add_executable(rk3288_cli
     "src/win/src/FaceDetector.cpp"
     "src/win/src/LbphEmbedder.cpp"
     "src/win/src/DnnSsdFaceDetector.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
 )
 target_include_directories(rk3288_cli PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
@@ -237,7 +237,7 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
         "src/win/src/DnnSsdFaceDetector.cpp"
         "src/win/src/FaceDetector.cpp"
         "src/win/src/LbphEmbedder.cpp"
-        "src/win/src/JsonLite.cpp"
+        "src/cpp/src/JsonLite.cpp"
         "src/cpp/src/pipeline/ResultPublisher.cpp"
         "src/cpp/src/pipeline/PerfReporter.cpp"
         "src/cpp/src/pipeline/TrackCoordinator.cpp"
@@ -301,7 +301,7 @@ if(NOT ANDROID AND RK_HAVE_NCNN AND RK_NCNN_TARGET)
         "src/cpp/src/pipeline/ScrfdDecoder.cpp"
         "src/cpp/src/pipeline/FacePostProcessor.cpp"
         "src/cpp/src/FileHash.cpp"
-        "src/win/src/JsonLite.cpp")
+        "src/cpp/src/JsonLite.cpp")
     target_include_directories(ncnn_precision_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include)
@@ -351,7 +351,7 @@ if(NOT ANDROID)
         "tests/cpp/test_platform.cpp"
         "tests/cpp/test_camera_format_enumeration.cpp"
         "tests/cpp/test_scoped_handles.cpp"
-        "src/win/src/JsonLite.cpp"
+        "src/cpp/src/JsonLite.cpp"
         "src/win/src/Platform.cpp"
         "src/win/src/PlatformNet.cpp"
         ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
@@ -459,7 +459,7 @@ if(NOT ANDROID)
     if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
         add_executable(jni_engine_exception_probe
             "tests/cpp/jni_engine_exception_probe.cpp"
-            "src/win/src/JsonLite.cpp"
+            "src/cpp/src/JsonLite.cpp"
             "src/win/src/Platform.cpp"
             "src/win/src/PlatformNet.cpp"
             ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}

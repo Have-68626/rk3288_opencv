@@ -1127,7 +1127,8 @@ components:
           example: false
         enableLibyuv:
           type: boolean
-          description: 是否启用 libyuv 加速
+          deprecated: true
+          description: 已弃用（仅兼容保留）：运行期不读取该开关；是否编入 libyuv 由构建宏 RK_ENABLE_LIBYUV 决定，运行时转换由环境变量 RK_USE_LIBYUV 控制。
           example: false
         enableMpp:
           type: boolean

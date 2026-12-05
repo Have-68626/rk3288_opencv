@@ -12,7 +12,7 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         "src/win/src/WinConfig.cpp"
         "src/win/src/Platform.cpp"
         "src/win/src/PlatformNet.cpp"
-        "src/win/src/JsonLite.cpp"
+        "src/cpp/src/JsonLite.cpp"
         "src/win/src/WinCrypto.cpp"
         "src/win/src/WinJsonConfig.cpp"
         "src/win/src/ConfigFileOps.cpp"
@@ -127,7 +127,7 @@ add_executable(win_face_eval_cli
     "src/win/tools/win_face_eval_cli.cpp"
     "src/win/src/WinConfig.cpp"
         "src/win/src/Platform.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
     "src/win/src/ConfigFileOps.cpp"
@@ -165,7 +165,7 @@ add_executable(win_face_bench_cli
     "src/win/tools/win_face_bench_cli.cpp"
     "src/win/src/WinConfig.cpp"
         "src/win/src/Platform.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
     "src/win/src/ConfigFileOps.cpp"
@@ -206,7 +206,7 @@ add_executable(win_replay_export_cli
     "src/cpp/src/NativeLog.cpp"
     "src/win/src/WinConfig.cpp"
         "src/win/src/Platform.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
     "src/win/src/ConfigFileOps.cpp"
@@ -278,7 +278,7 @@ add_executable(win_unit_tests
     "src/win/src/WinConfig.cpp"
         "src/win/src/Platform.cpp"
         "src/win/src/PlatformNet.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
     "src/win/src/ConfigFileOps.cpp"
@@ -378,6 +378,8 @@ set_tests_properties(win_unit_tests PROPERTIES TIMEOUT 180)
 add_executable(win_face_database_perf
     "tests/win/test_face_database_perf.cpp"
     "src/win/src/FaceDatabase.cpp"
+    # E3-1：perf 对照需要与 ProfileWinRecognizer 相同的线性检索实现。
+    "src/cpp/src/FaceSearch.cpp"
     # Task 4b 后 FaceDatabase.cpp 调用 rklog::logWarn，需要 NativeLog.cpp 参与链接。
     "src/cpp/src/NativeLog.cpp"
     "src/win/src/WinCrypto.cpp"
@@ -425,6 +427,7 @@ endif()
 # profile 装配链供服务与同源单测复用；未启用 ncnn 时明确报告 build_disabled。
 set(RK_WINDOWS_PROFILE_SOURCES
     "src/win/src/ProfileWinRecognizer.cpp"
+    "src/cpp/src/FaceSearch.cpp"
     "src/cpp/src/FaceRuntimeProfile.cpp"
     "src/cpp/src/FaceAlign.cpp"
     "src/cpp/src/pipeline/RealtimeFacePipeline.cpp"
