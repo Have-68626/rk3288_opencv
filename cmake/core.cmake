@@ -99,7 +99,7 @@ if(NOT ANDROID AND RK_BUILD_CORE_UNIT_TESTS)
         "src/cpp/src/FaceTemplate.cpp"
         "src/cpp/src/NativeLog.cpp"
         "src/win/src/HttpFacesServerPath.cpp"
-        "src/win/src/JsonLite.cpp"
+        "src/cpp/src/JsonLite.cpp"
     )
     target_include_directories(core_unit_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include

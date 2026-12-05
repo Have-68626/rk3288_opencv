@@ -25,7 +25,7 @@ add_executable(linux_local_service
     "src/win/src/PlatformNet.cpp"
     "src/win/src/CameraSource.cpp"
     "src/win/src/WinConfig.cpp"
-    "src/win/src/JsonLite.cpp"
+    "src/cpp/src/JsonLite.cpp"
     "src/win/src/WinCrypto.cpp"
     "src/win/src/WinJsonConfig.cpp"
     "src/win/src/ConfigFileOps.cpp"
