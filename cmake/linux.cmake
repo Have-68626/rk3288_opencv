@@ -11,6 +11,7 @@ find_package(Threads REQUIRED)
 
 set(RK_LINUX_PROFILE_SOURCES
     "src/win/src/ProfileWinRecognizer.cpp"
+    "src/cpp/src/FaceSearch.cpp"
     "src/cpp/src/FaceRuntimeProfile.cpp"
     "src/cpp/src/FaceAlign.cpp"
     "src/cpp/src/pipeline/RealtimeFacePipeline.cpp"
