@@ -212,7 +212,7 @@ function(rk_apply_compiler_contract)
                 target_compile_options(${t} PRIVATE /EHsc)
             endif()
         endforeach()
-        # core_gtest_tests 不在 RK_ENGINE_TARGETS，但编译 DnnSsdFaceDetector.cpp 等 try/catch 源
+        # core_gtest_tests 不在 RK_ENGINE_TARGETS，但编译 DnnSsdDetectorCore.cpp 等 try/catch 源
         if(TARGET core_gtest_tests)
             target_compile_options(core_gtest_tests PRIVATE /EHsc)
         endif()

@@ -48,9 +48,9 @@ if(NOT RK_SKIP_OPENCV)
         "src/cpp/jni/bridge_gallery.cpp"
         "src/cpp/jni/bridge_enrollment.cpp"
         "src/cpp/jni/registry.cpp"
-        "src/win/src/FaceDetector.cpp"
-        "src/win/src/LbphEmbedder.cpp"
-        "src/win/src/DnnSsdFaceDetector.cpp"
+        "src/cpp/src/internal/CascadeDetectorCore.cpp"
+        "src/cpp/src/internal/LbphEmbedderCore.cpp"
+        "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
         "src/cpp/src/JsonLite.cpp"
     )
     # Link Libraries for JNI
