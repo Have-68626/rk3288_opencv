@@ -5,13 +5,9 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -109,33 +105,11 @@ public final class AndroidEnrollmentRepository {
     public static final String REGISTRY_FILE_NAME = "face_registry_v1.dat";
 
     /**
-     * 注册表**新版**首行魔数（A8）：第二行为 {@code COUNT N}，其后 N 行六字段记录，末行 {@code END N}。
-     * 首行既非 {@code FREG1} 也非 {@code FREG2} 时判定为 CORRUPTED。
-     */
-    private static final String REGISTRY_MAGIC_V2 = "FREG2";
-
-    /**
-     * 注册表**旧版**首行魔数：仅有魔数 + 若干六字段行、**无条目数与结束标记**，故无法证明其自身完整。
-     * 仅作**主文件读取兼容**；作为**副本**（{@code .tmp}/{@code .bak}）时不得自动用作判重依据。
-     */
-    private static final String REGISTRY_MAGIC_V1 = "FREG1";
-
-    /** FREG2 第二行前缀：{@code COUNT <N>}，声明数据行条数。 */
-    private static final String COUNT_PREFIX = "COUNT";
-
-    /** FREG2 末行前缀：{@code END <N>}，与 COUNT 相同，作为结束标记与尾数校验。 */
-    private static final String END_PREFIX = "END";
-
-    /**
      * 旁置文件后缀：把不可用的注册表工件改名保留为 {@code <原名>.corrupt.<毫秒时间戳>}，
      * 命名习惯与 {@link FeatureTemplateEncryptedStore} 的损坏隔离保持一致（那里也是
      * {@code <名>.corrupt.<ts>}）。**只改名、绝不删除**。
      */
     private static final String CORRUPT_SUFFIX = ".corrupt.";
-
-    /** 合法条目字段数：hex(userId) mv sv templateFileSize templateFileSha256Hex createdAtMs
-     *  （第 4/5 列存的是加密模板**文件**全量值，见 {@link Entry} 字段注释）。 */
-    private static final int REGISTRY_FIELD_COUNT = 6;
 
     /** 默认作用域目录名，与 {@link FeatureTemplateEncryptedStore#defaultDir(Context)} 保持一致。 */
     private static final String DEFAULT_SCOPE_DIR = "face_templates";
@@ -444,7 +418,7 @@ public final class AndroidEnrollmentRepository {
                 return new Result(Status.UNSUPPORTED_PLATFORM, null, unsupportedReason());
             }
 
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             if (snap.status != Status.OK) {
                 return new Result(snap.status, null, snap.message);
             }
@@ -511,7 +485,7 @@ public final class AndroidEnrollmentRepository {
     @NonNull
     public ListResult list() {
         synchronized (dirLock()) {
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             ListResult result = new ListResult(snap.status, snap.entries, snap.skippedLineCount, snap.message);
             result.authoritative = snap.authoritative;
             result.formatVersion = snap.formatVersion;
@@ -524,7 +498,7 @@ public final class AndroidEnrollmentRepository {
     @NonNull
     public Result get(@NonNull String userId) {
         synchronized (dirLock()) {
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             if (snap.status != Status.OK) {
                 return new Result(snap.status, null, snap.message);
             }
@@ -553,7 +527,7 @@ public final class AndroidEnrollmentRepository {
             if (!isEnrollmentEnabled()) {
                 return new Result(Status.UNSUPPORTED_PLATFORM, null, unsupportedReason());
             }
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             if (snap.status != Status.OK) {
                 return new Result(snap.status, null, snap.message);
             }
@@ -674,7 +648,7 @@ public final class AndroidEnrollmentRepository {
             if (!isEnrollmentEnabled()) {
                 return new Result(Status.UNSUPPORTED_PLATFORM, null, unsupportedReason());
             }
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             // 无可用条目：整份不可读（头损坏 / IO），或条目为空且**枚举不完整**
             //（全部行被跳过、或 FREG2 被截断/缺尾而无任何可解析条目）。
             // ⚠️「全新安装（无表无副产物）」的 complete 为 true，故不会被误判为损坏。
@@ -828,7 +802,7 @@ public final class AndroidEnrollmentRepository {
     @NonNull
     public OrphanListResult listOrphanTemplates() {
         synchronized (dirLock()) {
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             if (snap.status != Status.OK) {
                 return new OrphanListResult(snap.status, new ArrayList<String>(), false,
                         "注册表不可读（" + snap.message + "），无法确认孤儿模板");
@@ -837,19 +811,7 @@ public final class AndroidEnrollmentRepository {
             for (Entry e : snap.entries) {
                 referenced.add(templateFileFor(e.userId).getName());
             }
-            List<String> orphans = new ArrayList<>();
-            File[] children = scopeDir.listFiles();
-            if (children != null) {
-                for (File f : children) {
-                    // 只处理**直属普通文件**：子目录（含旁置目录）不计；非模板命名不计。
-                    if (f.isFile()
-                            && FeatureTemplateEncryptedStore.isTemplateFileName(f.getName())
-                            && !referenced.contains(f.getName())) {
-                        orphans.add(f.getName());
-                    }
-                }
-            }
-            java.util.Collections.sort(orphans);
+            List<String> orphans = EnrollmentOrphanQuarantine.scan(scopeDir, referenced);
 
             boolean platformOk = isEnrollmentEnabled();
             boolean regProvable = snap.authoritative && snap.formatVersion == 2 && snap.complete;
@@ -893,7 +855,7 @@ public final class AndroidEnrollmentRepository {
             if (!FeatureTemplateEncryptedStore.isTemplateFileName(fileName)) {
                 return new Result(Status.INVALID_ARGUMENT, null, "文件名不是合法模板文件名，已拒绝");
             }
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             if (snap.status != Status.OK) {
                 return new Result(snap.status, null, "注册表不可读，无法确认该文件是否仍为孤儿");
             }
@@ -914,7 +876,7 @@ public final class AndroidEnrollmentRepository {
             if (!src.isFile()) {
                 return new Result(Status.NOT_FOUND, null, "模板文件不存在或已变化，请刷新列表");
             }
-            File recoveryDir = new File(scopeDir, FeatureTemplateEncryptedStore.ORPHAN_RECOVERY_DIR_NAME);
+            File recoveryDir = EnrollmentOrphanQuarantine.recoveryDir(scopeDir);
             if (!recoveryDir.exists() && !recoveryDir.mkdirs()) {
                 return new Result(Status.IO_ERROR, null, "无法创建恢复目录，原文件保留");
             }
@@ -930,11 +892,7 @@ public final class AndroidEnrollmentRepository {
     @NonNull
     @androidx.annotation.VisibleForTesting
     static File uniqueOrphanTarget(@NonNull File recoveryDir, @NonNull String fileName) {
-        File candidate = new File(recoveryDir, fileName);
-        for (int seq = 1; candidate.exists(); seq++) {
-            candidate = new File(recoveryDir, fileName + "-" + seq);
-        }
-        return candidate;
+        return EnrollmentOrphanQuarantine.uniqueTarget(recoveryDir, fileName);
     }
 
     /**
@@ -949,7 +907,7 @@ public final class AndroidEnrollmentRepository {
     @NonNull
     public Result readTemplate(@NonNull String userId, @NonNull final TemplateConsumer consumer) {
         synchronized (dirLock()) {
-            RegistrySnapshot snap = loadRegistry();
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
             if (snap.status != Status.OK) {
                 return new Result(snap.status, null, snap.message);
             }
@@ -990,535 +948,28 @@ public final class AndroidEnrollmentRepository {
         return FileStoreUtils.dirLockFor(scopeDir);
     }
 
-    // ---------------- 注册表序列化（明文元数据，行式文本，无外部依赖） ----------------
-
-    private static final class RegistrySnapshot {
-        final Status status;
-        final List<Entry> entries;
-        /** 解析时跳过的损坏行数；头部损坏时为 0。 */
-        final int skippedLineCount;
-        final String message;
-        /**
-         * 条目集是否**权威**（即「就是全部已注册人员」）。以下情形一律 false：
-         * 跳过损坏行、从 {@code .bak} 恢复（备份可能早于最近新增）、以及压根没有注册表文件
-         * （无法区分「全新安装」与「索引丢失」）。
-         *
-         * <p>同 {@link ListResult#authoritative}：**仅 {@code status == OK} 时该判据才有意义**，
-         * {@code status != OK} 时其值未定义（「备份存在但备份自身解析失败」路径原样返回，不置 false）。
-         *
-         * <p>用途：显示名孤儿清理等**破坏性**对账必须以此为前提——用非权威集合做差集删除会误删。
-         */
-        boolean authoritative = true;
-
-        /**
-         * 注册表**格式版本**（2 = FREG2 可证完整；1 = FREG1 旧版；0 = 无表 / 损坏 / 恢复的副本）。
-         *
-         * <p>同 {@link ListResult#formatVersion}：仅 {@code status == OK} 时才有意义。
-         */
-        int formatVersion = 0;
-
-        /**
-         * 枚举**完整性**（见 {@link ListResult#isEnumerationComplete()}）：
-         * 「新版 FREG2 主文件且结构严格通过校验」「无坏行的旧版 FREG1 **主文件**」（刻意兼容其原有正常
-         * 使用、允许升级）或「全新安装（无表无副产物）」为 true；被截断/损坏的 FREG2、**任何**从副本
-         * 读取/恢复来的内容（含健康 FREG1 副本）一律 false。
-         */
-        boolean complete = false;
-
-        RegistrySnapshot(Status status, List<Entry> entries, int skippedLineCount, String message) {
-            this.status = status;
-            this.entries = entries;
-            this.skippedLineCount = skippedLineCount;
-            this.message = message;
-        }
-    }
+    // ---------------- 注册表编解码委托（Phase E2-3） ----------------
 
     @NonNull
-    private RegistrySnapshot loadRegistry() {
-        File dst = registryFile();
-        File bak = backupFileFor(dst);
-
-        if (!dst.exists()) {
-            // ★★ 2026-09-28 修（外部审查 [P1]「备份恢复后可能放行重复人脸注册」+ 独立复核确认可达）：
-            //   先试**未消费的 `.tmp`**，再退回 `.bak`。
-            //   崩溃窗口「模板已落盘（add）→ 注册表 dst→bak 已完成 → tmp→dst 未完成」下，**最新**的
-            //   条目集在 **`.tmp`** 里，而 `.bak` 是**缺该行**的旧集。原实现只认 `.bak` ⇒ 恢复出缺行集
-            //   而判重门放行 ⇒ 同一张脸可用**另一个 userId** 再注册一次（add() 只按 userId 查模板
-            //   文件存在性，换 ID 即绕过）。
-            //   ★ A8 起：**仅完整 FREG2** 副本可被自动采用并（主文件缺失时）提升为主文件；
-            //     旧版 FREG1 或截断/损坏的 FREG2 副本只能**只读查看**、不提升、不参与判重。
-            RegistrySnapshot recovered = recoverFromSidecar(dst, "缺失");
-            if (recovered != null) {
-                return recovered;
-            }
-            // 走到这里：没有**可自动采用的完整 FREG2** 副本。
-            // ★ A8：区分「真正首次安装（无表无副产物）」与「存在不可用副本」——后者绝不能伪装成
-            //   首次空库，否则会以「库为空」放行注册（旧版/截断副本里的在册者会被重复注册）。
-            File tmp = tmpFileFor(dst);
-            File unusable = firstRegularFile(tmp, bak);
-            if (unusable != null) {
-                RegistrySnapshot parsed = parseRegistryFile(unusable);
-                if (parsed.status == Status.OK) {
-                    RegistrySnapshot copy = new RegistrySnapshot(Status.OK, parsed.entries,
-                            parsed.skippedLineCount,
-                            parsed.message.isEmpty()
-                                    ? "注册表主文件缺失，仅剩不可用副本；仅供查看、不参与判重"
-                                    : "注册表主文件缺失，仅剩不可用副本（" + parsed.message + "）；仅供查看、不参与判重");
-                    copy.authoritative = false;
-                    copy.formatVersion = parsed.formatVersion;
-                    copy.complete = false;
-                    return copy;
-                }
-                // 不可解析的副本（CORRUPTED / IO_ERROR）：如实上报。⚠️ 本路径与既有契约
-                // 「status != OK 时 authoritative 未定义」一致，故**不覆写**该字段（保持构造默认）。
-                return parsed;
-            }
-            // 真正首次无表无副产物的空库：合法，且判重门放行（否则全新安装永远无法注册）。
-            // 注意：不视为权威（无法区分「全新安装」与「索引丢失」），但不影响判重完整性。
-            RegistrySnapshot none = new RegistrySnapshot(Status.OK, new ArrayList<Entry>(), 0, "");
-            none.authoritative = false;
-            none.complete = true;
-            return none;
-        }
-
-        RegistrySnapshot snap = parseRegistryFile(dst);
-        if (snap.status != Status.OK) {
-            // ★ 2026-09-29 修（头损坏 + 健康 .bak/.tmp 并存时错失自愈）：主文件**不可解析**
-            //   （头损坏 CORRUPTED，或整体不可读 IO_ERROR）时，若仍有**可解析**的 `.tmp`/`.bak`，
-            //   优先用它自愈，而不是把健康的副产品随主文件一起报废。
-            //   A8 收窄：自愈**提升**只对**完整 FREG2** 副本开放；旧版/不完整副本仅只读查看，
-            //   绝不 rename 覆盖主文件字节（POSIX 的 rename(2) 会静默覆盖同名目标，覆盖即销毁原件）。
-            String mainState = (snap.status == Status.CORRUPTED) ? "头损坏" : "不可读";
-            RegistrySnapshot recovered = recoverFromSidecar(dst, mainState);
-            if (recovered != null) {
-                return recovered;
-            }
-        }
-        return snap;
+    private EnrollmentRegistryCodec.Snapshot loadRegistry() {
+        return EnrollmentRegistryCodec.load(registryFile());
     }
 
-    /**
-     * 主文件不可用（缺失 / 不可解析）时读取副产品：分两轮 ——
-     * <ol>
-     *   <li><b>采用</b>：按「先 `.tmp`、后 `.bak`」取**首个完整 FREG2** 副本，返回采用出的快照
-     *       （{@code authoritative=false}、{@code complete=true}）；仅当主文件**不存在**时把它
-     *       {@code renameQuietly} 就位（{@code canPromote}）。</li>
-     *   <li><b>只读查看</b>：无完整 FREG2 副本时，取首个**可解析**副本供查看
-     *       （{@code authoritative=false}、{@code complete=false}，**不提升、不判重**）。</li>
-     * </ol>
-     *
-     * <p><b>顺序依据</b>：写者不变式「写 tmp + fsync → dst→bak → tmp→dst」下，残留的 `.tmp` 严格
-     * 新于 `.bak`。旧版 FREG1 或截断/损坏的 FREG2 副本可能缺行，故**绝不**被「采用」；主文件
-     * **存在**（哪怕是损坏 / 不可读的字节）时一律**只读**副本、绝不 rename 覆盖 —— POSIX 的
-     * {@code rename(2)} 会静默覆盖同名目标，覆盖即销毁主文件原字节，违背「不可解析的工件仍应保留、
-     * 改名不删」的数据安全约束。
-     *
-     * @param mainState 主文件当前状态的**如实**措辞（「缺失」/「头损坏」/「不可读」），仅用于结果文案
-     * @return 采用或只读查看得的快照；无任何可解析的普通文件副本时返回 {@code null}（由调用方各自
-     *         决定如何如实上报）
-     */
-    @Nullable
-    private RegistrySnapshot recoverFromSidecar(@NonNull File dst, @NonNull String mainState) {
-        boolean canPromote = !dst.exists();
-        File tmp = tmpFileFor(dst);
-        File bak = backupFileFor(dst);
-
-        // 第一轮：**仅完整 FREG2** 副本可被自动采用，并在主文件缺失时提升为主文件。
-        // 旧版 FREG1 或截断/损坏的 FREG2 副本一律不采用 —— 它们可能缺行，不能作为判重依据。
-        // 顺序「先 .tmp、后 .bak」：写者不变式「写 tmp + fsync → dst→bak → tmp→dst」下，
-        // 残留的 .tmp 严格新于 .bak。
-        RegistrySnapshot adopted = adoptCompleteFreg2(tmp, dst, canPromote, "未消费的 .tmp", mainState);
-        if (adopted != null) {
-            return adopted;
-        }
-        adopted = adoptCompleteFreg2(bak, dst, canPromote, "备份", mainState);
-        if (adopted != null) {
-            return adopted;
-        }
-
-        // 第二轮：无可采用的完整 FREG2 副本时，退化为**只读查看**首个可解析副本。
-        // 不提升、不判重（complete/authoritative 均置 false）—— 「读取兼容」不等于「已证明完整」。
-        RegistrySnapshot view = viewOnlySidecar(tmp, mainState, "未消费的 .tmp");
-        if (view != null) {
-            return view;
-        }
-        return viewOnlySidecar(bak, mainState, "备份");
-    }
-
-    /**
-     * 尝试把某个副本作为**完整 FREG2** 采用：解析通过且 {@code formatVersion==2 && complete} 时，
-     * 在主文件缺失（{@code canPromote}）时把它改名提升为主文件，返回快照；否则返回 {@code null}。
-     */
-    @Nullable
-    private RegistrySnapshot adoptCompleteFreg2(@NonNull File sidecar, @NonNull File dst,
-                                                boolean canPromote, @NonNull String label,
-                                                @NonNull String mainState) {
-        if (!sidecar.isFile()) {
-            return null;
-        }
-        RegistrySnapshot parsed = parseRegistryFile(sidecar);
-        if (parsed.status != Status.OK || parsed.formatVersion != 2 || !parsed.complete) {
-            return null;
-        }
-        boolean promoted = canPromote && FileStoreUtils.renameQuietly(sidecar, dst);
-        RegistrySnapshot recovered = new RegistrySnapshot(Status.OK, parsed.entries,
-                parsed.skippedLineCount,
-                promoted ? ("已从" + label + "恢复注册表（含最新条目）")
-                        : ("注册表主文件" + mainState + "，已从" + label + "读取（含最新条目）"));
-        recovered.authoritative = false;
-        recovered.formatVersion = parsed.formatVersion;
-        recovered.complete = true;
-        return recovered;
-    }
-
-    /** 把副本作为**只读查看**内容返回（不提升、不判重）；副本不可解析为 OK 时返回 {@code null}。 */
-    @Nullable
-    private RegistrySnapshot viewOnlySidecar(@NonNull File sidecar, @NonNull String mainState,
-                                             @NonNull String label) {
-        if (!sidecar.isFile()) {
-            return null;
-        }
-        RegistrySnapshot parsed = parseRegistryFile(sidecar);
-        if (parsed.status != Status.OK) {
-            return null;
-        }
-        RegistrySnapshot view = new RegistrySnapshot(Status.OK, parsed.entries,
-                parsed.skippedLineCount,
-                "注册表主文件" + mainState + "，已从" + label + "读取（仅供查看，不参与判重）");
-        view.authoritative = false;
-        view.formatVersion = parsed.formatVersion;
-        view.complete = false;
-        return view;
-    }
-
-    /** 返回两个候选中的第一个**普通文件**（排除目录 / 悬空链接），无则返回 {@code null}。 */
-    @Nullable
-    private static File firstRegularFile(@NonNull File a, @NonNull File b) {
-        if (a.isFile()) {
-            return a;
-        }
-        return b.isFile() ? b : null;
-    }
-
-    /** 解析单个注册表文件；文件不存在或不可读返回 IO_ERROR（缺省语义由调用方处理）。 */
-    @NonNull
-    private static RegistrySnapshot parseRegistryFile(@NonNull File f) {
-        List<String> lines = new ArrayList<>();
-        try (BufferedReader r = new BufferedReader(
-                new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = r.readLine()) != null) {
-                lines.add(line);
-            }
-        } catch (Exception ex) {
-            return new RegistrySnapshot(Status.IO_ERROR, new ArrayList<Entry>(), 0, "注册表读取失败");
-        }
-        if (lines.isEmpty()) {
-            return new RegistrySnapshot(Status.CORRUPTED, new ArrayList<Entry>(), 0, "注册表头损坏");
-        }
-        String magic = lines.get(0).trim();
-        if (REGISTRY_MAGIC_V2.equals(magic)) {
-            return parseRegistryV2(lines);
-        }
-        if (REGISTRY_MAGIC_V1.equals(magic)) {
-            return parseRegistryV1Legacy(lines);
-        }
-        return new RegistrySnapshot(Status.CORRUPTED, new ArrayList<Entry>(), 0, "注册表头损坏");
-    }
-
-    /**
-     * 旧版 FREG1：仅魔数 + 若干六字段行，**无条目数/结束标记**。
-     *
-     * <p>读取兼容：单行损坏跳过并隔离，保留其余可解析条目。因格式本身无法证明「未缺行」，
-     * {@code complete} 只取「无跳过坏行」这一**必要条件**；行边界截断无法被察觉，属已接受并登记的
-     * 风险（见 {@link ListResult#isEnumerationComplete()}）。作为**副本**使用时，调用方会另行把
-     * {@code complete} 覆写为 false（副本永不参与判重）。
-     */
-    @NonNull
-    private static RegistrySnapshot parseRegistryV1Legacy(@NonNull List<String> lines) {
-        List<Entry> out = new ArrayList<>();
-        int skipped = 0;
-        for (int i = 1; i < lines.size(); i++) {
-            String line = lines.get(i).trim();
-            if (line.isEmpty()) {
-                // 空行属正常格式容忍，不计入损坏。
-                continue;
-            }
-            Entry parsed = parseEntry(line);
-            if (parsed == null) {
-                skipped++;
-                continue;
-            }
-            out.add(parsed);
-        }
-        String msg = (skipped == 0) ? "" : ("注册表有 " + skipped + " 行损坏，已跳过");
-        RegistrySnapshot snap = new RegistrySnapshot(Status.OK, out, skipped, msg);
-        snap.authoritative = (skipped == 0);   // 跳过了损坏行 ⇒ 条目集不等于全部已注册人员
-        snap.formatVersion = 1;
-        snap.complete = (skipped == 0);
-        return snap;
-    }
-
-    /**
-     * 新版 FREG2：<code>FREG2</code> / <code>COUNT N</code> / N 行六字段 / <code>END N</code>。
-     *
-     * <p><b>完整性校验</b>：COUNT 与 END 均为**非负整数、无溢出、数值相同**；实际数据行数严格为 N；
-     * 每条合法且 userId 不重复；END 后无额外记录。任一不满足 ⇒ {@code complete=false}，
-     * 但**可解析条目仍返回**供查看 —— 绝不被「跳过坏行」提升为完整。
-     */
-    @NonNull
-    private static RegistrySnapshot parseRegistryV2(@NonNull List<String> lines) {
-        List<Entry> out = new ArrayList<>();
-        int skipped = 0;
-        Long declared = (lines.size() > 1) ? parseCountField(lines.get(1).trim(), COUNT_PREFIX) : null;
-
-        if (declared == null) {
-            // 缺 COUNT 行 / COUNT 非法（负数 / 溢出 / 非数字）：无法确定数据边界，仅尽力取可解析行供查看。
-            for (int i = 1; i < lines.size(); i++) {
-                String line = lines.get(i).trim();
-                if (line.isEmpty()) {
-                    continue;
-                }
-                Entry parsed = parseEntry(line);
-                if (parsed == null) {
-                    skipped++;
-                    continue;
-                }
-                out.add(parsed);
-            }
-            RegistrySnapshot snap = new RegistrySnapshot(Status.OK, out, skipped,
-                    "注册表 COUNT 行缺失或非法");
-            snap.authoritative = false;
-            snap.formatVersion = 2;
-            snap.complete = false;
-            return snap;
-        }
-
-        long n = declared;
-        // 溢出保护：条目数超出 int 范围一律视为不完整（不按该值分配 / 迭代）。
-        int nInt = (n <= Integer.MAX_VALUE) ? (int) n : -1;
-        final int dataStart = 2;
-        boolean dup = false;
-        java.util.HashSet<String> seenIds = new java.util.HashSet<>();
-        if (nInt >= 0) {
-            for (int i = 0; i < nInt && dataStart + i < lines.size(); i++) {
-                String line = lines.get(dataStart + i).trim();
-                if (line.isEmpty()) {
-                    skipped++;
-                    continue;
-                }
-                Entry parsed = parseEntry(line);
-                if (parsed == null) {
-                    skipped++;
-                    continue;
-                }
-                if (!seenIds.add(parsed.userId)) {
-                    dup = true;
-                    skipped++;   // 重复 userId：计入跳过，保证 complete 必为 false
-                    continue;
-                }
-                out.add(parsed);
-            }
-        }
-
-        // 期望结构：2 行头 + N 行数据 + 1 行 END。
-        boolean sizeOk = nInt >= 0 && lines.size() == (2L + nInt + 1L);
-        boolean endOk = false;
-        // 先用 long 计算头尾偏移，避免 COUNT 接近 int 上限时溢出为负索引。
-        long endIndex = (long) dataStart + nInt;
-        if (nInt >= 0 && endIndex < lines.size()) {
-            Long endN = parseCountField(lines.get((int) endIndex).trim(), END_PREFIX);
-            endOk = (endN != null && endN == n);
-        }
-        // END 之后的额外非空行计入 skipped（可见性）。
-        if (nInt >= 0) {
-            for (long i = endIndex + 1; i < lines.size(); i++) {
-                if (!lines.get((int) i).trim().isEmpty()) {
-                    skipped++;
-                }
-            }
-        }
-
-        boolean complete = nInt >= 0 && sizeOk && endOk && (skipped == 0) && !dup;
-        String msg = complete ? "" : describeV2Incomplete(sizeOk, endOk, dup, skipped);
-        RegistrySnapshot snap = new RegistrySnapshot(Status.OK, out, skipped, msg);
-        snap.authoritative = complete;
-        snap.formatVersion = 2;
-        snap.complete = complete;
-        return snap;
-    }
-
-    /** 解析 {@code COUNT N} / {@code END N} 行；前缀不符 / 负数 / 溢出 / 非数字时返回 null。 */
-    @Nullable
-    private static Long parseCountField(@NonNull String line, @NonNull String prefix) {
-        String[] t = line.split("\\s+");
-        if (t.length != 2 || !prefix.equals(t[0])) {
-            return null;
-        }
-        try {
-            long v = Long.parseLong(t[1]);
-            return (v < 0) ? null : v;
-        } catch (Exception ex) {
-            // 含数值溢出（Long.parseLong 抛 NumberFormatException）与非数字。
-            return null;
-        }
-    }
-
-    @NonNull
-    private static String describeV2Incomplete(boolean sizeOk, boolean endOk, boolean dup, int skipped) {
-        StringBuilder sb = new StringBuilder("注册表枚举不完整");
-        List<String> reasons = new ArrayList<>();
-        if (!sizeOk) {
-            reasons.add("数据行数与 COUNT 不符或缺少 END/存在额外记录");
-        }
-        if (!endOk) {
-            reasons.add("END 标记缺失或与 COUNT 不一致");
-        }
-        if (dup) {
-            reasons.add("存在重复 userId");
-        }
-        if (skipped > 0) {
-            reasons.add("有 " + skipped + " 行无法解析");
-        }
-        if (!reasons.isEmpty()) {
-            sb.append("：").append(String.join("、", reasons));
-        }
-        return sb.toString();
-    }
-
-    // 静默重命名（崩溃恢复用）已收敛到 FileStoreUtils.renameQuietly（任务 A4c），本类不再自带实现。
-
-    /** 解析单行条目；字段非法或损坏返回 null（由调用方跳过隔离）。 */
-    @Nullable
-    private static Entry parseEntry(@NonNull String line) {
-        String[] t = line.split("\\s+");
-        if (t.length != REGISTRY_FIELD_COUNT) {
-            return null;
-        }
-        try {
-            String userId = new String(hexToBytes(t[0]), StandardCharsets.UTF_8);
-            int mv = Integer.parseInt(t[1]);
-            int sv = Integer.parseInt(t[2]);
-            long size = Long.parseLong(t[3]);
-            String sha = t[4];
-            long created = Long.parseLong(t[5]);
-            if (userId.isEmpty() || size < 0 || sha.length() != 64) {
-                return null;
-            }
-            return new Entry(userId, mv, sv, size, sha, created);
-        } catch (Exception ex) {
-            return null;
-        }
-    }
-
-    /** 注册表备份文件（与主文件同目录）；崩溃恢复依赖该命名。 */
-    @NonNull
-    private static File backupFileFor(@NonNull File registryFile) {
-        return new File(registryFile.getParentFile(), registryFile.getName() + ".bak");
-    }
-
-    /**
-     * 注册表**未消费的临时文件**（与主文件同目录）。
-     *
-     * <p>★ 2026-09-28 抽出（原为 {@code persistRegistry} 内的内联构造）：崩溃恢复也要用它
-     * —— 见 {@link #loadRegistry()} 的「优先恢复 .tmp」一段。两处必须用**同一命名**，
-     * 故收敛到这里，避免日后只改一处导致恢复静默失效。
-     */
-    @NonNull
-    private static File tmpFileFor(@NonNull File registryFile) {
-        return new File(registryFile.getParentFile(), registryFile.getName() + ".tmp");
-    }
-
-    /**
-     * 原子落盘注册表：临时文件 + 阶段替换（与存储层写入策略一致）。
-     *
-     * <p>阶段顺序（P1-3 崩溃安全）：
-     * <ol>
-     *   <li><b>恢复基线</b>：若上次崩溃遗留「主文件缺失 + 备份存在」，先把备份改名回主文件，
-     *       否则会先删备份再写，唯一索引在崩溃窗口中丢失。恢复失败则直接报错，不删任何文件。</li>
-     *   <li><b>写 tmp + fsync</b>：新内容先完整落盘。</li>
-     *   <li><b>dst→bak</b>：主文件存在时先挪作备份；此步后即便崩溃，{@link #loadRegistry}
-     *       也能从 bak 恢复。</li>
-     *   <li><b>tmp→dst</b>：新文件就位失败则把 bak 回滚为主文件。</li>
-     *   <li><b>清理 bak</b>：仅在新主文件确认就位后才删旧备份。</li>
-     * </ol>
-     */
     @NonNull
     private Status persistRegistry(@NonNull List<Entry> entries) {
-        File dst = registryFile();
-        File parent = dst.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            return Status.IO_ERROR;
-        }
-        File bak = backupFileFor(dst);
+        return EnrollmentRegistryCodec.persist(registryFile(), entries);
+    }
 
-        // 阶段 1：恢复上次崩溃遗留的「主文件缺失 + 备份存在」，确立本轮可回滚基线。
-        // 恢复不了就宁可不写：绝不删掉唯一索引。
-        // A8：仅**完整 FREG2** 备份可被提升为基线；旧版 FREG1 或截断/损坏的备份**不提升、也不消费**
-        //（如实报错并保留原件），避免把不可判重的副本当作可回滚基线后又被后续写入覆盖。
-        if (!dst.exists() && bak.isFile()) {
-            RegistrySnapshot bakSnap = parseRegistryFile(bak);
-            if (!(bakSnap.status == Status.OK && bakSnap.formatVersion == 2 && bakSnap.complete)) {
-                return Status.IO_ERROR;
-            }
-            if (!FileStoreUtils.renameQuietly(bak, dst)) {
-                return Status.IO_ERROR;
-            }
-        }
+    /** 注册表备份文件（与主文件同目录）；保留本方法供隔离恢复与测试的命名引用。 */
+    @NonNull
+    private static File backupFileFor(@NonNull File registryFile) {
+        return EnrollmentRegistryCodec.backupFileFor(registryFile);
+    }
 
-        File tmp = tmpFileFor(dst);
-        int count = entries.size();
-        StringBuilder sb = new StringBuilder();
-        sb.append(REGISTRY_MAGIC_V2).append('\n');
-        sb.append(COUNT_PREFIX).append(' ').append(count).append('\n');
-        for (Entry e : entries) {
-            // userId 以可逆 hex 编码落盘（非哈希）：list 预览需要展示标识，见类级 javadoc 取舍说明。
-            sb.append(toHex(e.userId.getBytes(StandardCharsets.UTF_8))).append(' ')
-                    .append(e.modelVersion).append(' ')
-                    .append(e.templateSchemaVersion).append(' ')
-                    .append(e.templateFileSize).append(' ')
-                    .append(e.templateFileSha256Hex).append(' ')
-                    .append(e.createdAtMs).append('\n');
-        }
-        // 末行结束标记：与 COUNT 相同的条目数，作为完整性尾校验。
-        sb.append(END_PREFIX).append(' ').append(count).append('\n');
-        // 阶段 2：写 tmp 并 fsync，确保内容先落盘再谈替换。
-        try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
-            fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-            fos.flush();
-            try {
-                fos.getFD().sync();
-            } catch (Exception ignored) {
-            }
-        } catch (Exception ex) {
-            tmp.delete();
-            return Status.IO_ERROR;
-        }
-
-        // 阶段 3：dst -> bak。仅当主文件存在时才有此步；此阶段后崩溃可由 loadRegistry 恢复。
-        if (dst.exists()) {
-            if (bak.exists() && !bak.delete()) {
-                tmp.delete();
-                return Status.IO_ERROR;
-            }
-            if (!dst.renameTo(bak)) {
-                tmp.delete();
-                return Status.ATOMIC_RENAME_FAILED;
-            }
-        }
-        // 阶段 4：tmp -> dst。失败则把旧备份回滚为主文件，保证不丢索引。
-        if (!tmp.renameTo(dst)) {
-            if (bak.exists()) {
-                bak.renameTo(dst);
-            }
-            tmp.delete();
-            return Status.ATOMIC_RENAME_FAILED;
-        }
-        // 阶段 5：新主文件已就位，才允许清理旧备份（清理失败不影响一致性）。
-        if (bak.exists()) {
-            bak.delete();
-        }
-        return Status.OK;
+    /** 注册表未消费的临时文件（与主文件同目录）；保留本方法供隔离恢复的命名引用。 */
+    @NonNull
+    private static File tmpFileFor(@NonNull File registryFile) {
+        return EnrollmentRegistryCodec.tmpFileFor(registryFile);
     }
 
     @Nullable
@@ -1603,35 +1054,5 @@ public final class AndroidEnrollmentRepository {
         } catch (Exception ex) {
             return null;
         }
-    }
-
-    private static final char[] HEX = "0123456789abcdef".toCharArray();
-
-    @NonNull
-    private static String toHex(@NonNull byte[] bytes) {
-        char[] out = new char[bytes.length * 2];
-        for (int i = 0; i < bytes.length; i++) {
-            int v = bytes[i] & 0xFF;
-            out[i * 2] = HEX[v >>> 4];
-            out[i * 2 + 1] = HEX[v & 0x0F];
-        }
-        return new String(out);
-    }
-
-    @NonNull
-    private static byte[] hexToBytes(@NonNull String hex) {
-        if ((hex.length() & 1) != 0) {
-            throw new IllegalArgumentException("hex 长度非法");
-        }
-        byte[] out = new byte[hex.length() / 2];
-        for (int i = 0; i < out.length; i++) {
-            int hi = Character.digit(hex.charAt(i * 2), 16);
-            int lo = Character.digit(hex.charAt(i * 2 + 1), 16);
-            if (hi < 0 || lo < 0) {
-                throw new IllegalArgumentException("hex 字符非法");
-            }
-            out[i] = (byte) ((hi << 4) | lo);
-        }
-        return out;
     }
 }
