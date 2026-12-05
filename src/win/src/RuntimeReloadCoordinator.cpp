@@ -41,6 +41,7 @@ void FramePipeline::checkModelManifestsLocked() const {
             match = (m.hash == "529f217132809f287aaed5cd35dc00d9bc9b2afebe46dd1fe90ecb67f1daad0d")
                 ? "match" : "mismatch";
         }
+        // LOG_BYPASS_OK: MODEL_MANIFEST_CHECK 是测试/运维按 stderr 采集的稳定单行诊断格式，不属于可重定向日志。
         std::fprintf(stderr, "MODEL_MANIFEST_CHECK [id=%s] hash=%s manifest_match=%s\n",
             m.id.c_str(), m.hash.c_str(), match);
     }

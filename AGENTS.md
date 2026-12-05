@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-12-04
+as_of=2026-12-05
 -->
 
 # 项目 AI 助手协作指南
@@ -96,6 +96,8 @@ merge_strategy=squash_and_merge
 
 [架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 4 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`，仅扫描生产目录 `src/cpp/` 与 `src/win/`，当前 0 违规）；该检查已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。`allocate/free`、`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
 
+生产日志另有非阻断词法扫描 `scripts/check-log-bypass.py`：拦截 `src/cpp/`、`src/win/` 与 `src/java/` 生产目录中绕过 `rklog`/`AppLog`/`StructuredLogger` 的裸 `std::cerr`、`std::cout`、`fprintf(stderr` 与 Java `printStackTrace(`；CLI/工具入口与日志实现本体按文件放行，必要例外须加 `LOG_BYPASS_OK: <原因>` 行级标记。它只做词法判据（注释/字符串已剔除），不追踪别名、包装宏或代码生成路径，也不证明日志真的可达。
+
 ## 测试和证据判读
 
 ### 框架与注册
@@ -131,7 +133,7 @@ merge_strategy=squash_and_merge
 | Job ID / 检查名 | 主要检查与门禁边界 |
 |---|---|
 | `changes` / `classify-changes` | 主 CI 入口为面向 master 的 PR、master push、手动触发；按路径判断 `docs_only`，比较不可靠时保守运行 |
-| `repo-hygiene` | 仓库卫生、JNI 同步、action 版本固定、Node 工具回归及量化配对 pytest；纯文档时跳过 |
+| `repo-hygiene` | 仓库卫生、JNI 同步、action 版本固定、Node 工具回归、量化配对 pytest、RAII 词法扫描（阻断）、日志旁路扫描（非阻断）；纯文档时跳过 |
 | `unit-tests` | Linux 核心测试与指定 Windows 共享源的 GCC 编译检查；阻断失败（非纯文档时） |
 | `linux` / `linux-build-test` | 仅 PR/push 且非纯文档；源码构建 OpenCV，构建核心/CLI/测试目标并运行选定 CTest。当前非必需检查，稳定后另行授权转门禁 |
 | `linux-arm-cross` | 仅 PR/push 且非纯文档；armhf 与 aarch64 交叉编译核心/CLI/测试目标，只编不跑；job 级非阻断，非必需检查 |

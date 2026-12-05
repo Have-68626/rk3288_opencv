@@ -816,6 +816,7 @@ bool WinJsonConfigStore::initialize(std::string& warnOut) {
     // 随后生效的配置决定）。此处刻意不用 rklog：本服务（src/win/）**根本未接入 rklog**。
     // 仅装载失败时输出，正常启动零输出（不污染既有测试输出）。
     if (loadRejected) {
+        // LOG_BYPASS_OK: 配置装载失败时 logger 尚未初始化，stderr 是唯一不依赖配置的可见通道（详见上方说明）。
         std::cerr << "[rk_wcfr] 配置装载失败，本次以默认值降级运行: " << warnOut << std::endl;
     }
 

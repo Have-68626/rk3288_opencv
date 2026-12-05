@@ -164,3 +164,56 @@ test("阻断属性：Web E2E 转阻断后加回 continue-on-error 必须被抓�
 `;
   assert.match(auditBlocking(fixture).join("\n"), /Web E2E 已转阻断/);
 });
+
+// 日志旁路扫描当前为**非阻断观测**：可见化步骤必须只依赖 outcome，不能用 failure()
+// （continue-on-error 下 failure() 恒假，会让失败静默消失）。
+function auditLogBypass(text) {
+  const problems = [];
+  const steps = collectSteps(text);
+  const scan = steps.find((s) => stepId(s) === "log_bypass_scan");
+  if (!scan) {
+    problems.push("log_bypass_scan: 日志旁路扫描 step 不存在（id 被改名或删除）");
+    return problems;
+  }
+  const warn = steps.find((s) => s.name.includes("Warn if log bypass scan failed"));
+  if (!warn) {
+    problems.push("Warn if log bypass scan failed: 失败可见化步骤不存在（被改名或删除）");
+    return problems;
+  }
+  const warnBody = warn.lines.join("\n");
+  if (!/^\s*if:.*steps\.log_bypass_scan\.outcome\s*==\s*'failure'/m.test(warnBody)) {
+    problems.push("日志旁路失败可见化步骤未消费 steps.log_bypass_scan.outcome == 'failure'");
+  }
+  const warnIf = warnBody.split("\n").find((line) => /^\s*if:/.test(line)) || "";
+  if (/failure\(\)/.test(warnIf)) {
+    problems.push("日志旁路非阻断步骤不得用 failure()（conclusion 恒为 success）");
+  }
+  return problems;
+}
+
+test("日志旁路：非阻断 step 存在且可见化只依赖 outcome", () => {
+  const text = fs.readFileSync(CI_YML, "utf8");
+  assert.deepEqual(auditLogBypass(text), []);
+});
+
+test("日志旁路：扫描 step 被删除必须被测试抓住", () => {
+  const fixture = `
+      - name: Warn if log bypass scan failed (visible, non-blocking)
+        if: steps.log_bypass_scan.outcome == 'failure'
+        run: echo warn
+`;
+  assert.match(auditLogBypass(fixture).join("\n"), /log_bypass_scan: 日志旁路扫描 step 不存在/);
+});
+
+test("日志旁路：可见化误用 failure() 必须被测试抓住", () => {
+  const fixture = `
+      - name: Log bypass scan (non-blocking)
+        id: log_bypass_scan
+        continue-on-error: true
+        run: echo ok
+      - name: Warn if log bypass scan failed (visible, non-blocking)
+        if: failure() && steps.log_bypass_scan.outcome == 'failure'
+        run: echo warn
+`;
+  assert.match(auditLogBypass(fixture).join("\n"), /不得用 failure/);
+});

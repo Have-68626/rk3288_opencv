@@ -103,6 +103,23 @@ jobs:
             echo '请定位新增的裸调用，或确认是否为扫描器误报。'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::warning title=raii-scan-failed::RAII lexical scan failed - see job summary (blocking)."
+      - name: Log bypass scan (non-blocking)
+        id: log_bypass_scan
+        # 词法检查：生产目录内裸 std::cerr / std::cout / fprintf(stderr) 与 Java printStackTrace。
+        # 先以非阻断信号运行，稳定后再授权转门禁；文件级例外与 LOG_BYPASS_OK 行级标记见扫描器说明。
+        continue-on-error: true
+        run: python3 scripts/check-log-bypass.py
+      - name: Warn if log bypass scan failed (visible, non-blocking)
+        # 非阻断步骤的 conclusion 恒为 success；只能用 outcome 判断，failure() 会恒假。
+        if: steps.log_bypass_scan.outcome == 'failure'
+        run: |
+          {
+            echo ':warning: **生产日志旁路扫描失败** —— 发现绕过 rklog/AppLog/StructuredLogger 的裸输出调用。'
+            echo ''
+            echo '扫描器只做词法判据（注释/字符串已剔除，不追踪别名或包装宏）；**本 step 非阻断**（稳定后再授权转门禁）。'
+            echo '请定位违规行，或为确有必要的例外添加 `LOG_BYPASS_OK: <原因>` 注释。'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=log-bypass-scan-failed::Log bypass scan failed - see job summary (non-blocking)."
       - name: Upload cleanup reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
