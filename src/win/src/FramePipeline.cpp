@@ -7,6 +7,7 @@
 #include "rk_win/EventLogger.h"
 #include "rk_win/FrameProcessor.h"
 #include "rk_win/SideEffectSink.h"
+#include "InferenceThrottle.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -266,9 +267,16 @@ void FramePipeline::applyModelAndCameraChanges(const AppConfig& previous, const 
         previous.model.recognition != next.model.recognition || previous.dnn.enable != next.dnn.enable ||
         previous.dnn.modelPath != next.dnn.modelPath || previous.recognition.cascadePath != next.recognition.cascadePath ||
         previous.recognition.databasePath != next.recognition.databasePath;
+    const bool inferenceChanged = previous.inference.throttleMode != next.inference.throttleMode ||
+        previous.inference.intervalMs != next.inference.intervalMs;
     // 一域失败不吞掉另一域请求；两个方法各自负责保留对应的旧可用状态。
     if (modelChanged) reloadRuntime(next);
     if (cameraChanged) switchCamera(next);
+    if (inferenceChanged) {
+        // 节流配置无需重建运行时；processLoop 每帧从 cfg_ 读取，下一帧即生效。
+        std::lock_guard<std::mutex> lock(mu_);
+        cfg_.inference = next.inference;
+    }
 }
 
 void FramePipeline::switchCamera(const AppConfig& cfg) {
@@ -665,6 +673,9 @@ void FramePipeline::processLoop() {
         }
         cmd.detectStride = detectStride_;
         cmd.frameCounter = frameIndex_;
+        // E3-2：把 AppConfig.inference 的节流配置随命令下发；解析/钳制与 Engine 同口径。
+        cmd.throttleMode = parseInferenceThrottleMode(cfg_.inference.throttleMode);
+        cmd.throttleIntervalMs = clampInferenceIntervalMs(cfg_.inference.intervalMs);
 
         // ── 纯计算（检测/识别/清库/注册） ──
         // 与命令配套的快照保活整个 run()；重载只会作废旧帧的登记计数回写。

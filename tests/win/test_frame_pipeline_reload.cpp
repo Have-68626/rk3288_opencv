@@ -705,9 +705,107 @@ bool test_pipeline_processor_metrics_match_identify() {
     cv::Mat frame(32, 32, CV_8UC3, cv::Scalar(64, 64, 64));
     const auto first = processor.run(frame.clone(), command);
     const auto second = processor.run(frame.clone(), command);
-    return recognizer.calls == 2 && first.matches.size() == 1 && second.matches.size() == 1 &&
-        first.inferMs >= 15.0 && second.inferMs > 0.0 && second.inferMs < first.inferMs &&
-        first.consumedCommand.detectStride == 1 && second.consumedCommand.detectStride == 1;
+    // E3-2：stride=8 时首帧（frameIndex=0）推理、次帧跳过；跳过帧仍输出已确认轨迹。
+    return recognizer.calls == 1 && first.matches.size() == 1 && second.matches.size() == 1 &&
+        first.inferMs >= 15.0 && second.inferMs == 0.0 &&
+        first.consumedCommand.detectStride == 8 && second.consumedCommand.detectStride == 8;
+}
+
+namespace {
+// E3-2：可切换「返回人脸 / 空检测」与「是否认证」的脚本化识别器。
+class ScriptedProcessorRecognizer : public rk_win::IRecognizer {
+public:
+    std::atomic<int> calls{0};
+    std::atomic<bool> returnFace{true};
+    std::atomic<bool> accept{false};
+    std::vector<rk_win::FaceMatch> identify(const cv::Mat&) override {
+        calls.fetch_add(1);
+        if (!returnFace.load()) return {};
+        rk_win::FaceMatch match;
+        match.rect = {4, 4, 12, 12};
+        match.accepted = accept.load();
+        match.personId = match.accepted ? "alice" : "UNKNOWN";
+        match.confidence = 0.9;
+        return {match};
+    }
+    bool enrollFromFrame(const std::string&, const cv::Mat&, int, int& taken) override { taken = 0; return false; }
+    bool saveDb() const override { return true; }
+    void clearDb() override {}
+    double threshold() const override { return 0.0; }
+    void setThreshold(double) override {}
+    std::vector<std::string> personIds() const override { return {}; }
+};
+}  // namespace
+
+bool test_pipeline_processor_throttle_track_lifecycle() {
+    cv::Mat frame(32, 32, CV_8UC3, cv::Scalar(64, 64, 64));
+
+    // 空帧 / 无识别器边界：不崩溃、不产生结果、不触碰识别器。
+    {
+        ScriptedProcessorRecognizer recognizer;
+        rk_win::FrameProcessor processor(&recognizer);
+        rk_win::ControlCommand command;
+        const auto empty = processor.run(cv::Mat(), command);
+        if (!empty.matches.empty() || empty.inferMs != 0.0 || recognizer.calls.load() != 0) return false;
+
+        rk_win::FrameProcessor nullProcessor(nullptr);
+        rk_win::ControlCommand nullCommand;
+        const auto nullResult = nullProcessor.run(frame.clone(), nullCommand);
+        if (!nullResult.matches.empty() || nullResult.inferMs != 0.0) return false;
+    }
+
+    // Manual 节流：窗口内跳过 identify，但已确认轨迹继续输出。
+    {
+        ScriptedProcessorRecognizer recognizer;
+        rk_win::FrameProcessor processor(&recognizer);
+        rk_win::ControlCommand command;
+        command.throttleMode = InferenceThrottleMode::Manual;
+        command.throttleIntervalMs = 60000;
+        const auto first = processor.run(frame.clone(), command);
+        const auto skipped = processor.run(frame.clone(), command);
+        if (recognizer.calls.load() != 1 || first.matches.size() != 1 || skipped.matches.size() != 1 ||
+            first.inferMs <= 0.0 || skipped.inferMs != 0.0) return false;
+    }
+
+    // Off：连续两帧都推理。
+    {
+        ScriptedProcessorRecognizer recognizer;
+        rk_win::FrameProcessor processor(&recognizer);
+        rk_win::ControlCommand command;
+        command.throttleMode = InferenceThrottleMode::Off;
+        processor.run(frame.clone(), command);
+        processor.run(frame.clone(), command);
+        if (recognizer.calls.load() != 2) return false;
+    }
+
+    // 实际空检测：已确认轨迹保留 1 帧，连续第 2 次实际缺失才删除。
+    {
+        ScriptedProcessorRecognizer recognizer;
+        rk_win::FrameProcessor processor(&recognizer);
+        rk_win::ControlCommand command;
+        command.throttleMode = InferenceThrottleMode::Off;
+        const auto first = processor.run(frame.clone(), command);
+        recognizer.returnFace.store(false);
+        const auto missedOnce = processor.run(frame.clone(), command);
+        const auto missedTwice = processor.run(frame.clone(), command);
+        if (first.matches.size() != 1 || missedOnce.matches.size() != 1 || !missedTwice.matches.empty()) return false;
+    }
+
+    // 身份稳定：连续 3 次实际识别同一身份后才对外确认，前两帧保持 UNKNOWN。
+    {
+        ScriptedProcessorRecognizer recognizer;
+        recognizer.accept.store(true);
+        rk_win::FrameProcessor processor(&recognizer);
+        rk_win::ControlCommand command;
+        command.throttleMode = InferenceThrottleMode::Off;
+        const auto first = processor.run(frame.clone(), command);
+        const auto second = processor.run(frame.clone(), command);
+        const auto third = processor.run(frame.clone(), command);
+        if (first.matches.size() != 1 || second.matches.size() != 1 || third.matches.size() != 1) return false;
+        if (first.matches[0].isIdentified || second.matches[0].isIdentified) return false;
+        if (first.matches[0].personId != "UNKNOWN" || second.matches[0].personId != "UNKNOWN") return false;
+        return third.matches[0].isIdentified && third.matches[0].personId == "alice";
+    }
 }
 
 bool test_pipeline_failed_reload_preserves_runtime() {
