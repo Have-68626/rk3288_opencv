@@ -187,6 +187,8 @@ export function buildServerFormModelFromDoc(doc: ServerSettingsDoc): {
       },
       acceleration: {
         enableOpenCL: !!doc.acceleration?.enableOpenCL,
+        // enableLibyuv 已降级为「仅兼容保留」的弃用字段（Web UI 禁用编辑，运行期无消费方）：
+        // 仍按原值映射，保证旧 config.json 在本表单读写往返时不被丢弃；勿从模型删除。
         enableLibyuv: !!doc.acceleration?.enableLibyuv,
         enableMpp: !!doc.acceleration?.enableMpp,
         enableQualcomm: !!doc.acceleration?.enableQualcomm,

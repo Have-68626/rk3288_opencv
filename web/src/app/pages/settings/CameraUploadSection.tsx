@@ -113,11 +113,13 @@ export function CameraUploadSection({
         <FlipSwitch checkedChildren="启用" unCheckedChildren="禁用" />
       </Form.Item>
       <Form.Item
-        label="libyuv 加速"
+        label="libyuv 加速（兼容保留）"
         name={['acceleration', 'enableLibyuv']}
+        extra="已弃用：本开关仅用于兼容旧 config.json，运行期不读取。是否编入 libyuv 由构建宏 RK_ENABLE_LIBYUV 决定，运行时转换由环境变量 RK_USE_LIBYUV 控制。"
         tooltip="本键目前没有任何运行期消费方（全仓只有配置读写/序列化与 schema 引用它）：libyuv 是否可用由构建期的 CMake 开关 RK_ENABLE_LIBYUV 决定（CMake 缺省 Android=ON / Host=OFF，但 app/build.gradle 显式传 OFF ⇒ 标准 Android Gradle 构建与 Windows 构建都不编入），运行期转换路径读的是环境变量 RK_USE_LIBYUV（src/cpp/src/Engine.cpp）。故置 true 不会启用任何加速。"
       >
-        <FlipSwitch checkedChildren="启用" unCheckedChildren="禁用" />
+        {/* 禁用编辑：保留控件的只读展示（旧配置里的 true/false 仍可见），避免用户误以为拨动即可启用运行时 libyuv。 */}
+        <FlipSwitch disabled checkedChildren="启用" unCheckedChildren="禁用" />
       </Form.Item>
       <Form.Item label="RK MPP 硬件解码" name={['acceleration', 'enableMpp']} valuePropName="checked">
         <FlipSwitch checkedChildren="启用" unCheckedChildren="禁用" />

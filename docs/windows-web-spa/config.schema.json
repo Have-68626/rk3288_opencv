@@ -210,7 +210,7 @@
       "required": ["enableOpenCL", "enableLibyuv", "enableMpp", "enableQualcomm"],
       "properties": {
         "enableOpenCL": { "type": "boolean" },
-        "enableLibyuv": { "type": "boolean" },
+        "enableLibyuv": { "type": "boolean", "deprecated": true, "description": "已弃用（仅兼容保留）：运行期不消费本开关；是否编入 libyuv 由构建宏 RK_ENABLE_LIBYUV 决定，运行时转换由环境变量 RK_USE_LIBYUV 控制。" },
         "enableMpp": { "type": "boolean" },
         "enableQualcomm": { "type": "boolean" }
       }

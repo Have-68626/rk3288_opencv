@@ -679,3 +679,20 @@ describe('接线形态守卫（⚠️ 文本判据，非行为覆盖）', () => 
     )
   })
 })
+
+describe('acceleration.enableLibyuv 兼容保留（Phase E1）', () => {
+  it('旧配置的 enableLibyuv 仍原样映射，不因弃用而丢值', () => {
+    const doc = fullDoc()
+    doc.acceleration.enableLibyuv = true
+    const { model } = buildServerFormModelFromDoc(doc)
+    expect(model.acceleration.enableLibyuv).toBe(true)
+  })
+
+  it('只改 enableOpenCL 时，最小 patch 不携带未编辑的 enableLibyuv（伪开关不产生提交）', () => {
+    const { model: baseline } = buildServerFormModelFromDoc(fullDoc())
+    const changed = { ...baseline, acceleration: { ...baseline.acceleration, enableOpenCL: true } }
+    expect(buildSettingsSubmission(baseline, changed).patch).toEqual({
+      acceleration: { enableOpenCL: true },
+    })
+  })
+})
