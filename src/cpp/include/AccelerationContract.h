@@ -4,7 +4,7 @@
 #include <cctype>
 #include <string>
 
-namespace rk_accel {
+namespace vf_accel {
 
 struct AccelContractStatus {
     std::string key;
@@ -20,10 +20,10 @@ inline std::string normalizeContractKey(std::string raw) {
     });
     std::replace(raw.begin(), raw.end(), '-', '_');
 
-    if (raw == "rk_use_opencl" || raw == "enable_opencl" || raw == "enableopencl") return "opencl";
-    if (raw == "rk_use_libyuv" || raw == "enable_libyuv" || raw == "enablelibyuv") return "libyuv";
-    if (raw == "rk_use_mpp" || raw == "enable_mpp" || raw == "enablempp") return "mpp";
-    if (raw == "rk_use_qualcomm" || raw == "enable_qualcomm" || raw == "enablequalcomm") return "qualcomm";
+    if (raw == "rk_use_opencl" || raw == "vf_use_opencl" || raw == "enable_opencl" || raw == "enableopencl") return "opencl";
+    if (raw == "rk_use_libyuv" || raw == "vf_use_libyuv" || raw == "enable_libyuv" || raw == "enablelibyuv") return "libyuv";
+    if (raw == "rk_use_mpp" || raw == "vf_use_mpp" || raw == "enable_mpp" || raw == "enablempp") return "mpp";
+    if (raw == "rk_use_qualcomm" || raw == "vf_use_qualcomm" || raw == "enable_qualcomm" || raw == "enablequalcomm") return "qualcomm";
     if (raw == "detectorbackend" || raw == "detector_backend") return "detector_backend";
     if (raw == "recognitionbackend" || raw == "recognition_backend") return "recognition_backend";
     if (raw == "detectionthrottle" || raw == "detection_throttle") return "detection_throttle";
@@ -77,4 +77,7 @@ inline std::string formatSelfCheckLine(const AccelContractStatus& status) {
            " evidence=" + status.evidence;
 }
 
-}  // namespace rk_accel
+}  // namespace vf_accel
+
+// M2-1 兼容桥：外部/存量调用点继续使用 rk_accel，清理步再收口。
+namespace rk_accel = vf_accel;

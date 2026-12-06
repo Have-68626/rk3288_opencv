@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-namespace rk_jni {
+namespace vf_jni {
 
 // 预览几何缓存：判定是否需要重新下发缓冲几何（纯函数核心）
 struct PreviewGeomCache {
@@ -37,4 +37,7 @@ struct PreviewGeomCache {
     }
 };
 
-} // namespace rk_jni
+} // namespace vf_jni
+
+// M2-1 兼容桥：存量调用点继续使用 rk_jni，清理步再收口。
+namespace rk_jni = vf_jni;

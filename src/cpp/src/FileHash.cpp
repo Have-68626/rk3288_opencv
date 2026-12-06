@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace rk_wcfr {
+namespace vf_core {
 
 namespace {
 
@@ -107,4 +107,4 @@ std::string calculateSHA256(const std::filesystem::path& filePath) {
     return res;
 }
 
-} // namespace rk_wcfr
+} // namespace vf_core

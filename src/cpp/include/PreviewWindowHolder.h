@@ -8,7 +8,7 @@
 // 前置声明：本头不引入 Android 头，宿主测试可用替身函数注入计数。
 struct ANativeWindow;
 
-namespace rk_jni {
+namespace vf_jni {
 
 /**
  * 预览窗口的一次性引用守卫（持有 +1 引用）。
@@ -123,4 +123,7 @@ private:
     ReleaseFn release_ = nullptr;
 };
 
-}  // namespace rk_jni
+}  // namespace vf_jni
+
+// M2-1 兼容桥：存量调用点继续使用 rk_jni，清理步再收口。
+namespace rk_jni = vf_jni;

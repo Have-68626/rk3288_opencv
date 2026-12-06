@@ -39,7 +39,7 @@
 #define fsync _commit
 #endif
 
-namespace rklog {
+namespace vflog {
 namespace {
 constexpr long kMaxBytes = 5L * 1024L * 1024L;
 constexpr int kMaxRollFiles = 9;
@@ -323,4 +323,4 @@ void logError(const char* module, const char* function, const std::string& msg) 
     logImpl(6, module, function, msg);
 #endif
 }
-}  // namespace rklog
+}  // namespace vflog

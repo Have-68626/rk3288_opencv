@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace rklog {
+namespace vflog {
 void setLogDirs(const std::string& internalDir, const std::string& externalDir, const std::string& filename = "rk3288.log");
 void logDebug(const char* module, const char* function, const std::string& msg);
 void logInfo(const char* module, const char* function, const std::string& msg);
@@ -18,6 +18,9 @@ std::string maskSensitiveData(const std::string& msg);
 // 同时接受 `/` 与 `\` 分隔符；尾部分隔符会被忽略（"/a/b/" → "b"）；
 // 无分隔符或全为分隔符时分别返回原串/空串。
 std::string basenameForLog(const std::string& path);
-}
+}  // namespace vflog
+
+// M2-1 兼容桥：外部/存量调用点继续使用 rklog，清理步再收口。
+namespace rklog = vflog;
 
 #define RKLOG_ENTER(MODULE) rklog::logDebug((MODULE), __func__, "ENTER")
