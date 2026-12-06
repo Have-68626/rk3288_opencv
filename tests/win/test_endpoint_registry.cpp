@@ -1,8 +1,8 @@
-#include "rk_win/EndpointRegistry.h"
-#include "rk_win/FramePipeline.h"
-#include "rk_win/JsonEndpointHandlers.h"
-#include "rk_win/JsonLite.h"
-#include "rk_win/WinJsonConfig.h"
+#include "vf_service/EndpointRegistry.h"
+#include "vf_service/FramePipeline.h"
+#include "vf_service/JsonEndpointHandlers.h"
+#include "vf_service/JsonLite.h"
+#include "vf_service/WinJsonConfig.h"
 
 #include <windows.h>
 

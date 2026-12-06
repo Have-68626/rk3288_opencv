@@ -1,9 +1,9 @@
-#include "rk_win/FramePipeline.h"
-#include "rk_win/IRecognizer.h"
-#include "rk_win/WinConfig.h"
-#include "rk_win/FrameProcessor.h"
-#include "rk_win/SideEffectSink.h"
-#include "rk_win/FaceDatabase.h"
+#include "vf_service/FramePipeline.h"
+#include "vf_service/IRecognizer.h"
+#include "vf_service/WinConfig.h"
+#include "vf_service/FrameProcessor.h"
+#include "vf_service/SideEffectSink.h"
+#include "vf_service/FaceDatabase.h"
 #if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
 #include "../cpp/ncnn_test_models.h"
 #endif

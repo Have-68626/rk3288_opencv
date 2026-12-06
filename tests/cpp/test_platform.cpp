@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "rk_win/Platform.h"
-#include "rk_win/PlatformNet.h"
+#include "vf_service/Platform.h"
+#include "vf_service/PlatformNet.h"
 
 #include <chrono>
 #include <filesystem>

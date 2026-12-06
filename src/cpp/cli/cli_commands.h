@@ -1,6 +1,6 @@
 /**
  * @file cli_commands.h
- * @brief rk3288_cli 子命令入口（自 main.cpp 拆分，Task 1.3d）。
+ * @brief vf_cli 子命令入口（自 main.cpp 拆分，Task 1.3d）。
  *
  * 仅做函数声明与少量共用小工具；所有命令的调用方式、帮助文本与退出码
  * 保持与原 main.cpp 内联实现逐字一致。

@@ -22,7 +22,7 @@ def test_bare_std_cerr_and_cout_are_detected():
 
 def test_fprintf_stderr_detected_in_both_spellings():
     source = 'void f(){ fprintf(stderr, "x");\nstd::fprintf(stderr, "y"); }'
-    assert reasons(source, 'src/win/src/Foo.cpp') == ['fprintf(stderr', 'fprintf(stderr']
+    assert reasons(source, 'src/service/src/Foo.cpp') == ['fprintf(stderr', 'fprintf(stderr']
 
 
 def test_java_print_stack_trace_is_detected():
@@ -55,10 +55,10 @@ def test_java_text_block_is_not_false_positive():
     'src/cpp/opencv_verify_cli.cpp',
     'src/cpp/cli/cmd_analyze.cpp',
     'src/cpp/tools/tool.cpp',
-    'src/win/tools/win_face_eval_cli.cpp',
-    'src/win/app/win_local_service_main.cpp',
+    'src/service/tools/win_face_eval_cli.cpp',
+    'src/service/app/win_local_service_main.cpp',
     'src/cpp/src/NativeLog.cpp',
-    'src/win/src/StructuredLogger.cpp',
+    'src/service/src/StructuredLogger.cpp',
 ])
 def test_allowlisted_cli_and_log_sink_files_are_skipped(path):
     assert is_allowed_path(path)
@@ -69,14 +69,14 @@ def test_marker_on_same_line_or_previous_line_allows():
     same = 'std::cerr << 1; // LOG_BYPASS_OK: reason'
     previous = '// LOG_BYPASS_OK: reason\nstd::cerr << 1;'
     blank_between = '// LOG_BYPASS_OK: reason\n\nstd::cerr << 1;'
-    assert scan(same, 'src/win/src/Foo.cpp') == []
-    assert scan(previous, 'src/win/src/Foo.cpp') == []
-    assert scan(blank_between, 'src/win/src/Foo.cpp') == []
+    assert scan(same, 'src/service/src/Foo.cpp') == []
+    assert scan(previous, 'src/service/src/Foo.cpp') == []
+    assert scan(blank_between, 'src/service/src/Foo.cpp') == []
 
 
 def test_marker_does_not_leak_to_next_unrelated_statement():
     source = '// LOG_BYPASS_OK: reason\nint x = 0;\nstd::cerr << x;'
-    assert reasons(source, 'src/win/src/Foo.cpp') == ['std::cerr']
+    assert reasons(source, 'src/service/src/Foo.cpp') == ['std::cerr']
 
 
 def test_repository_scan_is_clean():

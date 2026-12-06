@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-03
+as_of=2026-12-07
 -->
 
 # FaceDatabase 加密安全规格（S-SEC-B09-002）
@@ -9,11 +9,11 @@ as_of=2026-12-03
 > 规格状态：**已锁定**（密钥边界与迁移方案在实现前书面锁定，未经批准不越界）；
 > 正文跟随实现更新（元数据 `status=living`）。
 > 关联任务：治理队列 S-SEC-B09-002（FaceDatabase 加密）。前置先例：`WinJsonConfig` 敏感字段
-> AES-256-GCM + DPAPI（`src/win/src/WinJsonConfig.cpp`）。
+> AES-256-GCM + DPAPI（`src/service/src/WinJsonConfig.cpp`）。
 
 ## 1. 现状与威胁
 
-- `src/win/src/FaceDatabase.cpp` 使用 `cv::FileStorage` **YAML 明文**读写识别数据库
+- `src/service/src/FaceDatabase.cpp` 使用 `cv::FileStorage` **YAML 明文**读写识别数据库
   （特征向量 + 身份标签），路径默认 `storage/win_face_db.yml`（`WinJsonConfig.cpp` 默认值）。
 - 攻击面：本地磁盘明文暴露身份标签与生物特征向量；复制文件即可获得完整识别库。
 - 无任何加密/密钥概念（修复前）。
@@ -103,7 +103,7 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   **“待共享/待接线”后续任务**：向 `win_face_database_perf` 源表追加 `WinCrypto.cpp` 并链接
   `bcrypt`/`crypt32`。本次验证以 `-E win_face_database_perf` 排除 ctest。~~
   **【已闭环】** `cmake/windows.cmake` 的 `win_face_database_perf` target 源表已含
-  `src/win/src/WinCrypto.cpp`，并已 `target_link_libraries(win_face_database_perf ... bcrypt crypt32)`；
+  `src/service/src/WinCrypto.cpp`，并已 `target_link_libraries(win_face_database_perf ... bcrypt crypt32)`；
   上述链接缺口已消除。⚠️ **SEC-02（>20s 无输出）是另一独立问题**，不随本条闭环，仍待处理。
 - 密钥文件管理辅助（`ensureOrLoadKey`/`loadKey`）与 `WinJsonConfig` 内同名逻辑结构相似但
   参数化为任意路径；如需统一，后续可提取共享 `DpapiKeyFile` 工具（越出允许路径，另立任务）。
@@ -119,7 +119,7 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
 
 ### 7.1 事实（已逐行核实）
 
-- `StructuredLogger::append`（`src/win/src/StructuredLogger.cpp`）构造 `faces_json` 片段时调用
+- `StructuredLogger::append`（`src/service/src/StructuredLogger.cpp`）构造 `faces_json` 片段时调用
   `maskIdentityForLog()`：非空且不等于字面 `Unknown` 的 `personId` 一律写成 `***`，空身份与
   `Unknown` 原样保留（二者不携带身份语义）。~~原文写「以明文写入、不做掩码」——A10 落地后已不成立。~~
   同一片段落在两处：
@@ -127,25 +127,25 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
     → `<logDir>/recognition.csv`；
   - JSONL 的 `faces` 数组（同函数的 `jsonl_ <<` 语句）→ `<logDir>/recognition.jsonl`。
   - 两个文件路径由 `StructuredLogger::open` 拼出；`logDir` 默认 = exe 同级 `storage/win_logs`
-    （`src/win/src/WinJsonConfig.cpp` 的 `defaultAppConfig()` 中 `log.logDir` 默认值），
+    （`src/service/src/WinJsonConfig.cpp` 的 `defaultAppConfig()` 中 `log.logDir` 默认值），
     可由配置项 `log.logDir` 覆盖。
   ⚠️ 本条与下方「写方」清单中的 `StructuredLogger.cpp` 引用**已由行号锚点改为符号级**：本批给该文件
     加了轮转逻辑（冷启动轮转、代数收缩清理、`headerWritten_` 复位），行号整体后移，原文「这几处行号
     已于本批逐条复核、当前准确」的自证因此失真。
   ⚠️ **本节的其余行号锚点已逐条复核，结论如下**（原文曾笼统写「其余锚点指向的文件本批未改动，
     仍准确」——**那句是错的**，本批确实改过其中一部分文件，已按下述分类订正）：
-    · **文件本批被改过、但所引行号仍准确**：`src/win/include/rk_win/StructuredLogger.h:31-39`
+    · **文件本批被改过、但所引行号仍准确**：`src/service/include/vf_service/StructuredLogger.h:31-39`
       （本批的新增落在其**之后**的私有段，`struct FaceLogEntry` 位置未变，已核）；
-    · **文件本批被改过、但本节只按文件名引用（无行号）**：`src/win/include/rk_win/WinConfig.h`、
-      `src/win/src/WinJsonConfig.cpp`、`tests/win/test_win_json_config.cpp` —— 不受行号漂移影响；
-    · **文件本批未改动、行号仍准确**：`src/win/src/SideEffectSink.cpp:37`、
+    · **文件本批被改过、但本节只按文件名引用（无行号）**：`src/service/include/vf_service/WinConfig.h`、
+      `src/service/src/WinJsonConfig.cpp`、`tests/win/test_win_json_config.cpp` —— 不受行号漂移影响；
+    · **文件本批未改动、行号仍准确**：`src/service/src/SideEffectSink.cpp:37`、
       `src/cpp/src/NativeLog.cpp` 的三处、`.gitignore:46-47`。
 - 每条人脸记录含 `x` / `y` / `w` / `h` / `person_id` / `distance` / `confidence`
-  （结构见 `src/win/include/rk_win/StructuredLogger.h:31-39`）。其中 `distance` 由
-  `src/win/src/SideEffectSink.cpp:37` **恒写 0.0**（不携带任何信息），只有 `confidence` 是真实值。
+  （结构见 `src/service/include/vf_service/StructuredLogger.h:31-39`）。其中 `distance` 由
+  `src/service/src/SideEffectSink.cpp:37` **恒写 0.0**（不携带任何信息），只有 `confidence` 是真实值。
 - **掩码的实现位置（2026-11-06 订正）**：`StructuredLogger` 走**自己的**掩码函数
   `maskIdentityForLog()`，不经 `maskSensitiveData`。后者服务于 `rklog::` 那条链
-  （`src/cpp/src/NativeLog.cpp`；⚠️ 该链在 Windows 服务下**不落盘**，`src/win/` 未接入 rklog），
+  （`src/cpp/src/NativeLog.cpp`；⚠️ 该链在 Windows 服务下**不落盘**，`src/service/` 未接入 rklog），
   其敏感键预检清单与 KV 正则**已按 A10 补入** `personid` / `person_id`，因此两条链各自覆盖身份键。
   判别用例：`tests/win/test_log_rotation.cpp` 的「身份掩码（A10）」——断言真实 id 在 CSV 与 JSONL
   **两路**都消失、`***` 确实落盘、`Unknown` 与空身份保持原样。
@@ -154,8 +154,8 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   - 写方：`StructuredLogger::open`（拼两个路径）与 `StructuredLogger::append`（CSV 表头、
     `faces_json` 落列、JSONL 的 `faces` 数组）——引用已改为**符号级**（理由见上一条的 ⚠️）；
   - 忽略规则：`.gitignore:46-47`；
-  - 注释/文案（**均不读写该文件**）：`src/win/include/rk_win/WinConfig.h`（落盘上限说明）、
-    `src/win/src/WinJsonConfig.cpp`（日志容量分摊告警文案）、
+  - 注释/文案（**均不读写该文件**）：`src/service/include/vf_service/WinConfig.h`（落盘上限说明）、
+    `src/service/src/WinJsonConfig.cpp`（日志容量分摊告警文案）、
     `tests/win/test_win_json_config.cpp`（用例注释），以及本文件与
     `docs/guides/windows-service/deploy_and_rollback.md`。
   - 另有一份**仓根残留的未跟踪产物** `recognition.csv`（测试副作用、被 `.gitignore` 忽略）。
@@ -165,10 +165,10 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
 - **同一身份的实际暴露面（如实核对，勿据单点推断）**：
   - HTTP 的 JSON 接口**不返回** `personId`：`/api/faces`、`/api/v1/faces` 与 SSE 流
     （`/api/faces/stream`、`/api/v1/faces/stream`）均经 `buildFacesJson`
-    （`src/win/src/FacesJson.cpp`）序列化，每张脸只有 `bbox` / `display_bbox` / `confidence`
+    （`src/service/src/FacesJson.cpp`）序列化，每张脸只有 `bbox` / `display_bbox` / `confidence`
     ——**没有** personId 字段。
   - `personId` **确实**出现在另外两处：(a) 本节的日志文件；(b) **预览画面像素**——
-    `SideEffectSink::drawFacesOverlay`（`src/win/src/SideEffectSink.cpp`，标签拼装见 `:125`、
+    `SideEffectSink::drawFacesOverlay`（`src/service/src/SideEffectSink.cpp`，标签拼装见 `:125`、
     `cv::putText` 见 `:133`）把 `personId + 置信度` 文本绘制到渲染帧上，而该帧正是
     `/api/v1/preview.jpg` 与 `/api/v1/preview.mjpeg` 返回的内容。
   - 识别库自身（`FaceDatabase`）以 AES-256-GCM 加密落盘（§1–§3），身份标签不在磁盘明文。
@@ -185,7 +185,7 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   可控手段。
 - 掩码**不消除全部**暴露路径：同一身份仍会经**预览画面像素**出现在实时帧里（见 §7.1 末两条）。
 - 相关但独立的既有事实（⚠️ **本批更正**，原文称「`logDir` 同时承载 `rklog::` 日志与上述结构化日志」）：
-  **`logDir` 下没有、也不会有 `rklog::` 日志**。`src/win/` **根本未接入 rklog**（全仓 `src/win/` 对
+  **`logDir` 下没有、也不会有 `rklog::` 日志**。`src/service/` **根本未接入 rklog**（全仓 `src/service/` 对
   `rklog` 只命中 `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），
   而 rklog 的文件落盘需先调 `rklog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android
   JNI（`src/cpp/jni/config.cpp`）与两个测试 ⇒ `win_local_service` 下 `logDir` **承载三份文件集**

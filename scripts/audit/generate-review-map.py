@@ -23,9 +23,9 @@ MED = (
 )
 
 def owner_class(p):
-    if p.startswith("src/win/third_party/"):
+    if p.startswith("src/service/third_party/"):
         return "third-party"
-    if p.startswith("src/win/app/webroot/"):
+    if p.startswith("src/service/app/webroot/"):
         return "generated"
     if p.startswith("_deps/") or p.startswith("deps/"):
         return "third-party"
@@ -41,8 +41,8 @@ def owner_class(p):
 
 def module(p):
     m = [
-        ("src/cpp/", "cpp-core"), ("src/win/third_party/", "third-party"),
-        ("src/win/", "win"), ("src/java/", "android"), ("app/", "android"),
+        ("src/cpp/", "cpp-core"), ("src/service/third_party/", "third-party"),
+        ("src/service/", "win"), ("src/java/", "android"), ("app/", "android"),
         ("web/", "web"), ("tests/cpp/", "test-cpp"), ("tests/win/", "test-win"),
         ("tests/unit/", "test-android"), ("tests/scripts/", "test-scripts"),
         ("tests/fixtures/", "test-fixtures"), ("tests/", "test-other"),

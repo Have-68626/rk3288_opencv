@@ -33,7 +33,7 @@ as_of=2026-10-19
 | `app/` | Android模块、manifest/res、Gradle装配与可选AAR入口 | 保留；Java不在默认目录是显式设计，需处理失活测试样例R03 |
 | `src/cpp/` | 共享引擎的include/src、JNI和编译工具 | 分层成立；新增独立编译工具优先进入tools，不做全量拆模块 |
 | `src/java/` | Android生产Java，Gradle显式指定 | 保留；无需为了Android惯例迁入app/src/main/java |
-| `src/win/` | Windows头文件/实现、应用/工具、第三方快照及webroot | 分层成立；webroot是受控分发产物，不按生成文件一概删除 |
+| `src/service/` | Windows头文件/实现、应用/工具、第三方快照及webroot | 分层成立；webroot是受控分发产物，不按生成文件一概删除 |
 | `web/` | SPA源码、Cypress、前端配置、构建/E2E脚本 | 保留；node_modules和覆盖率目录属于工具产物；与根scripts分工要写清 |
 | `cmake/` | 构建规则按核心、Android、Windows、OpenCV、推理及契约拆分 | 保留；路径改动须同步模块与测试，而非只改文件系统 |
 | `tests/` | cpp、win、unit/java、scripts、fixtures；报告目录忽略 | 布局可用；测试按平台/宿主混合分类不构成缺陷，维持现有运行器入口 |
@@ -60,7 +60,7 @@ as_of=2026-10-19
 
 ### R02：运行及验证输出的归属仍分散（优先明确规则，迁移另批）
 
-本机根级recognition.csv、recognition.jsonl合计5,733,365逻辑字节，均已忽略；这里只核验元数据，未读内容。当前生产Windows默认日志由[WinJsonConfig.cpp](../../../src/win/src/WinJsonConfig.cpp)第561行解析为exe旁storage/win_logs，**不能据根级同名文件断言当前服务仍错误写根目录**。
+本机根级recognition.csv、recognition.jsonl合计5,733,365逻辑字节，均已忽略；这里只核验元数据，未读内容。当前生产Windows默认日志由[WinJsonConfig.cpp](../../../src/service/src/WinJsonConfig.cpp)第561行解析为exe旁storage/win_logs，**不能据根级同名文件断言当前服务仍错误写根目录**。
 
 另有build/reports、tests/reports、web/tests/reports及cache/reports等产物位置。[Host验证脚本](../../../scripts/verify_opencv_host.bat)第107行仍在仓库根输出opencv_verify_results.csv及verify.log；说明输出布局不完全由一个规则覆盖。
 
@@ -78,9 +78,9 @@ as_of=2026-10-19
 
 ### R04：根级第三方源与账本副本重复，但绑定历史证据（分批）
 
-`original_civetweb.c` 与 `src/win/third_party/civetweb/src/civetweb.c` 均为616,093字节，原始字节SHA256完全相同，完整摘要见本地证据。但[历史审计](AUDIT_REPORT.md)第317—320行仍按根文件名记录观察；不是无消费者的垃圾。
+`original_civetweb.c` 与 `src/service/third_party/civetweb/src/civetweb.c` 均为616,093字节，原始字节SHA256完全相同，完整摘要见本地证据。但[历史审计](AUDIT_REPORT.md)第317—320行仍按根文件名记录观察；不是无消费者的垃圾。
 
-建议先以[第三方账本](../../../src/win/third_party/civetweb/LEDGER.md)中的快照为唯一当前来源，在当前说明中登记根路径到规范路径、版本和摘要的映射。原历史正文不改写。只有确认历史定位可以经映射恢复、无外部工具固定该根路径后，才单独申请退出根副本；现阶段保留更安全。
+建议先以[第三方账本](../../../src/service/third_party/civetweb/LEDGER.md)中的快照为唯一当前来源，在当前说明中登记根路径到规范路径、版本和摘要的映射。原历史正文不改写。只有确认历史定位可以经映射恢复、无外部工具固定该根路径后，才单独申请退出根副本；现阶段保留更安全。
 
 验收：原始和规范化摘要均可复算，账本回归通过，构建/检索不依赖根副本；恢复方案保留原路径身份及历史引用解释。不得连带删除第三方许可证或把CivetWeb写成当前HTTP实现。
 

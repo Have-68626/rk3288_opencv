@@ -24,8 +24,8 @@ as_of=2026-07-03
 ### Task 1: RuntimeBootstrap — 装配对象抽取
 
 **Files:**
-- Create: `src/win/include/rk_win/RuntimeBootstrap.h`
-- Create: `src/win/src/RuntimeBootstrap.cpp`
+- Create: `src/service/include/vf_service/RuntimeBootstrap.h`
+- Create: `src/service/src/RuntimeBootstrap.cpp`
 - Create: `tests/win/test_runtime_bootstrap.cpp`
 - Modify: `tests/win/win_unit_tests_main.cpp`
 
@@ -34,12 +34,12 @@ as_of=2026-07-03
 - [ ] **Step 1: 定义 BootstrapResult 和 RuntimeBootstrap 头文件**
 
 ```cpp
-// src/win/include/rk_win/RuntimeBootstrap.h
+// src/service/include/vf_service/RuntimeBootstrap.h
 #pragma once
 #include <memory>
 #include <string>
 #include <vector>
-#include "rk_win/AppConfig.h"
+#include "vf_service/AppConfig.h"
 
 namespace rk_win {
 
@@ -76,12 +76,12 @@ public:
 - [ ] **Step 2: 实现 RuntimeBootstrap::build()**
 
 ```cpp
-// src/win/src/RuntimeBootstrap.cpp
-#include "rk_win/RuntimeBootstrap.h"
-#include "rk_win/FaceRecognizer.h"
-#include "rk_win/ArcFaceWinRecognizer.h"
-#include "rk_win/DnnSsdFaceDetector.h"
-#include "rk_win/crypto_utils.h"  // calculateSHA256
+// src/service/src/RuntimeBootstrap.cpp
+#include "vf_service/RuntimeBootstrap.h"
+#include "vf_service/FaceRecognizer.h"
+#include "vf_service/ArcFaceWinRecognizer.h"
+#include "vf_service/DnnSsdFaceDetector.h"
+#include "vf_service/crypto_utils.h"  // calculateSHA256
 
 namespace rk_win {
 
@@ -192,8 +192,8 @@ BootstrapResult RuntimeBootstrap::build(const AppConfig& cfg) {
 
 ```cpp
 // tests/win/test_runtime_bootstrap.cpp
-#include "rk_win/RuntimeBootstrap.h"
-#include "rk_win/AppConfig.h"
+#include "vf_service/RuntimeBootstrap.h"
+#include "vf_service/AppConfig.h"
 #include <cassert>
 
 static bool test_bootstrap_returns_models_on_valid_config() {
@@ -251,8 +251,8 @@ ctest --test-dir build_win -C Release -R bootstrap
 - [ ] **Step 6: 提交**
 
 ```bash
-git add src/win/include/rk_win/RuntimeBootstrap.h \
-        src/win/src/RuntimeBootstrap.cpp \
+git add src/service/include/vf_service/RuntimeBootstrap.h \
+        src/service/src/RuntimeBootstrap.cpp \
         tests/win/test_runtime_bootstrap.cpp \
         tests/win/win_unit_tests_main.cpp
 git commit -m "feat: 提取 RuntimeBootstrap 装配对象，解耦识别器/DNN构建"
@@ -263,15 +263,15 @@ git commit -m "feat: 提取 RuntimeBootstrap 装配对象，解耦识别器/DNN�
 ### Task 2: FramePipeline 改用 RuntimeBootstrap
 
 **Files:**
-- Modify: `src/win/src/FramePipeline.cpp:53-180`
-- Modify: `src/win/include/rk_win/FramePipeline.h`
-- Modify: `src/win/CMakeLists.txt`
+- Modify: `src/service/src/FramePipeline.cpp:53-180`
+- Modify: `src/service/include/vf_service/FramePipeline.h`
+- Modify: `src/service/CMakeLists.txt`
 
 - [ ] **Step 1: 在 FramePipeline.h 中添加 BootstrapResult 成员**
 
 ```cpp
-// src/win/include/rk_win/FramePipeline.h — 在 private 区域添加:
-#include "rk_win/RuntimeBootstrap.h"
+// src/service/include/vf_service/FramePipeline.h — 在 private 区域添加:
+#include "vf_service/RuntimeBootstrap.h"
 // ...
 private:
     std::vector<ModelSnapshot> activeModels_;
@@ -280,7 +280,7 @@ private:
 
 - [ ] **Step 2: 改写 initialize() — 委托给 RuntimeBootstrap**
 
-将 `src/win/src/FramePipeline.cpp:53-180` 替换为：
+将 `src/service/src/FramePipeline.cpp:53-180` 替换为：
 
 ```cpp
 bool FramePipeline::initialize(const AppConfig& cfg) {
@@ -328,7 +328,7 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
 - [ ] **Step 3: 更新 CMakeLists.txt**
 
 ```cmake
-# src/win/CMakeLists.txt — 在 src 列表中添加:
+# src/service/CMakeLists.txt — 在 src 列表中添加:
 src/RuntimeBootstrap.cpp
 ```
 
@@ -341,9 +341,9 @@ cmake --build build_win --config Release --target win_local_service
 - [ ] **Step 5: 提交**
 
 ```bash
-git add src/win/src/FramePipeline.cpp \
-        src/win/include/rk_win/FramePipeline.h \
-        src/win/CMakeLists.txt
+git add src/service/src/FramePipeline.cpp \
+        src/service/include/vf_service/FramePipeline.h \
+        src/service/CMakeLists.txt
 git commit -m "refactor: FramePipeline::initialize 委托 RuntimeBootstrap"
 ```
 
@@ -352,19 +352,19 @@ git commit -m "refactor: FramePipeline::initialize 委托 RuntimeBootstrap"
 ### Task 3: CameraSession — 相机切换回滚
 
 **Files:**
-- Create: `src/win/include/rk_win/CameraSession.h`
-- Create: `src/win/src/CameraSession.cpp`
+- Create: `src/service/include/vf_service/CameraSession.h`
+- Create: `src/service/src/CameraSession.cpp`
 
 **Context:** FramePipeline.cpp:312-377 在"首帧超时"和"总耗时超标"两条分支里重复执行回滚逻辑。CameraSession 统一入口。
 
 - [ ] **Step 1: 定义 CameraSession 接口**
 
 ```cpp
-// src/win/include/rk_win/CameraSession.h
+// src/service/include/vf_service/CameraSession.h
 #pragma once
 #include <string>
 #include <vector>
-#include "rk_win/MfCamera.h"
+#include "vf_service/MfCamera.h"
 
 namespace rk_win {
 
@@ -399,9 +399,9 @@ public:
 - [ ] **Step 2: 实现 switchWithRollback**
 
 ```cpp
-// src/win/src/CameraSession.cpp
-#include "rk_win/CameraSession.h"
-#include "rk_win/MfCamera.h"
+// src/service/src/CameraSession.cpp
+#include "vf_service/CameraSession.h"
+#include "vf_service/MfCamera.h"
 #include <chrono>
 #include <thread>
 
@@ -493,9 +493,9 @@ CameraResult CameraSession::switchWithRollback(
 - [ ] **Step 3: 提交**
 
 ```bash
-git add src/win/include/rk_win/CameraSession.h \
-        src/win/src/CameraSession.cpp \
-        src/win/CMakeLists.txt
+git add src/service/include/vf_service/CameraSession.h \
+        src/service/src/CameraSession.cpp \
+        src/service/CMakeLists.txt
 git commit -m "feat: 提取 CameraSession::switchWithRollback 统一相机切换回滚"
 ```
 
@@ -504,25 +504,25 @@ git commit -m "feat: 提取 CameraSession::switchWithRollback 统一相机切换
 ### Task 4: FrameProcessor + SideEffectSink — 热路径拆分
 
 **Files:**
-- Create: `src/win/include/rk_win/FrameProcessor.h`
-- Create: `src/win/src/FrameProcessor.cpp`
-- Create: `src/win/include/rk_win/SideEffectSink.h`
-- Create: `src/win/src/SideEffectSink.cpp`
-- Modify: `src/win/src/FramePipeline.cpp:594-746` (processLoop)
+- Create: `src/service/include/vf_service/FrameProcessor.h`
+- Create: `src/service/src/FrameProcessor.cpp`
+- Create: `src/service/include/vf_service/SideEffectSink.h`
+- Create: `src/service/src/SideEffectSink.cpp`
+- Modify: `src/service/src/FramePipeline.cpp:594-746` (processLoop)
 
 **Context:** processLoop 同时处理背压、自适应 stride、清库、注册、检测/识别、绘制、结构化日志和 UI 状态发布。FrameProcessor 只做纯计算（取帧→推理→返回结果），SideEffectSink 统一收口副作用。
 
 - [ ] **Step 1: 定义数据结构和接口**
 
 ```cpp
-// src/win/include/rk_win/FrameProcessor.h
+// src/service/include/vf_service/FrameProcessor.h
 #pragma once
 #include <opencv2/core.hpp>
 #include <vector>
 #include <string>
 #include <functional>
-#include "rk_win/DnnSsdFaceDetector.h"
-#include "rk_win/IRecognizer.h"
+#include "vf_service/DnnSsdFaceDetector.h"
+#include "vf_service/IRecognizer.h"
 
 namespace rk_win {
 
@@ -564,14 +564,14 @@ private:
 ```
 
 ```cpp
-// src/win/include/rk_win/SideEffectSink.h
+// src/service/include/vf_service/SideEffectSink.h
 #pragma once
 #include <opencv2/core.hpp>
 #include <functional>
 #include <string>
-#include "rk_win/FrameProcessor.h"
-#include "rk_win/StructuredLogger.h"
-#include "rk_win/RenderState.h"
+#include "vf_service/FrameProcessor.h"
+#include "vf_service/StructuredLogger.h"
+#include "vf_service/RenderState.h"
 
 namespace rk_win {
 
@@ -602,8 +602,8 @@ private:
 - [ ] **Step 2: 实现 FrameProcessor::run()**
 
 ```cpp
-// src/win/src/FrameProcessor.cpp
-#include "rk_win/FrameProcessor.h"
+// src/service/src/FrameProcessor.cpp
+#include "vf_service/FrameProcessor.h"
 
 namespace rk_win {
 
@@ -669,8 +669,8 @@ FrameResult FrameProcessor::run(const cv::Mat& bgr, const ControlCommand& cmd) {
 - [ ] **Step 3: 实现 SideEffectSink::publish()**
 
 ```cpp
-// src/win/src/SideEffectSink.cpp
-#include "rk_win/SideEffectSink.h"
+// src/service/src/SideEffectSink.cpp
+#include "vf_service/SideEffectSink.h"
 
 namespace rk_win {
 
@@ -737,11 +737,11 @@ void SideEffectSink::notifyFaces(const std::vector<DetectMatch>& matches) {
 - [ ] **Step 4: 提交**
 
 ```bash
-git add src/win/include/rk_win/FrameProcessor.h \
-        src/win/src/FrameProcessor.cpp \
-        src/win/include/rk_win/SideEffectSink.h \
-        src/win/src/SideEffectSink.cpp \
-        src/win/CMakeLists.txt
+git add src/service/include/vf_service/FrameProcessor.h \
+        src/service/src/FrameProcessor.cpp \
+        src/service/include/vf_service/SideEffectSink.h \
+        src/service/src/SideEffectSink.cpp \
+        src/service/CMakeLists.txt
 git commit -m "feat: 提取 FrameProcessor + SideEffectSink 解耦热路径计算与副作用"
 ```
 
@@ -750,13 +750,13 @@ git commit -m "feat: 提取 FrameProcessor + SideEffectSink 解耦热路径计�
 ### Task 5: FramePipeline processLoop 改写
 
 **Files:**
-- Modify: `src/win/src/FramePipeline.cpp:594-746`
-- Modify: `src/win/include/rk_win/FramePipeline.h`
+- Modify: `src/service/src/FramePipeline.cpp:594-746`
+- Modify: `src/service/include/vf_service/FramePipeline.h`
 
 - [ ] **Step 1: 在 FramePipeline 中添加新成员**
 
 ```cpp
-// src/win/include/rk_win/FramePipeline.h — private 区域添加:
+// src/service/include/vf_service/FramePipeline.h — private 区域添加:
     std::unique_ptr<FrameProcessor> processor_;
     std::unique_ptr<SideEffectSink> sink_;
 ```
@@ -816,8 +816,8 @@ cmake --build build_win --config Release --target win_local_service
 - [ ] **Step 5: 提交**
 
 ```bash
-git add src/win/src/FramePipeline.cpp \
-        src/win/include/rk_win/FramePipeline.h
+git add src/service/src/FramePipeline.cpp \
+        src/service/include/vf_service/FramePipeline.h
 git commit -m "refactor: processLoop 委托 FrameProcessor + SideEffectSink"
 ```
 
@@ -826,7 +826,7 @@ git commit -m "refactor: processLoop 委托 FrameProcessor + SideEffectSink"
 ### Task 6: ReloadPolicy — 热更新粒度细化
 
 **Files:**
-- Modify: `src/win/app/win_local_service_main.cpp:145-164`
+- Modify: `src/service/app/win_local_service_main.cpp:145-164`
 
 **Context:** 当前模型或加速配置变化时直接整管线重启。引入 ReloadPolicy 后，模型路径变化只重建 RuntimeBootstrap，预览布局变化只更新 SideEffectSink，只有相机参数变化才走 CameraSession。
 
@@ -939,9 +939,9 @@ void FramePipeline::updatePreviewLayout(int w, int h, const std::string& scaleMo
 - [ ] **Step 4: 编译验证 + 提交**
 
 ```bash
-git add src/win/app/win_local_service_main.cpp \
-        src/win/src/FramePipeline.cpp \
-        src/win/include/rk_win/FramePipeline.h
+git add src/service/app/win_local_service_main.cpp \
+        src/service/src/FramePipeline.cpp \
+        src/service/include/vf_service/FramePipeline.h
 git commit -m "feat: ReloadPolicy 替代整管线重启，热更新局部化"
 ```
 
@@ -952,19 +952,19 @@ git commit -m "feat: ReloadPolicy 替代整管线重启，热更新局部化"
 ### Task 7: EndpointRegistry — 路由表
 
 **Files:**
-- Create: `src/win/include/rk_win/EndpointRegistry.h`
-- Create: `src/win/src/EndpointRegistry.cpp`
+- Create: `src/service/include/vf_service/EndpointRegistry.h`
+- Create: `src/service/src/EndpointRegistry.cpp`
 - Create: `tests/win/test_endpoint_registry.cpp`
 
 - [ ] **Step 1: 定义 EndpointRegistry**
 
 ```cpp
-// src/win/include/rk_win/EndpointRegistry.h
+// src/service/include/vf_service/EndpointRegistry.h
 #pragma once
 #include <string>
 #include <vector>
 #include <functional>
-#include "rk_win/HttpFacesServer.h"  // HttpResponse, HttpRequest
+#include "vf_service/HttpFacesServer.h"  // HttpResponse, HttpRequest
 
 namespace rk_win {
 
@@ -1006,8 +1006,8 @@ namespace ResponseFactory {
 - [ ] **Step 2: 实现 dispatch + ResponseFactory**
 
 ```cpp
-// src/win/src/EndpointRegistry.cpp
-#include "rk_win/EndpointRegistry.h"
+// src/service/src/EndpointRegistry.cpp
+#include "vf_service/EndpointRegistry.h"
 
 namespace rk_win {
 
@@ -1111,16 +1111,16 @@ git commit -m "feat: 引入 EndpointRegistry + ResponseFactory 统一路由分�
 ### Task 8: JsonEndpointHandlers — 端点迁移
 
 **Files:**
-- Create: `src/win/include/rk_win/JsonEndpointHandlers.h`
-- Create: `src/win/src/JsonEndpointHandlers.cpp`
-- Modify: `src/win/src/HttpFacesServer.cpp` (handleApi 缩减)
+- Create: `src/service/include/vf_service/JsonEndpointHandlers.h`
+- Create: `src/service/src/JsonEndpointHandlers.cpp`
+- Modify: `src/service/src/HttpFacesServer.cpp` (handleApi 缩减)
 
 - [ ] **Step 1: 定义 handler 函数**
 
 ```cpp
-// src/win/include/rk_win/JsonEndpointHandlers.h
+// src/service/include/vf_service/JsonEndpointHandlers.h
 #pragma once
-#include "rk_win/EndpointRegistry.h"
+#include "vf_service/EndpointRegistry.h"
 
 namespace rk_win {
 namespace handlers {
@@ -1151,9 +1151,9 @@ void registerAll(EndpointRegistry& reg);
 - [ ] **Step 2: 实现关键 handler（handleGetModels 示例）**
 
 ```cpp
-// src/win/src/JsonEndpointHandlers.cpp (精简示例)
-#include "rk_win/JsonEndpointHandlers.h"
-#include "rk_win/json_utils.h"  // parseRequiredField, buildModelsJson 等
+// src/service/src/JsonEndpointHandlers.cpp (精简示例)
+#include "vf_service/JsonEndpointHandlers.h"
+#include "vf_service/json_utils.h"  // parseRequiredField, buildModelsJson 等
 
 namespace rk_win { namespace handlers {
 
@@ -1213,14 +1213,14 @@ git commit -m "refactor: JsonEndpointHandlers 替代 handleApi 长分支链"
 ### Task 9: StreamSessionRunner — 流式端点统一
 
 **Files:**
-- Create: `src/win/include/rk_win/StreamSessionRunner.h`
-- Create: `src/win/src/StreamSessionRunner.cpp`
-- Modify: `src/win/src/HttpFacesServer.cpp:857-945`
+- Create: `src/service/include/vf_service/StreamSessionRunner.h`
+- Create: `src/service/src/StreamSessionRunner.cpp`
+- Modify: `src/service/src/HttpFacesServer.cpp:857-945`
 
 - [ ] **Step 1: 定义 StreamSessionRunner**
 
 ```cpp
-// src/win/include/rk_win/StreamSessionRunner.h
+// src/service/include/vf_service/StreamSessionRunner.h
 #pragma once
 #include <cstdint>
 #include <atomic>
@@ -1254,8 +1254,8 @@ private:
 - [ ] **Step 2: 实现**
 
 ```cpp
-// src/win/src/StreamSessionRunner.cpp
-#include "rk_win/StreamSessionRunner.h"
+// src/service/src/StreamSessionRunner.cpp
+#include "vf_service/StreamSessionRunner.h"
 #include <chrono>
 #include <thread>
 #include <vector>

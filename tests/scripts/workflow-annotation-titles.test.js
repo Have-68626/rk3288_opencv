@@ -20,7 +20,7 @@
 //
 // 与规格的一处偏离（如实登记）：任务给的纯函数规格是「逐行匹配
 // `^::(notice|warning|error)( [^:]*)::(.*)$`」。但 ci.yml 里三处 title 只有两处是这种字面形态
-// （`::warning title=native-lib-compile-failed::…` 与 `::warning title=rk3288_cli build failed::…`），
+// （`::warning title=native-lib-compile-failed::…` 与 `::warning title=vf_cli build failed::…`），
 // 第三处是模板形态（`echo "::${level} title=${title}::…"`，title 由 shell 的 `local title="默认"`
 // 与 `if [ "$level" = "warning" ]; then title="…"; fi` 共同决定）。
 // 纯字面扫描只能抽到 2 条 title，无法满足「title 全集 == 4 条白名单」与「条数 == 白名单基数」。
@@ -46,7 +46,7 @@ const CI_YML = path.join(REPO_ROOT, ".github", "workflows", "ci.yml");
  *   - env-transient            —— 瞬时抖动（apt 网络等），notice 级；
  *   - env-not-ready            —— 布局级/配置级环境未就绪，warning 级；
  *   - native-lib-compile-failed —— JNI 源文件（cmake/android.cmake 的全 11 个）语法检查真实失败（编译期错误），warning 级；
- *   - rk3288_cli build failed  —— rk3288_cli 未编过，warning 级；
+ *   - vf_cli build failed  —— vf_cli 未编过，warning 级；
  *   - raii-scan-failed         —— RAII 词法扫描失败（非阻断），warning 级；
  *   - layer-deps-failed        —— 核心层分层依赖扫描失败（契约 6 阻断门禁），warning 级；
  *   - log-bypass-scan-failed   —— 生产日志旁路扫描失败（非阻断），warning 级。
@@ -56,7 +56,7 @@ const TITLE_WHITELIST = [
   "env-not-ready",
   "env-transient",
   "native-lib-compile-failed",
-  "rk3288_cli build failed",
+  "vf_cli build failed",
   "raii-scan-failed",
   "layer-deps-failed",
   "log-bypass-scan-failed",
@@ -71,7 +71,7 @@ const LEVEL_BY_TITLE = {
   "env-not-ready": "warning",
   "env-transient": "notice",
   "native-lib-compile-failed": "warning",
-  "rk3288_cli build failed": "warning",
+  "vf_cli build failed": "warning",
   "raii-scan-failed": "warning",
   "layer-deps-failed": "warning",
   "log-bypass-scan-failed": "warning",

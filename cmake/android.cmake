@@ -8,7 +8,7 @@
 # 清单 = native-lib 全量构建所编的 **11 个 JNI 源**（与下方 `add_library(native-lib ...)` 的 JNI
 # 源一致，含 src/cpp/src/JniMethodRegistry.cpp；Task 2.2 起人脸桥接域按实现拆为
 # native_face_bridge + bridge_runtime/bridge_gallery/bridge_enrollment 四个 .cpp）：任一含冲突标记都会阻断该构建，故逐一同扫。
-# add_library 另列的 4 个 `src/win/src/*.cpp` 与 JNI 无关（Windows/Android 共享），不属本门禁范围。
+# add_library 另列的 4 个 `src/service/src/*.cpp` 与 JNI 无关（Windows/Android 共享），不属本门禁范围。
 set(RK_JNI_GATE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/native-lib.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/src/JniMethodRegistry.cpp"
@@ -79,7 +79,7 @@ target_link_libraries(
 target_include_directories(native-lib PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
 )
 
 target_compile_definitions(native-lib PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)

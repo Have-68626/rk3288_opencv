@@ -19,8 +19,8 @@ const SCHEMA_PATH = path.join(REPO_ROOT, "docs", "windows-web-spa", "config.sche
 const OPENAPI_PATH = path.join(REPO_ROOT, "docs", "windows-web-spa", "openapi.yaml");
 const TYPES_PATH = path.join(REPO_ROOT, "web", "src", "app", "api", "types.ts");
 // FACE-ARCWIN-004：recognition 段的两处 C++ 字段集拷贝（此前无机械看护）。
-const WIN_JSON_CONFIG_PATH = path.join(REPO_ROOT, "src", "win", "src", "WinJsonConfig.cpp");
-const JSON_SCHEMA_VALIDATOR_PATH = path.join(REPO_ROOT, "src", "win", "src", "JsonSchemaValidator.cpp");
+const WIN_JSON_CONFIG_PATH = path.join(REPO_ROOT, "src", "service", "src", "WinJsonConfig.cpp");
+const JSON_SCHEMA_VALIDATOR_PATH = path.join(REPO_ROOT, "src", "service", "src", "JsonSchemaValidator.cpp");
 // FACE-ARCWIN-001 新增、必须同时出现在全部字段集拷贝中的锚键。
 const RECOGNITION_ANCHOR_KEYS = ["arcFaceInputName", "arcFaceOutputName"];
 
@@ -259,9 +259,9 @@ test("types.ts ServerSettingsDoc ↔ config.schema.json 字段集", () => {
 // ---- FACE-ARCWIN-004：recognition 段六处字段集机械校验（补 ①② 两处 C++ 拷贝） ----
 //
 // 需要一致的六处拷贝：
-//   ① src/win/src/WinJsonConfig.cpp  序列化处（r.o["..."] = ...）
-//   ① src/win/src/WinJsonConfig.cpp  解析处（getString/getNumber(*r, "...")）
-//   ② src/win/src/JsonSchemaValidator.cpp  buildSettingsDocSchema()（rp.o["..."]）
+//   ① src/service/src/WinJsonConfig.cpp  序列化处（r.o["..."] = ...）
+//   ① src/service/src/WinJsonConfig.cpp  解析处（getString/getNumber(*r, "...")）
+//   ② src/service/src/JsonSchemaValidator.cpp  buildSettingsDocSchema()（rp.o["..."]）
 //   ③ docs/windows-web-spa/config.schema.json
 //   ④ docs/windows-web-spa/openapi.yaml  RecognitionSettings
 //   ⑤ web/src/app/api/types.ts  ServerSettingsDoc.recognition
@@ -379,7 +379,7 @@ test("recognition 段字段集：WinJsonConfig 序列化/解析 ↔ 运行时 sc
 // required（迁移破坏），或改了运行时 required 却漏同步 config.schema.json/openapi.yaml，都不会被发现。
 //
 // 需要一致的 required 三处拷贝：
-//   ① src/win/src/JsonSchemaValidator.cpp  buildSettingsDocSchema()（**运行时**；形如
+//   ① src/service/src/JsonSchemaValidator.cpp  buildSettingsDocSchema()（**运行时**；形如
 //      req.a.push_back(JsonValue::makeString("k"))，是字面量，可静态可靠抽取）
 //   ② docs/windows-web-spa/config.schema.json  recognition.required
 //   ③ docs/windows-web-spa/openapi.yaml  RecognitionSettings.required

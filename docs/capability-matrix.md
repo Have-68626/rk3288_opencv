@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-03
+as_of=2026-12-07
 -->
 
 # 终端能力矩阵（Android / Windows / Linux / Web / CLI）
@@ -9,7 +9,7 @@ as_of=2026-12-03
 
 **状态**: 现状快照（以仓库当前代码与构建脚本为准）。本文回答“每个终端**有什么构建产物、能做什么、边界在哪**”，不表示任何终端已完成真机验收；验收口径见 `docs/guides/rk3288-device-acceptance.md`。
 
-**范围**: Android App、Windows 本地服务、Linux 本地服务、Web SPA，以及 5 个命令行工具（`rk3288_cli`、`opencv_verify_cli`、`inference_bench_cli`、`win_face_eval_cli`、`win_face_bench_cli`）。
+**范围**: Android App、Windows 本地服务、Linux 本地服务、Web SPA，以及 5 个命令行工具（`vf_cli`、`opencv_verify_cli`、`inference_bench_cli`、`win_face_eval_cli`、`win_face_bench_cli`）。
 
 ## 1. 总览
 
@@ -18,8 +18,8 @@ as_of=2026-12-03
 | 1 | Android App | `app/build/outputs/apk/debug/app-debug.apk` | `gradlew.bat --no-daemon :app:assembleDebug` | Android（`armeabi-v7a` + `arm64-v8a`） | 主交付（现场端） |
 | 2 | Windows 本地服务 | `build_win\Release\win_local_service.exe` | `cmake -S . -B build_win -G "Visual Studio 17 2022" -A x64 -DOPENCV_ROOT=... -DOPENCV_CONTRIB_ROOT=...` → `cmake --build build_win --config Release --target win_local_service` | Windows x64 | 主交付（主控端） |
 | 3 | Linux 本地服务 | `cache/builds/linux-gcc13/bin/linux_local_service` | `cmake --preset linux` → `cmake --build --preset linux --target linux_local_service` | Linux x86_64（ARM 只做交叉编译，且不含该目标） | 初版：可构建、可启动、健康接口可用；真机/ARM/systemd 未验收 |
-| 4 | Web SPA | `src/win/app/webroot/`（Vite 产物，入库） | `pnpm -C web install && pnpm -C web build` | 浏览器（Chrome/Edge/Firefox） | 主交付（UI） |
-| 5 | `rk3288_cli` | `rk3288_cli`（主机/Android） | 交叉/主机 OpenCV 构建后构建该 target | 跨平台（含 Android） | 算法与基线调试工具 |
+| 4 | Web SPA | `src/service/app/webroot/`（Vite 产物，入库） | `pnpm -C web install && pnpm -C web build` | 浏览器（Chrome/Edge/Firefox） | 主交付（UI） |
+| 5 | `vf_cli` | `vf_cli`（主机/Android） | 交叉/主机 OpenCV 构建后构建该 target | 跨平台（含 Android） | 算法与基线调试工具 |
 | 6 | `opencv_verify_cli` | `opencv_verify_cli` | 同上 | 跨平台 | 静态图检测校验工具 |
 | 7 | `inference_bench_cli` | `inference_bench_cli` | 同上 | 跨平台 | 推理后端基准工具 |
 | 8 | `win_face_eval_cli` | `win_face_eval_cli.exe` | Windows 全量构建后 `--target win_face_eval_cli` | Windows only | 识别精度评估工具 |
@@ -27,7 +27,7 @@ as_of=2026-12-03
 
 构建门禁说明：
 
-- 目标 5–7 仅在 `NOT RK_SKIP_OPENCV` 时创建（`CMakeLists.txt`）；`rk3288_cli` 需要 OpenCV，`--yolo-ncnn-*` / ncnn 后端需 `RK_HAVE_NCNN`，libyuv 需 `RK_HAVE_LIBYUV`。
+- 目标 5–7 仅在 `NOT RK_SKIP_OPENCV` 时创建（`CMakeLists.txt`）；`vf_cli` 需要 OpenCV，`--yolo-ncnn-*` / ncnn 后端需 `RK_HAVE_NCNN`，libyuv 需 `RK_HAVE_LIBYUV`。
 - 目标 2、8、9 位于 `cmake/windows.cmake`，仅当 `WIN32 AND NOT RK_SKIP_OPENCV AND RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION`（默认 **ON**）时纳入构建。
 - 目标 3 位于 `cmake/linux.cmake`，条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND NOT CMAKE_CROSSCOMPILING`：需要宿主 OpenSSL 与 libcurl，因此 ARM 交叉构建不包含该目标。
 - `core_unit_tests` 可用 `-DRK_SKIP_OPENCV=ON` 在无 OpenCV 环境构建，用于 CI；模型缺失的 INT8 结构测试走 `fileExists()` 跳过。
@@ -47,15 +47,15 @@ as_of=2026-12-03
 
 ### 2.2 Windows 本地服务（主控端）
 
-- **产物 / 构建**：`build_win\Release\win_local_service.exe`（target `win_local_service`，入口 `src/win/app/win_local_service_main.cpp`）；由 `RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE`（默认 ON）门控。
-- **能力**：自有 Winsock 的 `HttpFacesServer` 提供 `/api/v1/*` REST 与 `src/win/app/webroot/` 静态托管、MJPEG/SSE 预览、相机采集与人脸识别管线（`FramePipeline`）、结果推送（`HttpFacesPoster`）、JSON 配置热重载与回滚（`WinJsonConfigStore`，按变更分类 Camera/Model/Preview/FullRestart）。
+- **产物 / 构建**：`build_win\Release\win_local_service.exe`（target `win_local_service`，入口 `src/service/app/win_local_service_main.cpp`）；由 `RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE`（默认 ON）门控。
+- **能力**：自有 Winsock 的 `HttpFacesServer` 提供 `/api/v1/*` REST 与 `src/service/app/webroot/` 静态托管、MJPEG/SSE 预览、相机采集与人脸识别管线（`FramePipeline`）、结果推送（`HttpFacesPoster`）、JSON 配置热重载与回滚（`WinJsonConfigStore`，按变更分类 Camera/Model/Preview/FullRestart）。
 - **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/windows-web-spa/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
 - **限制**：仅监听 `127.0.0.1`（不暴露局域网/公网）；需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
 - **变体**：`win_unit_tests`（+ `win_face_database_perf`）、`win_face_eval_cli`、`win_face_bench_cli`。
 
 ### 2.3 Web SPA
 
-- **产物 / 构建**：`source → ../src/win/app/webroot`（Vite `emptyOutDir: true`、`base: './'`），构建产物入库供 Windows 服务托管；`pnpm -C web install && pnpm -C web build`（`tsc -b && vite build`）。
+- **产物 / 构建**：`source → ../src/service/app/webroot`（Vite `emptyOutDir: true`、`base: './'`），构建产物入库供 Windows 服务托管；`pnpm -C web install && pnpm -C web build`（`tsc -b && vite build`）。
 - **开发**：`pnpm -C web dev`（Vite），`/api` 代理到 `http://127.0.0.1:8080`，可用 `VITE_DEV_PROXY_TARGET` 覆盖。
 - **页面**：`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、`SettingsPage`（含 `LocalSettingsTab`/`ServerSettingsTab`）；栈为 React 18 + TypeScript 5.9 + Ant Design 5 + react-router 6。
 - **能力**：MJPEG 预览、相机/分辨率/FPS、翻转 X/Y、注册 `personId`、清空库、模型状态/重载、设置读写（写 `%APPDATA%\rk_wcfr\config.json` 并热生效）、打开隐私设置、主题/语言/启动页本地偏好。
@@ -82,9 +82,9 @@ as_of=2026-12-03
 
 ## 3. 命令行工具
 
-### 3.1 `rk3288_cli`（跨平台）
+### 3.1 `vf_cli`（跨平台）
 
-- **入口**：`src/cpp/main.cpp`。无子命令时进入实时引擎循环：`rk3288_cli [cameraId|file] [cascade] [storage] [maxFrames]`。
+- **入口**：`src/cpp/main.cpp`。无子命令时进入实时引擎循环：`vf_cli [cameraId|file] [cascade] [storage] [maxFrames]`。
 - **子命令**：
   - `--list-models`：打印 `ModelRegistry` 模型表。
   - `--analyze <imagePath> <cascadePath> [outDir]`：Cascade 检测 + 关键点，输出标注图 `annotated_*.jpg`。
@@ -109,14 +109,14 @@ as_of=2026-12-03
 
 ### 3.4 `win_face_eval_cli`（Windows only）
 
-- **入口**：`src/win/tools/win_face_eval_cli.cpp`。
+- **入口**：`src/service/tools/win_face_eval_cli.cpp`。
 - **参数**：`--enroll --probe --cascade --out_csv --out_json --db --min_face --threshold --target_accuracy`。
 - **行为**：按人目录注册、逐一探针，输出 `storage/win_eval_results.csv`（ts/gt/pred/accepted/distance/confidence/image）与 `storage/win_eval_summary.json`（混淆矩阵、准确率、调参建议）；准确率低于 `--target_accuracy` 退出 5。
 - **限制**：需 cascade XML、LBPH 库（会被清空重写）、OpenCV imgcodecs；无 usage 字符串，未知参数被忽略。
 
 ### 3.5 `win_face_bench_cli`（Windows only）
 
-- **入口**：`src/win/tools/win_face_bench_cli.cpp`。
+- **入口**：`src/service/tools/win_face_bench_cli.cpp`。
 - **参数**：`--input --cascade --db --min_face --threshold --iters`。
 - **输出**：不落文件，stdout 打印 `BENCH_SUMMARY images= iters= frames= faces= ms_total= fps= avg_ms= rss_bytes=`（RSS 取自 psapi）。
 - **限制**：需 cascade 且至少一张 jpg/png/bmp（无图退出 2 `no_images`；初始化失败退出 3）；无 usage 字符串。

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-03
+as_of=2026-12-07
 -->
 
 ﻿# 部署与回滚指南（Windows 本地服务 + 浏览器 SPA）
@@ -19,8 +19,8 @@ as_of=2026-12-03
 
 ## 前端构建与静态托管
 - 前端源码：`web/`
-- Vite 构建输出目录：`src/win/app/webroot/`
-- CMake 在构建 Windows 二进制后，会把 `src/win/app/webroot/` 复制到 exe 同级 `webroot/`，作为本地 HTTP 服务的静态资源根目录。
+- Vite 构建输出目录：`src/service/app/webroot/`
+- CMake 在构建 Windows 二进制后，会把 `src/service/app/webroot/` 复制到 exe 同级 `webroot/`，作为本地 HTTP 服务的静态资源根目录。
 
 ## 配置与数据目录
 - 配置文件：`%APPDATA%\rk_wcfr\config.json`（支持热重载）
@@ -42,7 +42,7 @@ as_of=2026-12-03
 `cmake/opencv.cmake` 设 `BUILD_SHARED_LIBS ON` 且 `BUILD_opencv_world OFF` ⇒ 模块是
 **分离 DLL**，必须与 exe 一同布置（见下方清单首行）。
 （本文件**优先**写符号（函数 / 类 / 常量名），**不写行号**：本仓行号随改动持续漂移——同一批改动
-即可让 `src/win/src/WinJsonConfig.cpp` 的规模变动数百行——写行号等于制造下一处失真。
+即可让 `src/service/src/WinJsonConfig.cpp` 的规模变动数百行——写行号等于制造下一处失真。
 极少数确需行号处（如下方 `webroot/` 一行的 `HttpFacesServer.cpp:203`）一律就地标注「核实时点」；
 行号一旦对不上，以符号为准。）
 
@@ -78,7 +78,7 @@ as_of=2026-12-03
   `log.maxFileBytes` / `log.maxRollFiles` 是同一份 `config.json` 的键，分母改回 3 会让老部署的
   生效值突然放大。
   ⚠️ **更正旧说法**（原文：本目录「两个日志链共用」——`rklog::` 常规日志 + 结构化识别日志）：
-  **本目录没有 `rklog::` 日志**。`src/win/` **根本未接入 rklog**（全仓 `src/win/` 对 `rklog` 只命中
+  **本目录没有 `rklog::` 日志**。`src/service/` **根本未接入 rklog**（全仓 `src/service/` 对 `rklog` 只命中
   `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），而 rklog 的
   文件落盘需先调 `rklog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android JNI
   （`src/cpp/jni/config.cpp`）与两个测试 ⇒ **Windows 服务下不产生任何 rklog 文件**。
@@ -111,7 +111,7 @@ as_of=2026-12-03
 ## 端口调整
 - 推荐通过后端 settings 修改：`PUT /api/v1/settings` 写入 `http.port`
 - 配置轮询应用变更后，服务会停止旧 HTTP 监听并尝试在新端口启动；客户端需改用新端口重新连接。
-  实现见 `src/win/app/win_local_service_main.cpp` 的主循环（`settings.pollReloadOnce` 后按
+  实现见 `src/service/app/win_local_service_main.cpp` 的主循环（`settings.pollReloadOnce` 后按
   `generation` 判定，`http.enable` / `http.port` 变化时 `http.stop()` 再 `http.start()`）。
   ⚠️ `http.start()` 与 `http.stop()` 同在**该变更分支内**——只点到 `http.stop()` 的引用会漏掉
   自己点名的重启动作，故此处只写符号、不写行号区间（行号区间正是漏掉 `http.start()` 的成因）。

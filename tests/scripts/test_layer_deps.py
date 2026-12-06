@@ -10,12 +10,12 @@ from testing.layer_deps import scan_text  # noqa: E402
 
 
 def test_plain_include_is_detected():
-    src = '#include "rk_win/FaceDetector.h"\n#include <rk_win/LbphEmbedder.h>\n'
+    src = '#include "vf_service/FaceDetector.h"\n#include <vf_service/LbphEmbedder.h>\n'
     assert [v['line'] for v in scan_text(src)] == [1, 2]
 
 
 def test_commented_include_is_not_reported():
-    src = '// #include "rk_win/FaceDetector.h"\n/* #include <rk_win/LbphEmbedder.h> */\n'
+    src = '// #include "vf_service/FaceDetector.h"\n/* #include <vf_service/LbphEmbedder.h> */\n'
     assert scan_text(src) == []
 
 

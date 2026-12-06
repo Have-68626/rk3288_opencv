@@ -22,7 +22,7 @@ as_of=2026-07-18
 | `.github/workflows/ci.yml` | 修改 | 6 处变更（含 1 次修复） |
 | `cmake/opencv.cmake` | 修改 | 1 处变更（BUILD_LIST 默认值，含 1 次修复） |
 | `cmake/windows.cmake` | 已修改 | 之前已修复（源文件补齐） |
-| `src/win/include/rk_win/RuntimeBootstrap.h` | 已修改 | 之前已修复（默认构造） |
+| `src/service/include/vf_service/RuntimeBootstrap.h` | 已修改 | 之前已修复（默认构造） |
 
 ### 9 个 commit 的完整链条
 

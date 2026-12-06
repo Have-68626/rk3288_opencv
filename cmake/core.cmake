@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════════
-# core.cmake — rk_core INTERFACE 库 + CORE_SOURCES 变量
+# core.cmake — vf_core INTERFACE 库 + CORE_SOURCES 变量
 # ═══════════════════════════════════════════════════════════════════
 
 # ── googletest 版本（唯一事实源）──────────────
@@ -27,23 +27,26 @@ set(RK_PIPELINE_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/src/pipeline/PerfReporter.cpp
 # 注意：pipeline/ReplayScriptWriter.{h,cpp} **刻意不列入本表**。它在本仓库的唯一消费者是
 # 「视频 → 检测序列」导出 CLI（cmake/windows.cmake 显式列源）与 core_unit_tests
-#（下方测试源列表显式列源）。列入本表会把它无谓地拉进 rk3288_cli / core_gtest_tests /
+#（下方测试源列表显式列源）。列入本表会把它无谓地拉进 vf_cli / core_gtest_tests /
 # Android native-lib 等并不引用它的 target，平白多出编译单元（A2 审计 L-2）。
 )
 
-# rk_core 接口库（无编译对象，仅传播包含路径和编译定义）
+# vf_core 接口库（无编译对象，仅传播包含路径和编译定义）
 # 多个文件（EventManager/FaceInferOutcomeJson 等）通过包含链间接依赖 OpenCV，
 # 不能作为 STATIC 库在 SKIP_OPENCV 模式下编译。使用 INTERFACE 库，
 # 实际源文件由 core_unit_tests 直接编译（带 Mock OpenCV stubs）。
-add_library(rk_core INTERFACE)
-target_include_directories(rk_core INTERFACE
+add_library(vf_core INTERFACE)
+target_include_directories(vf_core INTERFACE
     src/cpp/include
     src/cpp/include/adapters
 )
-target_compile_definitions(rk_core INTERFACE RK_CORE_LIBRARY)
+target_compile_definitions(vf_core INTERFACE RK_CORE_LIBRARY)
+
+# M2-3a 过渡：旧目标名保留为 ALIAS，避免漏改的外部脚本立刻断开（M2-3b 清理）。
+add_library(rk_core ALIAS vf_core)
 
 # ── C++ 编译器契约（T9）：仅 Clang/GNU ──
-# 注意: rk_core 是 INTERFACE 库，不能在此设置 compile_options。
+# 注意: vf_core 是 INTERFACE 库，不能在此设置 compile_options。
 # -fno-exceptions -fno-rtti -fvisibility=hidden 需要逐 target 应用
 # （见 CMakeLists.txt 中各 executable target）
 
@@ -98,11 +101,11 @@ if(NOT ANDROID AND RK_BUILD_CORE_UNIT_TESTS)
         "src/cpp/src/FaceSearch.cpp"
         "src/cpp/src/FaceTemplate.cpp"
         "src/cpp/src/NativeLog.cpp"
-        "src/win/src/HttpFacesServerPath.cpp"
+        "src/service/src/HttpFacesServerPath.cpp"
         "src/cpp/src/JsonLite.cpp"
     )
     target_include_directories(core_unit_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     )
     target_include_directories(core_unit_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
@@ -114,7 +117,7 @@ if(NOT ANDROID AND RK_BUILD_CORE_UNIT_TESTS)
     target_compile_definitions(core_unit_tests PRIVATE RK_SKIP_OPENCV=1)
     # S-SEC-B09-003：test_checked_arith.cpp 结构测试需定位源码根以读取接入点源文件
     target_compile_definitions(core_unit_tests PRIVATE RK_TEST_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(core_unit_tests PRIVATE GTest::gtest GTest::gtest_main rk_core)
+    target_link_libraries(core_unit_tests PRIVATE GTest::gtest GTest::gtest_main vf_core)
     # §10.8 测试接缝宏 RK_ENABLE_TRACK_RESET_SEAM：让 TrackCoordinator::reset() 仅在测试侧可见
     # （见 src/cpp/include/pipeline/TrackCoordinator.h:86）。本宏**不改变 ABI**——与 RK_ENABLE_TEST_SEAMS
     # 不同：后者令 Engine 的析构由非虚变虚、多出 vptr（属 ABI 变更），白名单被严格限定为
@@ -128,7 +131,7 @@ if(NOT ANDROID AND RK_BUILD_CORE_UNIT_TESTS)
     # false），恰与头文件默认(恒 false)相同 ⇒ 「构造函数是否真的写入了默认值」在 x64/CI 上不可判别。
     # 故仅对本**测试** target 显式注入 RK_BENCH_ENFORCE_BUDGET=1，使 kDefaultEnforceBudget 与头文件
     # 默认相反，从而对**构造写入**产生判别力（删掉构造函数那行赋值即令用例翻红）。生产 target 不受影响。
-    # 全局选项非空时由其经 rk_core INTERFACE 统一注入，此处不再定义（避免宏重定义）。
+    # 全局选项非空时由其经 vf_core INTERFACE 统一注入，此处不再定义（避免宏重定义）。
     # ⚠️ 代价（如实登记，勿当作已封死）：注入使 `#if defined(RK_BENCH_ENFORCE_BUDGET)` 在本 target
     #    **恒成立** ⇒ .cpp 中 `kDefaultEnforceBudget` 的 `#else` 分支（即调
     #    `rkDefaultEnforceBudgetForArch(kIsAarch64Target)` 那条）**在此不被编译**；而
@@ -195,7 +198,7 @@ set(RK_SAFETY_EXCLUDED
 # 在 clang-cl（-fno-exceptions）下会编译失败；但 clang-cl 未在 CI/项目使用（Windows 均 MSVC），
 # 故不将其列入本列表，仅记录风险——未来启用 clang-cl 时需评估（RW8 低危遗留）。
 set(RK_EXCEPTIONS_REQUIRED
-    native-lib rk3288_cli opencv_verify_cli inference_bench_cli
+    native-lib vf_cli opencv_verify_cli inference_bench_cli
 )
 
 function(rk_apply_compiler_contract)
@@ -307,12 +310,12 @@ endfunction()
 # ⚠️ 必须含 INTERFACE 库：宏若挂在 INTERFACE 库上会**传播**给所有链接它的 target，而
 #    `get_target_property(<消费者> COMPILE_DEFINITIONS)` **看不到**它（返回 `-NOTFOUND`）——
 #    只查目标自身定义会**静默漏报**（A2 审计 M1，已用探针复现）。本仓唯一的共享 INTERFACE 库
-#    是 `rk_core`（本文件顶部 `add_library(rk_core INTERFACE)`）。
+#    是 `vf_core`（本文件顶部 `add_library(vf_core INTERFACE)`）。
 # ⚠️ **仍存的局限（如实记录，勿当作已封死）**：任意第三方/未来引入的 INTERFACE 库的传递传播、
 #    以及目录级 `add_compile_definitions()`，均**不在**本断言的覆盖内。要彻底封死须改读实际
 #    编译命令行，代价与脆弱性都更高，故本轮不做。
 set(RK_TEST_SEAM_TARGETS core_gtest_tests win_unit_tests face_infer_unit_tests)
-set(RK_TEST_SEAM_SCANNED_INTERFACE_LIBS rk_core)
+set(RK_TEST_SEAM_SCANNED_INTERFACE_LIBS vf_core)
 # ★ 2026-09-29（项 B）：白名单新增 win_unit_tests。该宏现在**有两个消费者**——
 #   · core_gtest_tests：Engine 的 protected virtual 接缝（onBeforeRenderPublish）＋虚析构（ABI 变更）；
 #   · win_unit_tests：WinJsonConfigStore 的 setReloadTestHookForTesting / setRotateTestHookForTesting
@@ -386,12 +389,12 @@ endfunction()
 # 后果全在编译期：宏缺失 ⇒ reset() 静默不存在 ⇒ 调用它的测试**编译失败**（响亮，非运行期静默）。
 # 仍双向钉死：① 除白名单外任何 target 都**不得携带**；② 白名单内的 target **必须携带**。
 #
-# 扫描集合显式带上 core_gtest_tests（它不在 RK_ENGINE_TARGETS）与 INTERFACE 库 rk_core（与孪生断言
+# 扫描集合显式带上 core_gtest_tests（它不在 RK_ENGINE_TARGETS）与 INTERFACE 库 vf_core（与孪生断言
 # rk_assert_test_seam_boundary 的 RK_TEST_SEAM_SCANNED_INTERFACE_LIBS 对齐）：若将来有人给它们或
 # 任何非白名单 target 加上该宏，配置期即 FATAL，不留运行期隐患。只扫 target 自身的定义读不到 INTERFACE
-# 传播值，故这里必须把接口库单列进扫描集合，否则「把宏挂到 rk_core」这条向量会完全静默。
+# 传播值，故这里必须把接口库单列进扫描集合，否则「把宏挂到 vf_core」这条向量会完全静默。
 set(RK_TRACK_RESET_SEAM_TARGETS core_unit_tests)
-set(RK_TRACK_RESET_SEAM_SCANNED_INTERFACE_LIBS rk_core)
+set(RK_TRACK_RESET_SEAM_SCANNED_INTERFACE_LIBS vf_core)
 function(rk_assert_track_reset_seam_boundary)
     # 「断言被跳过」必须与「断言通过」在日志里**长得不一样**（同 rk_assert_test_seam_boundary）。
     # 仅当白名单 target 在本配置下不存在时提示（如 RK_SKIP_OPENCV / Android 下 core_unit_tests 缺失）。
@@ -438,7 +441,7 @@ endfunction()
 # 一旦它与编译 RealtimeFacePipeline.cpp 的 target 对宏的可见性不一致，断言与实现就会错位。
 # 故把「凡编译 RealtimeFacePipeline.cpp 的 target 都必须携带该宏」钉死。
 # 留空（未显式设置）⇒ 不注入、按 __aarch64__ 回落，无统一性可查；此时「跳过」须与「通过」长得不一样。
-set(RK_BENCH_BUDGET_SCANNED_INTERFACE_LIBS rk_core)
+set(RK_BENCH_BUDGET_SCANNED_INTERFACE_LIBS vf_core)
 function(rk_assert_bench_budget_uniformity)
     if(RK_BENCH_ENFORCE_BUDGET STREQUAL "")
         message(STATUS
@@ -465,8 +468,8 @@ function(rk_assert_bench_budget_uniformity)
             set(_rk_bb_iface "")
         endif()
         set(_rk_bb_all "${_rk_bb_defs};${_rk_bb_iface}")
-        # 也接受「经 INTERFACE 库 rk_core 传播」的形态（core_unit_tests 正是以此方式携带）：
-        # 宏挂在 rk_core 的 INTERFACE_COMPILE_DEFINITIONS 上，只有链接它的 target 生效，而
+        # 也接受「经 INTERFACE 库 vf_core 传播」的形态（core_unit_tests 正是以此方式携带）：
+        # 宏挂在 vf_core 的 INTERFACE_COMPILE_DEFINITIONS 上，只有链接它的 target 生效，而
         # get_target_property(<消费者> COMPILE_DEFINITIONS) 读不到它（同接缝断言记录的 M1 教训）。
         if(NOT _rk_bb_all MATCHES "RK_BENCH_ENFORCE_BUDGET")
             get_target_property(_rk_bb_libs ${t} LINK_LIBRARIES)

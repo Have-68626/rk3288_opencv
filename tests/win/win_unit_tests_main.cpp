@@ -2,8 +2,8 @@
 #include <iostream>
 #include <string>
 
-#include "rk_win/RuntimeBootstrap.h"
-#include "rk_win/WinConfig.h"
+#include "vf_service/RuntimeBootstrap.h"
+#include "vf_service/WinConfig.h"
 
 namespace vf_service_test {
 

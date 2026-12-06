@@ -119,7 +119,7 @@ set(RK_COMMON_DEFS RK_HAVE_MPP=${RK_HAVE_MPP} RK_HAVE_QUALCOMM=${RK_HAVE_QUALCOM
 
 # Collect non-test engine target names for per-target include/dep application
 set(RK_ENGINE_TARGETS
-    core_unit_tests rk3288_cli opencv_verify_cli native-lib
+    core_unit_tests vf_cli opencv_verify_cli native-lib
     win_local_service
     face_infer_unit_tests ncnn_precision_test
     inference_bench_cli win_face_eval_cli win_face_bench_cli win_replay_export_cli
@@ -166,7 +166,7 @@ endif()
 set(RK_COMMON_INCLUDES
     "${CMAKE_SOURCE_DIR}/src/cpp/include"
     "${CMAKE_SOURCE_DIR}/src/cpp/include/adapters"
-    "${CMAKE_SOURCE_DIR}/src/win/include"
+    "${CMAKE_SOURCE_DIR}/src/service/include"
 )
 
 # ═════════════════════════════════════════════════════
@@ -201,7 +201,7 @@ endif()
 if(NOT RK_SKIP_OPENCV)
 
 # Native Executable (CLI) for RK3288 (and Host Testing)
-add_executable(rk3288_cli
+add_executable(vf_cli
     "src/cpp/main.cpp"
     "src/cpp/cli/cmd_analyze.cpp"
     "src/cpp/cli/cmd_face_infer.cpp"
@@ -212,29 +212,29 @@ add_executable(rk3288_cli
     "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
     "src/cpp/src/JsonLite.cpp"
 )
-target_include_directories(rk3288_cli PRIVATE
+target_include_directories(vf_cli PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include/vf_service
 )
-target_compile_definitions(rk3288_cli PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
-target_compile_definitions(rk3288_cli PRIVATE RK_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0> VF_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0>)
+target_compile_definitions(vf_cli PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+target_compile_definitions(vf_cli PRIVATE RK_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0> VF_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0>)
 if(WIN32)
-    target_compile_definitions(rk3288_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(vf_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 if(RK_HAVE_LIBYUV AND libyuv_SOURCE_DIR)
-    target_include_directories(rk3288_cli PRIVATE ${libyuv_SOURCE_DIR}/include)
+    target_include_directories(vf_cli PRIVATE ${libyuv_SOURCE_DIR}/include)
 endif()
 if(ANDROID)
-    target_link_libraries(rk3288_cli ${RK_OPENCV_FULL_LIBS}
+    target_link_libraries(vf_cli ${RK_OPENCV_FULL_LIBS}
         $<$<BOOL:${RK_HAVE_LIBYUV}>:${RK_LIBYUV_TARGET}> ${log-lib} ${jnigraphics-lib} android)
 else()
-    target_link_libraries(rk3288_cli ${RK_OPENCV_FULL_LIBS}
+    target_link_libraries(vf_cli ${RK_OPENCV_FULL_LIBS}
         $<$<BOOL:${RK_HAVE_LIBYUV}>:${RK_LIBYUV_TARGET}>)
 endif()
 if(RK_HAVE_NCNN AND RK_NCNN_TARGET)
-    target_link_libraries(rk3288_cli ${RK_NCNN_TARGET})
+    target_link_libraries(vf_cli ${RK_NCNN_TARGET})
 endif()
 
 # OpenCV Verification CLI (static image validation)
@@ -277,8 +277,8 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
     target_include_directories(face_infer_unit_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include/vf_service
     )
     if(MSVC)
         target_compile_options(face_infer_unit_tests PRIVATE /utf-8)
@@ -334,7 +334,7 @@ if(NOT ANDROID AND RK_HAVE_NCNN AND RK_NCNN_TARGET)
         "src/cpp/src/JsonLite.cpp")
     target_include_directories(ncnn_precision_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include)
     target_compile_definitions(ncnn_precision_test PRIVATE RK_HAVE_NCNN=1 VF_HAVE_NCNN=1 NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
         target_compile_options(ncnn_precision_test PRIVATE /utf-8)
@@ -382,8 +382,8 @@ if(NOT ANDROID)
         "tests/cpp/test_camera_format_enumeration.cpp"
         "tests/cpp/test_scoped_handles.cpp"
         "src/cpp/src/JsonLite.cpp"
-        "src/win/src/Platform.cpp"
-        "src/win/src/PlatformNet.cpp"
+        "src/service/src/Platform.cpp"
+        "src/service/src/PlatformNet.cpp"
         ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
         ${RK_PIPELINE_SOURCES}
         "src/cpp/src/internal/DnnSsdDetectorCore.cpp" "src/cpp/src/internal/CascadeDetectorCore.cpp"
@@ -391,8 +391,8 @@ if(NOT ANDROID)
     target_include_directories(core_gtest_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include/vf_service)
     # JNI 异常行为测试需要 jni.h；仅在配置时提供 JDK 头的环境启用（CI 由 setup-java 提供）。
     if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")
         target_sources(core_gtest_tests PRIVATE "tests/cpp/test_jni_exception_handling.cpp")
@@ -421,7 +421,7 @@ if(NOT ANDROID)
     # 不全局定义：core_unit_tests 等 target 不编译 test_engine.cpp/Engine.cpp，无需该宏。
     target_compile_definitions(core_gtest_tests PRIVATE RK_ENABLE_TEST_SEAMS VF_ENABLE_TEST_SEAMS)
     # §10.11 D4b：基准预算覆盖宏。core_gtest_tests 同 /EHsc、RK_ENABLE_TEST_SEAMS 一样**不走公共
-    # 循环、也不链接 rk_core**，故在此单独补注入（它同样经 ${RK_FACE_INFER_CORE_SOURCES} 编译
+    # 循环、也不链接 vf_core**，故在此单独补注入（它同样经 ${RK_FACE_INFER_CORE_SOURCES} 编译
     # RealtimeFacePipeline.cpp）。留空 = 不注入 ⇒ 零行为变化（见上方 option 注释）。
     if(NOT RK_BENCH_ENFORCE_BUDGET STREQUAL "")
         target_compile_definitions(core_gtest_tests PRIVATE
@@ -447,7 +447,7 @@ if(NOT ANDROID)
     if(WIN32 OR NOT CMAKE_CROSSCOMPILING)
         target_sources(core_gtest_tests PRIVATE
             "tests/cpp/test_crypto_vectors.cpp"
-            "src/win/src/WinCrypto.cpp")
+            "src/service/src/WinCrypto.cpp")
     endif()
     if(RK_HAVE_NCNN AND RK_NCNN_TARGET)
         target_link_libraries(core_gtest_tests ${RK_NCNN_TARGET})
@@ -490,20 +490,20 @@ if(NOT ANDROID)
         add_executable(jni_engine_exception_probe
             "tests/cpp/jni_engine_exception_probe.cpp"
             "src/cpp/src/JsonLite.cpp"
-            "src/win/src/Platform.cpp"
-            "src/win/src/PlatformNet.cpp"
+            "src/service/src/Platform.cpp"
+            "src/service/src/PlatformNet.cpp"
             ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
             ${RK_PIPELINE_SOURCES}
             "src/cpp/src/internal/DnnSsdDetectorCore.cpp" "src/cpp/src/internal/CascadeDetectorCore.cpp"
             "src/cpp/src/internal/LbphEmbedderCore.cpp")
         if(WIN32)
-            target_sources(jni_engine_exception_probe PRIVATE "src/win/src/WinCrypto.cpp")
+            target_sources(jni_engine_exception_probe PRIVATE "src/service/src/WinCrypto.cpp")
         endif()
         target_include_directories(jni_engine_exception_probe PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
             ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include/vf_service
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
         if(WIN32)
             target_include_directories(jni_engine_exception_probe PRIVATE
@@ -577,16 +577,16 @@ endforeach()
 # 仅当 RK_BENCH_ENFORCE_BUDGET 被**显式设置**（ON/OFF 皆算，空串不算）时注入。判据刻意用
 # `NOT ... STREQUAL ""` 而非 `if(...)`：后者会把 OFF 当作假值，导致「显式关闭」在 Android arm64
 # 上静默失效（超预算仍拒绝发布）。
-#   · 主注入点 = rk_core 的 INTERFACE 定义：rk_core 是 INTERFACE 库，链它的 target 自动获得；
+#   · 主注入点 = vf_core 的 INTERFACE 定义：vf_core 是 INTERFACE 库，链它的 target 自动获得；
 #     本仓其唯一消费者 core_unit_tests 正好编译 RealtimeFacePipeline.cpp。
-#   · 以下 target 同样编译 RealtimeFacePipeline.cpp，却**不链接 rk_core**，故显式补注入：
-#     rk3288_cli / face_infer_unit_tests（本文件）与 native-lib（cmake/android.cmake，仅 Android 存在）。
+#   · 以下 target 同样编译 RealtimeFacePipeline.cpp，却**不链接 vf_core**，故显式补注入：
+#     vf_cli / face_infer_unit_tests（本文件）与 native-lib（cmake/android.cmake，仅 Android 存在）。
 #   · core_gtest_tests 已在其实义处单独注入（它不走公共循环）。
 # 统一性由 rk_assert_bench_budget_uniformity() 在配置期强制。
 if(NOT RK_BENCH_ENFORCE_BUDGET STREQUAL "")
-    target_compile_definitions(rk_core INTERFACE
+    target_compile_definitions(vf_core INTERFACE
         "RK_BENCH_ENFORCE_BUDGET=$<BOOL:${RK_BENCH_ENFORCE_BUDGET}>")
-    foreach(t rk3288_cli face_infer_unit_tests native-lib)
+    foreach(t vf_cli face_infer_unit_tests native-lib)
         if(TARGET ${t})
             target_compile_definitions(${t} PRIVATE
                 "RK_BENCH_ENFORCE_BUDGET=$<BOOL:${RK_BENCH_ENFORCE_BUDGET}>")

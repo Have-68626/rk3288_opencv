@@ -1,7 +1,7 @@
 // FACE-API-001 守护：运行时内嵌 OpenAPI（kOpenApiJson）↔ docs/windows-web-spa/openapi.yaml 一致。
 //
 // 为什么需要它：仓库有**两份** OpenAPI 描述，且**没有任何机械比对**：
-//   ① 运行时事实源 = `src/win/src/JsonEndpointHandlers.cpp` 里的单行原始字符串 `R"JSON(…)"`，
+//   ① 运行时事实源 = `src/service/src/JsonEndpointHandlers.cpp` 里的单行原始字符串 `R"JSON(…)"`，
 //      由 `GET /api/v1/openapi`（与 `/openapi.json` 别名）原样返回；
 //   ② 文档镜像 = `docs/windows-web-spa/openapi.yaml`。
 // 修复前的两处实测问题（本测试的 RED 证据）：
@@ -44,7 +44,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const HANDLERS_PATH = path.join(REPO_ROOT, "src", "win", "src", "JsonEndpointHandlers.cpp");
+const HANDLERS_PATH = path.join(REPO_ROOT, "src", "service", "src", "JsonEndpointHandlers.cpp");
 const OPENAPI_PATH = path.join(REPO_ROOT, "docs", "windows-web-spa", "openapi.yaml");
 
 const HTTP_METHODS = ["get", "post", "put", "delete", "patch"];

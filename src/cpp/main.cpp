@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
 
     if (argc > 1 && std::string(argv[1]) == "--analyze") {
         if (argc < 4) {
-            std::cerr << "Usage: rk3288_cli --analyze <imagePath> <cascadePath> [outDir]" << std::endl;
+            std::cerr << "Usage: vf_cli --analyze <imagePath> <cascadePath> [outDir]" << std::endl;
             return 2;
         }
         std::string outDir = "";
@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
         } catch (const std::exception&) {
             std::cerr << "Invalid max-frames value: '" << rawMaxFrames
                       << "' (expected a positive integer)" << std::endl;
-            std::cerr << "Usage: rk3288_cli [cameraId|filePath] [cascadePath] [storagePath] [maxFrames]"
+            std::cerr << "Usage: vf_cli [cameraId|filePath] [cascadePath] [storagePath] [maxFrames]"
                       << std::endl;
             return 2;
         }

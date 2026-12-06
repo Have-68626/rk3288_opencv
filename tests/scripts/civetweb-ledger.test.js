@@ -1,5 +1,5 @@
 // 治理任务 SEC-17（S-SEC-B10-008）：CivetWeb 来源账本 —— 摘要与差异可重建。
-// 背景：src/win/third_party/civetweb/ 为 CivetWeb 1.16 源码与许可证归档快照（未编入目标，
+// 背景：src/service/third_party/civetweb/ 为 CivetWeb 1.16 源码与许可证归档快照（未编入目标，
 // 见 CREDITS.md），此前无独立补丁/摘要账本，无法核对本地文件与上游一致、是否存在未记录改动。
 // LEDGER.md 记录：上游仓库与 commit、各文件 git blob SHA-256、本地补丁集说明。
 // 本测试从 LEDGER.md 解析期望 hash，与当前 git blob 复算值比对（行尾无关），保证账本可重建。
@@ -10,7 +10,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const DIR = "src/win/third_party/civetweb";
+const DIR = "src/service/third_party/civetweb";
 const LEDGER = path.join(REPO_ROOT, DIR, "LEDGER.md");
 
 // 运行时枚举目录内全部普通文件（排除账本自身）：新增文件无需手工改 MANIFEST 即被

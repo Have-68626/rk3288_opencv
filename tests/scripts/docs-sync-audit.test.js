@@ -364,9 +364,9 @@ test("expandRepoPathRef 排除通配、花括号与占位写法", () => {
 });
 
 test("expandRepoPathRef 展开 Foo.h/.cpp 合并写法", () => {
-  assert.deepEqual(expandRepoPathRef("src/win/src/FramePipeline.h/.cpp"), [
-    "src/win/src/FramePipeline.h",
-    "src/win/src/FramePipeline.cpp",
+  assert.deepEqual(expandRepoPathRef("src/service/src/FramePipeline.h/.cpp"), [
+    "src/service/src/FramePipeline.h",
+    "src/service/src/FramePipeline.cpp",
   ]);
 });
 
@@ -609,8 +609,8 @@ test("requiresDocMeta 只豁免第三方内容与工具配置", () => {
   assert.equal(requiresDocMeta("docs/research/appendix-b.md"), true, "研究附录仍是项目文档，只是 status=snapshot");
   assert.equal(requiresDocMeta("deps/rk_mpp/README.md"), false);
   assert.equal(requiresDocMeta(".claude/agents/win.md"), false);
-  assert.equal(requiresDocMeta("src/win/third_party/civetweb/LICENSE.md"), false);
-  assert.equal(requiresDocMeta("src/win/third_party/civetweb/LEDGER.md"), true, "本仓自撰台账，需元数据");
+  assert.equal(requiresDocMeta("src/service/third_party/civetweb/LICENSE.md"), false);
+  assert.equal(requiresDocMeta("src/service/third_party/civetweb/LEDGER.md"), true, "本仓自撰台账，需元数据");
 });
 
 test("auditDocMeta 报告缺失与非法取值", () => {
@@ -679,19 +679,19 @@ test("auditDocMeta 把 as_of=2026-02-31 判为 high，2026-02-28 放行", () => 
 
 test("DOC_META_EXEMPT_PATTERNS 与 §1.4 对齐且不含死条目", () => {
   assert.ok(DOC_META_EXEMPT_PATTERNS.includes("deps/"), "deps/** 整树");
-  assert.ok(DOC_META_EXEMPT_PATTERNS.includes("src/win/third_party/"), "third_party/** 整树（旧实现只豁免 LICENSE.md 一个文件）");
+  assert.ok(DOC_META_EXEMPT_PATTERNS.includes("src/service/third_party/"), "third_party/** 整树（旧实现只豁免 LICENSE.md 一个文件）");
   assert.ok(DOC_META_EXEMPT_PATTERNS.includes(".claude/agents/"));
   // 两条根级工作台账当前不存在，是死条目，必须删除
   assert.ok(!DOC_META_EXEMPT_PATTERNS.includes("FULL_PROJECT_AUDIT_2026-07-22.md"));
   assert.ok(!DOC_META_EXEMPT_PATTERNS.includes("CLAUDECODE_DEEPSEEKV4FLASH_GOVERNANCE_TASKS_2026-07-22.md"));
   // 例外优先清单保留 LEDGER.md
-  assert.ok(DOC_META_EXEMPT_UNLESS.includes("src/win/third_party/civetweb/LEDGER.md"));
+  assert.ok(DOC_META_EXEMPT_UNLESS.includes("src/service/third_party/civetweb/LEDGER.md"));
 });
 
 test("requiresDocMeta 对 third_party 整树豁免但保留 LEDGER.md 例外", () => {
-  assert.equal(requiresDocMeta("src/win/third_party/civetweb/LICENSE.md"), false);
-  assert.equal(requiresDocMeta("src/win/third_party/other/LIB.md"), false, "整树豁免");
-  assert.equal(requiresDocMeta("src/win/third_party/civetweb/LEDGER.md"), true, "例外优先，仍需元数据");
+  assert.equal(requiresDocMeta("src/service/third_party/civetweb/LICENSE.md"), false);
+  assert.equal(requiresDocMeta("src/service/third_party/other/LIB.md"), false, "整树豁免");
+  assert.equal(requiresDocMeta("src/service/third_party/civetweb/LEDGER.md"), true, "例外优先，仍需元数据");
 });
 
 test("auditDocMetaExemptList 对文件级死条目报 low、目录前缀不检查、默认清单纳入 UNLESS 文件级项", () => {
@@ -699,7 +699,7 @@ test("auditDocMetaExemptList 对文件级死条目报 low、目录前缀不检�
   try {
     write(root, "docs/exists.md", "x");
     // 目录前缀条目不检查存在性 → 无缺陷
-    assert.equal(auditDocMetaExemptList(root, ["deps/", "src/win/third_party/"]).length, 0);
+    assert.equal(auditDocMetaExemptList(root, ["deps/", "src/service/third_party/"]).length, 0);
     // 文件级条目存在 → 无缺陷
     assert.equal(auditDocMetaExemptList(root, ["docs/exists.md"]).length, 0);
     // 文件级条目不存在 → 一条 low

@@ -64,23 +64,23 @@ FramePipeline (薄协调器, ~50行)
 
 | 文件 | 内容 |
 |------|------|
-| `src/win/include/rk_win/RuntimeBootstrap.h` | BootstrapResult 结构 + build() 声明 |
-| `src/win/src/RuntimeBootstrap.cpp` | 识别器/DNN/模型快照装配 |
-| `src/win/include/rk_win/CameraSession.h` | switchWithRollback 声明 |
-| `src/win/src/CameraSession.cpp` | 相机打开/回滚/首帧超时 |
-| `src/win/include/rk_win/FrameProcessor.h` | FrameResult 结构 + run() 声明 |
-| `src/win/src/FrameProcessor.cpp` | 取帧→推理→返回结果（纯计算） |
-| `src/win/include/rk_win/SideEffectSink.h` | publish() 声明 |
-| `src/win/src/SideEffectSink.cpp` | overlay/日志/渲染态发布 |
+| `src/service/include/vf_service/RuntimeBootstrap.h` | BootstrapResult 结构 + build() 声明 |
+| `src/service/src/RuntimeBootstrap.cpp` | 识别器/DNN/模型快照装配 |
+| `src/service/include/vf_service/CameraSession.h` | switchWithRollback 声明 |
+| `src/service/src/CameraSession.cpp` | 相机打开/回滚/首帧超时 |
+| `src/service/include/vf_service/FrameProcessor.h` | FrameResult 结构 + run() 声明 |
+| `src/service/src/FrameProcessor.cpp` | 取帧→推理→返回结果（纯计算） |
+| `src/service/include/vf_service/SideEffectSink.h` | publish() 声明 |
+| `src/service/src/SideEffectSink.cpp` | overlay/日志/渲染态发布 |
 
 ### 2.5 修改文件
 
 | 文件 | 改动 |
 |------|------|
-| `src/win/src/FramePipeline.cpp` | 从 747 行减至 ~300 行，委托给 4 对象 |
-| `src/win/include/rk_win/FramePipeline.h` | 新增 4 个唯一指针成员 |
-| `src/win/app/win_local_service_main.cpp` | 替换整管线重启为 ReloadPolicy 调用 |
-| `src/win/CMakeLists.txt` | 新增 4 个 .cpp 文件 |
+| `src/service/src/FramePipeline.cpp` | 从 747 行减至 ~300 行，委托给 4 对象 |
+| `src/service/include/vf_service/FramePipeline.h` | 新增 4 个唯一指针成员 |
+| `src/service/app/win_local_service_main.cpp` | 替换整管线重启为 ReloadPolicy 调用 |
+| `src/service/CMakeLists.txt` | 新增 4 个 .cpp 文件 |
 
 ---
 
@@ -116,20 +116,20 @@ HttpFacesServer (传输层, ~200行)
 
 | 文件 | 内容 |
 |------|------|
-| `src/win/include/rk_win/EndpointRegistry.h` | EndpointDef, EndpointContext, dispatch() |
-| `src/win/src/EndpointRegistry.cpp` | 路由表构建 + 查找 |
-| `src/win/include/rk_win/JsonEndpointHandlers.h` | handler 声明 |
-| `src/win/src/JsonEndpointHandlers.cpp` | models/settings/cameras/actions handler 实现 |
-| `src/win/include/rk_win/StreamSessionRunner.h` | StreamType 枚举 + run() 声明 |
-| `src/win/src/StreamSessionRunner.cpp` | SSE/MJPEG 统一执行循环 |
+| `src/service/include/vf_service/EndpointRegistry.h` | EndpointDef, EndpointContext, dispatch() |
+| `src/service/src/EndpointRegistry.cpp` | 路由表构建 + 查找 |
+| `src/service/include/vf_service/JsonEndpointHandlers.h` | handler 声明 |
+| `src/service/src/JsonEndpointHandlers.cpp` | models/settings/cameras/actions handler 实现 |
+| `src/service/include/vf_service/StreamSessionRunner.h` | StreamType 枚举 + run() 声明 |
+| `src/service/src/StreamSessionRunner.cpp` | SSE/MJPEG 统一执行循环 |
 
 ### 3.4 修改文件
 
 | 文件 | 改动 |
 |------|------|
-| `src/win/src/HttpFacesServer.cpp` | 从 1005 行减至 ~450 行，handleApi 委托注册表，handleClient 委托流式执行器 |
-| `src/win/include/rk_win/HttpFacesServer.h` | 新增 EndpointRegistry / StreamSessionRunner 成员 |
-| `src/win/CMakeLists.txt` | 新增 3 个 .cpp 文件 |
+| `src/service/src/HttpFacesServer.cpp` | 从 1005 行减至 ~450 行，handleApi 委托注册表，handleClient 委托流式执行器 |
+| `src/service/include/vf_service/HttpFacesServer.h` | 新增 EndpointRegistry / StreamSessionRunner 成员 |
+| `src/service/CMakeLists.txt` | 新增 3 个 .cpp 文件 |
 
 ---
 

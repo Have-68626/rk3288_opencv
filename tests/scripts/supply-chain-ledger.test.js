@@ -1,7 +1,7 @@
 // 治理任务 SEC-15（S-SEC-B10-006）：外部二进制来源账本 —— 字段齐全 + 摘要可复算。
 // 背景：CREDITS.md 模型台账多数条目标注「⚠️ 需在部署时验证」/「—」，无来源 URL、无
 // 可复算摘要，外部二进制来源不可追溯。SEC-01（ncnn，CREDITS.md）、SEC-13（Gradle
-// wrapper）、SEC-17（CivetWeb，src/win/third_party/civetweb/LEDGER.md）已建成账本；
+// wrapper）、SEC-17（CivetWeb，src/service/third_party/civetweb/LEDGER.md）已建成账本；
 // 本任务将字段级台账收敛到 docs/security/supply-chain-ledger.md（引用而非重复既有账本）。
 //
 // RED（失败）：账本缺失；或任一必录外部二进制缺行；或任一字段为空/占位符（—）；或
@@ -141,7 +141,7 @@ test("SEC-15：仓库内可复算摘要（LBP 模型 git blob）与账本一致"
 test("SEC-15：账本引用既有账本（SEC-01 ncnn / SEC-17 CivetWeb），避免重复台账", () => {
   const md = fs.readFileSync(LEDGER, "utf8");
   assert.match(md, /CREDITS\.md/, "账本应引用 CREDITS.md（SEC-01 ncnn 台账）");
-  assert.match(md, /civetweb\/LEDGER\.md/, "账本应引用 src/win/third_party/civetweb/LEDGER.md（SEC-17）");
+  assert.match(md, /civetweb\/LEDGER\.md/, "账本应引用 src/service/third_party/civetweb/LEDGER.md（SEC-17）");
   assert.match(md, /SEC-15/, "账本应声明治理任务 SEC-15");
   assert.match(md, /S-SEC-B10-006/, "账本应声明治理缺口编号 S-SEC-B10-006");
 });

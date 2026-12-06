@@ -17,16 +17,16 @@ JAVA_SUFFIXES = ('.java',)
 ALLOWED_PREFIXES = (
     'src/cpp/cli/',
     'src/cpp/tools/',
-    'src/win/tools/',
+    'src/service/tools/',
 )
 ALLOWED_FILES = {
     'src/cpp/main.cpp',
     'src/cpp/opencv_verify_cli.cpp',
-    'src/win/app/win_local_service_main.cpp',
+    'src/service/app/win_local_service_main.cpp',
     # 日志实现本体：非 Android 宿主把日志行写到 stdout（logcat 之外唯一输出面）。
     'src/cpp/src/NativeLog.cpp',
     # 日志实现本体：stderr 是写盘失败/重开失败的尽力而为可见面。
-    'src/win/src/StructuredLogger.cpp',
+    'src/service/src/StructuredLogger.cpp',
 }
 
 MARKER = 'LOG_BYPASS_OK'

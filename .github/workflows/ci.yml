@@ -105,14 +105,14 @@ jobs:
           echo "::warning title=raii-scan-failed::RAII lexical scan failed - see job summary (blocking)."
       - name: Layer dependency scan (blocking)
         id: layer_deps_scan
-        # 契约 6：src/cpp（核心层）不得反向 include 服务层头 rk_win/*。词法边界检查，
+        # 契约 6：src/cpp（核心层）不得反向 include 服务层头 vf_service/*。词法边界检查，
         # 不展开宏或包含链；当前 0 违规。
         run: python3 scripts/check-layer-deps.py
       - name: Warn if layer dependency scan failed (visible)
         if: failure() && steps.layer_deps_scan.outcome == 'failure'
         run: |
           {
-            echo ':warning: **核心层分层依赖扫描失败** —— `src/cpp/` 出现对服务层头（`rk_win/...`）的反向 include。'
+            echo ':warning: **核心层分层依赖扫描失败** —— `src/cpp/` 出现对服务层头（`vf_service/...`）的反向 include。'
             echo ''
             echo '核心层实现应放在 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`，服务层头只做兼容包装。'
             echo '扫描器只做词法判据；**本 step 为阻断门禁**（契约 6）。'
@@ -174,7 +174,7 @@ jobs:
 
       - name: Compile-check cross-platform source files
         # 契约 6 附带证据：核心层实现只带 -Isrc/cpp/include 即可独立编译，
-        # 证明不再依赖服务层头（src/win/include）。
+        # 证明不再依赖服务层头（src/service/include）。
         run: |
           CXXFLAGS="-std=c++17 -c -o /dev/null -Isrc/cpp/include $(pkg-config --cflags opencv4)"
           g++ $CXXFLAGS src/cpp/src/internal/CascadeDetectorCore.cpp
@@ -272,7 +272,7 @@ jobs:
           cmake --build "$BUILD_DIR" -j "$(nproc)" --target \
             core_unit_tests core_gtest_tests face_infer_unit_tests \
             jni_engine_exception_probe \
-            rk3288_cli opencv_verify_cli inference_bench_cli linux_local_service
+            vf_cli opencv_verify_cli inference_bench_cli linux_local_service
 
       - name: Run selected CTest
         shell: bash
@@ -375,19 +375,19 @@ jobs:
           set -euo pipefail
           cmake --build "$BUILD_DIR" -j "$(nproc)" --target \
             core_unit_tests core_gtest_tests face_infer_unit_tests \
-            rk3288_cli opencv_verify_cli inference_bench_cli
+            vf_cli opencv_verify_cli inference_bench_cli
 
       - name: Assert cross output architecture
         shell: bash
         run: |
           set -euo pipefail
           # 证明产物确实是目标架构，而不是宿主编译结果。
-          file "$BUILD_DIR/bin/rk3288_cli"
+          file "$BUILD_DIR/bin/vf_cli"
           case "${{ matrix.arch }}" in
             armhf) pat='ARM, EABI5' ;;
             aarch64) pat='ARM aarch64' ;;
           esac
-          file "$BUILD_DIR/bin/rk3288_cli" | grep -q "$pat"
+          file "$BUILD_DIR/bin/vf_cli" | grep -q "$pat"
           file "$BUILD_DIR/bin/core_gtest_tests" | grep -q "$pat"
 
   docs-audit:
@@ -775,7 +775,7 @@ jobs:
             '-D__DEPRECATED_IN(x,...)=' '-D__REMOVED_IN(x,...)=' \
             -Isrc/cpp/include \
             -Isrc/cpp/include/adapters \
-            -Isrc/win/include \
+            -Isrc/service/include \
             -idirafter "$NDK/$SYSROOT_REL" \
             $(pkg-config --cflags opencv4) \
             "${JNI_SOURCES[@]}"
@@ -999,36 +999,36 @@ jobs:
           # 编译期错误会一路静默到有人本地全量构建——本 job 已具备完整 OpenCV，增量成本低。
           cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target core_unit_tests win_unit_tests face_infer_unit_tests core_gtest_tests jni_engine_exception_probe win_replay_export_cli ncnn_precision_test ncnn_calibration_images inference_bench_cli win_face_bench_cli win_face_database_perf -- /m
 
-      # 单独编译 rk3288_cli（Task 5d 起为门禁）。为何独立成 step 而不并入上面主构建行的 --target 清单：
+      # 单独编译 vf_cli（Task 5d 起为门禁）。为何独立成 step 而不并入上面主构建行的 --target 清单：
       # 两处失败都会中止 job；独立 step 让「哪一项没编过」在 checks 列表里一目了然，也免去改动主构建行。
       # 该 target 位于 CMakeLists.txt 的 if(NOT RK_SKIP_OPENCV) 块内，曾被所有 CI job 零覆盖，且曾因
       # EventManager.h 传递依赖 <gtest/gtest_prod.h> 触发 C1083（因 CI 从不编译它而长期静默）。
-      # ⚠️ 转正后的有意行为变化：rk3288_cli 编不过会令本 job 变红并跳过其后的 ctest。原设计用
+      # ⚠️ 转正后的有意行为变化：vf_cli 编不过会令本 job 变红并跳过其后的 ctest。原设计用
       # continue-on-error 保护测试覆盖；Task 5d 获授权转为门禁后接受该取舍（先保证该 target 可编译）。
-      - name: Build rk3288_cli (blocking, closes the "never compiled in CI" blind spot)
-        id: build_rk3288_cli
+      - name: Build vf_cli (blocking, closes the "never compiled in CI" blind spot)
+        id: build_vf_cli
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target rk3288_cli -- /m
+          cmake --build $env:BUILD_DIR --config $env:CMAKE_BUILD_CONFIG --target vf_cli -- /m
 
       # 失败可见化（上一 step 在 Task 5d 已成为门禁）。门禁失败本身已让 job 变红；本步在 failure()
       # 下补一份 Step Summary 与 ::warning:: 注解，让只看摘要的人不必展开红叉 step 也能定位原因。
       # 本步自身仍只做可见化（exit 0），不改变成败语义。
-      - name: Warn if rk3288_cli failed to compile (visible, blocking gate above)
-        if: failure() && steps.build_rk3288_cli.outcome == 'failure'
+      - name: Warn if vf_cli failed to compile (visible, blocking gate above)
+        if: failure() && steps.build_vf_cli.outcome == 'failure'
         shell: pwsh
         run: |
           $lines = @(
-            ':warning: **rk3288_cli 在 CI 上编译失败** —— 这是「零覆盖盲区被点亮」的信号，请检查而非忽略。',
+            ':warning: **vf_cli 在 CI 上编译失败** —— 这是「零覆盖盲区被点亮」的信号，请检查而非忽略。',
             '',
             '该 target 曾因 `EventManager.h` 传递依赖 `<gtest/gtest_prod.h>` 触发 C1083，且长期未被任何',
             'CI job 编译（本步即为消除该盲区而加）。**请定位并修复**，或确认是环境噪声后重跑。',
             '',
-            '本 step 已是门禁：rk3288_cli 编译失败会令本 job 失败（Task 5d 转正后接受 ctest 被跳过的取舍）。'
+            '本 step 已是门禁：vf_cli 编译失败会令本 job 失败（Task 5d 转正后接受 ctest 被跳过的取舍）。'
           )
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($lines -join "`n")
-          Write-Host "::warning title=rk3288_cli build failed::rk3288_cli failed to compile in CI — see job summary; coverage-gap signal, please investigate."
+          Write-Host "::warning title=vf_cli build failed::vf_cli failed to compile in CI — see job summary; coverage-gap signal, please investigate."
 
       - name: Run ctest
         shell: pwsh

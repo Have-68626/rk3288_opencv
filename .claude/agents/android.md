@@ -8,7 +8,7 @@ model: inherit
 
 ## 职责与边界
 - 只改 `app/` 与 `src/java/`、`src/cpp/native-lib.cpp`（JNI 边界）范围内的代码。
-- 不触碰 `src/win/`、`web/`、`src/cpp/`（核心引擎，除 JNI 接口）—— 需要跨子系统时向主会话报告，由主会话协调。
+- 不触碰 `src/service/`、`web/`、`src/cpp/`（核心引擎，除 JNI 接口）—— 需要跨子系统时向主会话报告，由主会话协调。
 - Java source 在 `../src/java`（app/build.gradle 的 sourceSets 引用）；单测在 `tests/unit/java/`。
 
 ## 构建与测试

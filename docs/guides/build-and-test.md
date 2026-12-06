@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # 构建与测试
@@ -59,7 +59,7 @@ export OPENCV_CONTRIB_ROOT=/mnt/d/ProgramData/OpenCV/opencv_contrib-4.10.0
 cmake --preset linux
 cmake --build --preset linux -j "$(nproc)" --target \
   core_unit_tests core_gtest_tests face_infer_unit_tests \
-  rk3288_cli opencv_verify_cli inference_bench_cli
+  vf_cli opencv_verify_cli inference_bench_cli
 ctest --preset linux -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior' --output-on-failure
 ```
 
@@ -92,8 +92,8 @@ for a in armhf aarch64; do
     -DOPENCV_CONTRIB_ROOT="$OPENCV_CONTRIB_ROOT"
   cmake --build "cache/builds/linux-$a-cross" -j "$(nproc)" --target \
     core_unit_tests core_gtest_tests face_infer_unit_tests \
-    rk3288_cli opencv_verify_cli inference_bench_cli
-  file "cache/builds/linux-$a-cross/bin/rk3288_cli"   # 确认确为目标架构
+    vf_cli opencv_verify_cli inference_bench_cli
+  file "cache/builds/linux-$a-cross/bin/vf_cli"   # 确认确为目标架构
 done
 ```
 
@@ -142,7 +142,7 @@ pnpm -C web test
 pnpm -C web build
 ```
 
-产物在 `src/win/app/webroot/`，受Git跟踪。依赖安装不等于Cypress二进制可用；先确认本机已有与锁文件匹配的Cypress缓存，不擅自清理旧缓存。
+产物在 `src/service/app/webroot/`，受Git跟踪。依赖安装不等于Cypress二进制可用；先确认本机已有与锁文件匹配的Cypress缓存，不擅自清理旧缓存。
 
 ## Cypress E2E与覆盖率
 

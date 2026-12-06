@@ -8,49 +8,49 @@ option(RK_COPY_DEV_MODELS "复制本机开发模型到程序目录" ON)
 
 if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
     add_executable(win_local_service
-        "src/win/app/win_local_service_main.cpp"
-        "src/win/src/WinConfig.cpp"
-        "src/win/src/Platform.cpp"
-        "src/win/src/PlatformNet.cpp"
+        "src/service/app/win_local_service_main.cpp"
+        "src/service/src/WinConfig.cpp"
+        "src/service/src/Platform.cpp"
+        "src/service/src/PlatformNet.cpp"
         "src/cpp/src/JsonLite.cpp"
-        "src/win/src/WinCrypto.cpp"
-        "src/win/src/WinJsonConfig.cpp"
-        "src/win/src/ConfigFileOps.cpp"
-        "src/win/src/ConfigCryptoCodec.cpp"
-        "src/win/src/ConfigValidator.cpp"
-        "src/win/src/JsonSchemaValidator.cpp"
-        "src/win/src/StructuredLogger.cpp"
-        "src/win/src/MfCamera.cpp"
-        "src/win/src/CameraSource.cpp"
+        "src/service/src/WinCrypto.cpp"
+        "src/service/src/WinJsonConfig.cpp"
+        "src/service/src/ConfigFileOps.cpp"
+        "src/service/src/ConfigCryptoCodec.cpp"
+        "src/service/src/ConfigValidator.cpp"
+        "src/service/src/JsonSchemaValidator.cpp"
+        "src/service/src/StructuredLogger.cpp"
+        "src/service/src/MfCamera.cpp"
+        "src/service/src/CameraSource.cpp"
         "src/cpp/src/internal/CascadeDetectorCore.cpp"
         "src/cpp/src/internal/LbphEmbedderCore.cpp"
-        "src/win/src/FaceDatabase.cpp"
-        "src/win/src/FaceRecognizer.cpp"
-        "src/win/src/ArcFaceWinRecognizer.cpp"
+        "src/service/src/FaceDatabase.cpp"
+        "src/service/src/FaceRecognizer.cpp"
+        "src/service/src/ArcFaceWinRecognizer.cpp"
         "src/cpp/src/ArcFaceEmbedder.cpp"
         "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
-        "src/win/src/OverlayRenderer.cpp"
-        "src/win/src/FacesJson.cpp"
-        "src/win/src/HttpFacesServer.cpp"
-        "src/win/src/StreamSessionRunner.cpp"
-        "src/win/src/StreamSession.cpp"
-        "src/win/src/HttpFacesServerPath.cpp"
-        "src/win/src/HttpFacesPoster.cpp"
-        "src/win/src/FramePipeline.cpp"
-        "src/win/src/CameraSwitchCoordinator.cpp"
-        "src/win/src/RuntimeReloadCoordinator.cpp"
-        "src/win/src/FrameProcessor.cpp"
-        "src/win/src/SideEffectSink.cpp"
-        "src/win/src/RuntimeBootstrap.cpp"
-        "src/win/src/EndpointRegistry.cpp"
-        "src/win/src/EventLogger.cpp"
-        "src/win/src/JsonEndpointHandlers.cpp"
+        "src/service/src/OverlayRenderer.cpp"
+        "src/service/src/FacesJson.cpp"
+        "src/service/src/HttpFacesServer.cpp"
+        "src/service/src/StreamSessionRunner.cpp"
+        "src/service/src/StreamSession.cpp"
+        "src/service/src/HttpFacesServerPath.cpp"
+        "src/service/src/HttpFacesPoster.cpp"
+        "src/service/src/FramePipeline.cpp"
+        "src/service/src/CameraSwitchCoordinator.cpp"
+        "src/service/src/RuntimeReloadCoordinator.cpp"
+        "src/service/src/FrameProcessor.cpp"
+        "src/service/src/SideEffectSink.cpp"
+        "src/service/src/RuntimeBootstrap.cpp"
+        "src/service/src/EndpointRegistry.cpp"
+        "src/service/src/EventLogger.cpp"
+        "src/service/src/JsonEndpointHandlers.cpp"
         "src/cpp/src/FileHash.cpp"
         "src/cpp/src/NativeLog.cpp"
     )
 
     target_include_directories(win_local_service PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
     )
 
@@ -78,7 +78,7 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
 
     add_custom_command(TARGET win_local_service POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
-                ${CMAKE_CURRENT_SOURCE_DIR}/src/win/app/webroot
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/service/app/webroot
                 $<TARGET_FILE_DIR:win_local_service>/webroot
         COMMENT "Copy webroot for local HTTP static hosting"
     )
@@ -124,21 +124,21 @@ endif()
 # ── Windows CLI 工具 ──
 
 add_executable(win_face_eval_cli
-    "src/win/tools/win_face_eval_cli.cpp"
-    "src/win/src/WinConfig.cpp"
-        "src/win/src/Platform.cpp"
+    "src/service/tools/win_face_eval_cli.cpp"
+    "src/service/src/WinConfig.cpp"
+        "src/service/src/Platform.cpp"
     "src/cpp/src/JsonLite.cpp"
-    "src/win/src/WinCrypto.cpp"
-    "src/win/src/WinJsonConfig.cpp"
-    "src/win/src/ConfigFileOps.cpp"
-    "src/win/src/ConfigCryptoCodec.cpp"
-    "src/win/src/ConfigValidator.cpp"
-    "src/win/src/JsonSchemaValidator.cpp"
+    "src/service/src/WinCrypto.cpp"
+    "src/service/src/WinJsonConfig.cpp"
+    "src/service/src/ConfigFileOps.cpp"
+    "src/service/src/ConfigCryptoCodec.cpp"
+    "src/service/src/ConfigValidator.cpp"
+    "src/service/src/JsonSchemaValidator.cpp"
     "src/cpp/src/internal/CascadeDetectorCore.cpp"
     "src/cpp/src/internal/LbphEmbedderCore.cpp"
-    "src/win/src/FaceDatabase.cpp"
-    "src/win/src/FaceRecognizer.cpp"
-    "src/win/src/StructuredLogger.cpp"
+    "src/service/src/FaceDatabase.cpp"
+    "src/service/src/FaceRecognizer.cpp"
+    "src/service/src/StructuredLogger.cpp"
     # FaceRecognizer.cpp 调用 rk_wcfr::calculateSHA256（定义在 src/cpp/src/FileHash.cpp 内）
     # ⇒ 本 target 必须一并编译该 TU，否则链接期 LNK2019 未解析外部符号。
     # 此前这两个 CLI 长期缺这一行且 CI 不构建它们，故缺口一直未被发现。
@@ -146,7 +146,7 @@ add_executable(win_face_eval_cli
     "src/cpp/src/NativeLog.cpp"
 )
 target_include_directories(win_face_eval_cli PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
 )
 target_compile_definitions(win_face_eval_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -162,27 +162,27 @@ target_link_libraries(win_face_eval_cli
 )
 
 add_executable(win_face_bench_cli
-    "src/win/tools/win_face_bench_cli.cpp"
-    "src/win/src/WinConfig.cpp"
-        "src/win/src/Platform.cpp"
+    "src/service/tools/win_face_bench_cli.cpp"
+    "src/service/src/WinConfig.cpp"
+        "src/service/src/Platform.cpp"
     "src/cpp/src/JsonLite.cpp"
-    "src/win/src/WinCrypto.cpp"
-    "src/win/src/WinJsonConfig.cpp"
-    "src/win/src/ConfigFileOps.cpp"
-    "src/win/src/ConfigCryptoCodec.cpp"
-    "src/win/src/ConfigValidator.cpp"
-    "src/win/src/JsonSchemaValidator.cpp"
+    "src/service/src/WinCrypto.cpp"
+    "src/service/src/WinJsonConfig.cpp"
+    "src/service/src/ConfigFileOps.cpp"
+    "src/service/src/ConfigCryptoCodec.cpp"
+    "src/service/src/ConfigValidator.cpp"
+    "src/service/src/JsonSchemaValidator.cpp"
     "src/cpp/src/internal/CascadeDetectorCore.cpp"
     "src/cpp/src/internal/LbphEmbedderCore.cpp"
-    "src/win/src/FaceDatabase.cpp"
-    "src/win/src/FaceRecognizer.cpp"
+    "src/service/src/FaceDatabase.cpp"
+    "src/service/src/FaceRecognizer.cpp"
     # FaceRecognizer.cpp 调用 rk_wcfr::calculateSHA256（定义在 src/cpp/src/FileHash.cpp 内）
     # ⇒ 本 target 必须一并编译该 TU，否则链接期 LNK2019 未解析外部符号。
     "src/cpp/src/FileHash.cpp"
     "src/cpp/src/NativeLog.cpp"
 )
 target_include_directories(win_face_bench_cli PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
 )
 target_compile_definitions(win_face_bench_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -200,27 +200,27 @@ target_link_libraries(win_face_bench_cli
 # 依赖 OpenCV videoio 解码；序列化器 (pipeline::ReplayScriptWriter) 零 OpenCV 依赖，
 # 与 tests/cpp/test_track_replay.cpp 的解析器共用同一文本格式。
 add_executable(win_replay_export_cli
-    "src/win/tools/win_replay_export_cli.cpp"
+    "src/service/tools/win_replay_export_cli.cpp"
     "src/cpp/src/pipeline/ReplayScriptWriter.cpp"
     "src/cpp/src/FileHash.cpp"
     "src/cpp/src/NativeLog.cpp"
-    "src/win/src/WinConfig.cpp"
-        "src/win/src/Platform.cpp"
+    "src/service/src/WinConfig.cpp"
+        "src/service/src/Platform.cpp"
     "src/cpp/src/JsonLite.cpp"
-    "src/win/src/WinCrypto.cpp"
-    "src/win/src/WinJsonConfig.cpp"
-    "src/win/src/ConfigFileOps.cpp"
-    "src/win/src/ConfigCryptoCodec.cpp"
-    "src/win/src/ConfigValidator.cpp"
-    "src/win/src/JsonSchemaValidator.cpp"
+    "src/service/src/WinCrypto.cpp"
+    "src/service/src/WinJsonConfig.cpp"
+    "src/service/src/ConfigFileOps.cpp"
+    "src/service/src/ConfigCryptoCodec.cpp"
+    "src/service/src/ConfigValidator.cpp"
+    "src/service/src/JsonSchemaValidator.cpp"
     "src/cpp/src/internal/CascadeDetectorCore.cpp"
     "src/cpp/src/internal/LbphEmbedderCore.cpp"
-    "src/win/src/FaceDatabase.cpp"
-    "src/win/src/FaceRecognizer.cpp"
-    "src/win/src/StructuredLogger.cpp"
+    "src/service/src/FaceDatabase.cpp"
+    "src/service/src/FaceRecognizer.cpp"
+    "src/service/src/StructuredLogger.cpp"
 )
 target_include_directories(win_replay_export_cli PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
 )
 target_compile_definitions(win_replay_export_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -256,48 +256,48 @@ add_executable(win_unit_tests
     "tests/win/test_win_json_config_recovery.cpp"
     "tests/win/test_win_json_config_crypto.cpp"
     "tests/win/test_face_database_encryption.cpp"
-    "src/win/src/RuntimeBootstrap.cpp"
-    "src/win/src/FramePipeline.cpp"
-    "src/win/src/CameraSwitchCoordinator.cpp"
-    "src/win/src/RuntimeReloadCoordinator.cpp"
-        "src/win/src/CameraSource.cpp"
-    "src/win/src/MfCamera.cpp"
-    "src/win/src/EndpointRegistry.cpp"
-    "src/win/src/HttpFacesServer.cpp"
-    "src/win/src/HttpFacesPoster.cpp"
-    "src/win/src/StreamSessionRunner.cpp"
-    "src/win/src/StreamSession.cpp"
-    "src/win/src/JsonEndpointHandlers.cpp"
-    "src/win/src/FacesJson.cpp"
+    "src/service/src/RuntimeBootstrap.cpp"
+    "src/service/src/FramePipeline.cpp"
+    "src/service/src/CameraSwitchCoordinator.cpp"
+    "src/service/src/RuntimeReloadCoordinator.cpp"
+        "src/service/src/CameraSource.cpp"
+    "src/service/src/MfCamera.cpp"
+    "src/service/src/EndpointRegistry.cpp"
+    "src/service/src/HttpFacesServer.cpp"
+    "src/service/src/HttpFacesPoster.cpp"
+    "src/service/src/StreamSessionRunner.cpp"
+    "src/service/src/StreamSession.cpp"
+    "src/service/src/JsonEndpointHandlers.cpp"
+    "src/service/src/FacesJson.cpp"
     "src/cpp/src/FileHash.cpp"
-    "src/win/src/HttpFacesServerPath.cpp"
+    "src/service/src/HttpFacesServerPath.cpp"
     "src/cpp/src/internal/LbphEmbedderCore.cpp"
-    "src/win/src/FaceRecognizer.cpp"
-    "src/win/src/FaceDatabase.cpp"
+    "src/service/src/FaceRecognizer.cpp"
+    "src/service/src/FaceDatabase.cpp"
     "src/cpp/src/internal/CascadeDetectorCore.cpp"
-    "src/win/src/WinConfig.cpp"
-        "src/win/src/Platform.cpp"
-        "src/win/src/PlatformNet.cpp"
+    "src/service/src/WinConfig.cpp"
+        "src/service/src/Platform.cpp"
+        "src/service/src/PlatformNet.cpp"
     "src/cpp/src/JsonLite.cpp"
-    "src/win/src/WinCrypto.cpp"
-    "src/win/src/WinJsonConfig.cpp"
-    "src/win/src/ConfigFileOps.cpp"
-    "src/win/src/ConfigCryptoCodec.cpp"
-    "src/win/src/ConfigValidator.cpp"
-    "src/win/src/JsonSchemaValidator.cpp"
-    "src/win/src/FrameProcessor.cpp"
-    "src/win/src/SideEffectSink.cpp"
-    "src/win/src/ArcFaceWinRecognizer.cpp"
+    "src/service/src/WinCrypto.cpp"
+    "src/service/src/WinJsonConfig.cpp"
+    "src/service/src/ConfigFileOps.cpp"
+    "src/service/src/ConfigCryptoCodec.cpp"
+    "src/service/src/ConfigValidator.cpp"
+    "src/service/src/JsonSchemaValidator.cpp"
+    "src/service/src/FrameProcessor.cpp"
+    "src/service/src/SideEffectSink.cpp"
+    "src/service/src/ArcFaceWinRecognizer.cpp"
     "src/cpp/src/ArcFaceEmbedder.cpp"
     "src/cpp/src/NativeLog.cpp"
     "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
-    "src/win/src/StructuredLogger.cpp"
+    "src/service/src/StructuredLogger.cpp"
     # test_event_logger.cpp 要真正链接 EventLogger 的实现（轮转逻辑在 .cpp 内）。此前 win_unit_tests
     # 只编了 StructuredLogger.cpp —— 缺这一行会 LNK2019（EventLogger 的符号未解析）。
-    "src/win/src/EventLogger.cpp"
+    "src/service/src/EventLogger.cpp"
 )
 target_include_directories(win_unit_tests PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
 )
 target_compile_definitions(win_unit_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -321,7 +321,7 @@ target_compile_definitions(win_unit_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_definitions(win_unit_tests PRIVATE RK_TEST_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 # 测试接缝编译期开关（FACE-CLEAN-019 同族，2026-09-29 项 B）：WinJsonConfigStore 的
 # setReloadTestHookForTesting / setRotateTestHookForTesting 两枚 std::function setter 与成员**仅**在
-# 定义了 RK_ENABLE_TEST_SEAMS 时参与编译（见 src/win/include/rk_win/WinJsonConfig.h）。其唯一测试调用点
+# 定义了 RK_ENABLE_TEST_SEAMS 时参与编译（见 src/service/include/vf_service/WinJsonConfig.h）。其唯一测试调用点
 # tests/win/test_win_json_config.cpp 属本 target，故只在此定义。生产 target（win_local_service）不定义 ⇒ 两个 setter 与成员在生产二进制里**不存在**，误用是**编译错误**。
 # 使用边界由 cmake/core.cmake 的 rk_assert_test_seam_boundary() 双向钉死（whitelist 已含 win_unit_tests）。
 # ⚠️ 复用 RK_ENABLE_TEST_SEAMS（而非自创宏）是刻意的：本仓只有这一套“测试接缝宏 + 配置期边界断言”机制，
@@ -377,16 +377,16 @@ set_tests_properties(win_unit_tests PROPERTIES TIMEOUT 180)
 
 add_executable(win_face_database_perf
     "tests/win/test_face_database_perf.cpp"
-    "src/win/src/FaceDatabase.cpp"
+    "src/service/src/FaceDatabase.cpp"
     # E3-1：perf 对照需要与 ProfileWinRecognizer 相同的线性检索实现。
     "src/cpp/src/FaceSearch.cpp"
     # Task 4b 后 FaceDatabase.cpp 调用 rklog::logWarn，需要 NativeLog.cpp 参与链接。
     "src/cpp/src/NativeLog.cpp"
-    "src/win/src/WinCrypto.cpp"
-    "src/win/src/Platform.cpp"
+    "src/service/src/WinCrypto.cpp"
+    "src/service/src/Platform.cpp"
 )
 target_include_directories(win_face_database_perf PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
 )
 target_compile_definitions(win_face_database_perf PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -405,8 +405,8 @@ add_test(NAME win_face_database_perf COMMAND win_face_database_perf)
 if(TARGET win_local_service)
     install(TARGETS win_local_service RUNTIME DESTINATION bin)
 endif()
-if(TARGET rk3288_cli)
-    install(TARGETS rk3288_cli RUNTIME DESTINATION bin)
+if(TARGET vf_cli)
+    install(TARGETS vf_cli RUNTIME DESTINATION bin)
 endif()
 if(TARGET native-lib)
     install(TARGETS native-lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
@@ -426,7 +426,7 @@ endif()
 
 # profile 装配链供服务与同源单测复用；未启用 ncnn 时明确报告 build_disabled。
 set(RK_WINDOWS_PROFILE_SOURCES
-    "src/win/src/ProfileWinRecognizer.cpp"
+    "src/service/src/ProfileWinRecognizer.cpp"
     "src/cpp/src/FaceSearch.cpp"
     "src/cpp/src/FaceRuntimeProfile.cpp"
     "src/cpp/src/FaceAlign.cpp"

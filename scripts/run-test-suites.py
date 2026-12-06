@@ -30,7 +30,7 @@ def binding(root):
     )
     # webroot是构建输出；未跟踪内容仅绑定约定源码文本，不扫描媒体或依赖缓存。
     diff = subprocess.check_output(
-        ["git", "diff", "HEAD", "--", ".", ":(exclude)src/win/app/webroot"], cwd=root
+        ["git", "diff", "HEAD", "--", ".", ":(exclude)src/service/app/webroot"], cwd=root
     )
     others = (
         subprocess.check_output(
@@ -63,7 +63,7 @@ def binding(root):
             )
             or path.suffix.lower().lstrip(".")
             not in "py js mjs cjs ts tsx jsx css html scss svg java kt kts gradle properties cpp c h hpp md ps1 sh bat json yaml yml cmake txt ini xml csv rc def manifest".split()
-            or Path(name).is_relative_to("src/win/app/webroot")
+            or Path(name).is_relative_to("src/service/app/webroot")
             or not path.is_file()
             or path.resolve() != path.absolute()
         ):

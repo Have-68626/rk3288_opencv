@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-12-06
+as_of=2026-12-07
 -->
 
 # RK3288 OpenCV 架构契约
@@ -20,7 +20,7 @@ as_of=2026-12-06
 
 ### 已有正例
 
-- `SocketGuard`（`src/win/src/HttpFacesServer.cpp`）— `createTcp` / `acceptFrom` 静态工厂封装，析构自动 `closeSocket`
+- `SocketGuard`（`src/service/src/HttpFacesServer.cpp`）— `createTcp` / `acceptFrom` 静态工厂封装，析构自动 `closeSocket`
 - `ScopedFile`（`src/cpp/include/ScopedFile.h`）— `open` 静态工厂封装，析构自动 `std::fclose`
 - `ScopedFd`（`src/cpp/include/ScopedFd.h`）— `open` 静态工厂封装，析构跨平台关闭（POSIX `::close` / Windows `::_close`）
 - `WindowReleaser`（`src/cpp/jni/preview.cpp`）— 析构自动 `ANativeWindow_release`
@@ -33,10 +33,10 @@ as_of=2026-12-06
 |------|------|--------|--------|
 | （无，仅限下方 6 族机械扫描范围） | — | — | — |
 
-原 `native-lib.cpp` 的两处裸配对（`ANativeWindow_lock`/`unlockAndPost`、`AndroidBitmap_lockPixels`/`unlockPixels`）已由 `src/cpp/jni/preview.cpp` 的 RAII 类封装（#444）。历史审计（2026-09-26）登记的 `src/cpp/src/pipeline/PerfReporter.cpp`、`src/cpp/src/MppDecoder.cpp`、`src/win/src/HttpFacesServer.cpp` 等文件中的 `fopen/fclose`、`open/close` 与 `socket/closesocket` 裸调用，已随 Stage 1 / 4 / 5c 收口为 `ScopedFile`、`ScopedFd` 与工厂化 `SocketGuard`。
+原 `native-lib.cpp` 的两处裸配对（`ANativeWindow_lock`/`unlockAndPost`、`AndroidBitmap_lockPixels`/`unlockPixels`）已由 `src/cpp/jni/preview.cpp` 的 RAII 类封装（#444）。历史审计（2026-09-26）登记的 `src/cpp/src/pipeline/PerfReporter.cpp`、`src/cpp/src/MppDecoder.cpp`、`src/service/src/HttpFacesServer.cpp` 等文件中的 `fopen/fclose`、`open/close` 与 `socket/closesocket` 裸调用，已随 Stage 1 / 4 / 5c 收口为 `ScopedFile`、`ScopedFd` 与工厂化 `SocketGuard`。
 
 > ⚠️ **上表「（无）」的范围限定 —— 请勿读成「契约 #1 整体已闭环」**：
-> 机械检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py` + `scripts/testing/raii.py`）当前覆盖 **6 个词法符号族** —— `ANDROID_LOCK`（`ANativeWindow_lock` / `unlockAndPost`、`AndroidBitmap_lockPixels` / `unlockPixels`）、`FILE_HANDLE`（`fopen` / `fclose`）、`POSIX_FD`（`open` / `close` / `_open` / `_close`）、`SOCKET_HANDLE`（`socket` / `closesocket` / `closeSocket`）、`HTTP_CLIENT_HANDLE`（`WinHttpOpen` / `WinHttpConnect` / `WinHttpOpenRequest` / `WinHttpCloseHandle`、`curl_easy_init` / `curl_easy_cleanup` / `curl_slist_free_all`）与 `C_ALLOC`（`malloc` / `calloc` / `realloc` / `free`），且仅扫描生产目录 `src/cpp/` 与 `src/win/`（跳过 `src/win/third_party/`），目前实测 0 违规。
+> 机械检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py` + `scripts/testing/raii.py`）当前覆盖 **6 个词法符号族** —— `ANDROID_LOCK`（`ANativeWindow_lock` / `unlockAndPost`、`AndroidBitmap_lockPixels` / `unlockPixels`）、`FILE_HANDLE`（`fopen` / `fclose`）、`POSIX_FD`（`open` / `close` / `_open` / `_close`）、`SOCKET_HANDLE`（`socket` / `closesocket` / `closeSocket`）、`HTTP_CLIENT_HANDLE`（`WinHttpOpen` / `WinHttpConnect` / `WinHttpOpenRequest` / `WinHttpCloseHandle`、`curl_easy_init` / `curl_easy_cleanup` / `curl_slist_free_all`）与 `C_ALLOC`（`malloc` / `calloc` / `realloc` / `free`），且仅扫描生产目录 `src/cpp/` 与 `src/service/`（跳过 `src/service/third_party/`），目前实测 0 违规。
 > 而**本契约的规则原文还覆盖 `begin/end` 及更多平台句柄配对族**，这些家族目前尚无全仓机械检查；同时词法边界检查本身**不证明资源配对、`release()` 所有权移交或对象生命周期正确**。因此仍不得据此宣称契约 #1 全体族均已完成机械闭环。
 
 ### 自动检查
@@ -45,7 +45,7 @@ as_of=2026-12-06
 scripts/check-raii-violations.sh
 ```
 
-脚本转调 `scripts/check-raii-violations.py` 与 `scripts/testing/raii.py`，对 `src/cpp/` 与 `src/win/`（排除 `src/win/third_party/`）下全部受跟踪 C/C++ 源/头文件做**轻量词法边界检查**：先过滤注释与字符串/raw string/字符字面量，识别 `.`、`->`、`::` 成员/命名空间限定（避免 `cap_.open(...)` 等成员方法调用误报）与函数声明形态，再按符号族匹配同族包装类（`ScopedWindowLock`、`ScopedBitmapLock`、`ScopedFile`、`ScopedFd`、`SocketGuard`、`WinHttpHandleGuard`/`CurlEasyGuard`/`CurlSlistGuard`、`ScopedMalloc`）或显式登记包装函数（`closeSocket`）的花括号作用域；落在同族作用域之外的裸原语调用记为违规，作用域至文件末尾未闭合则报 `UNCLOSED_SCOPE` 失败（由 `tests/scripts/test_raii_scanner.py` 回归约束）。获取动作应像 `ScopedFd::open` / `CurlEasyGuard::init` 一样收敛进包装类作用域；零实参原语（`curl_easy_init`）不适用「无参 ⇒ 成员自调用」豁免。
+脚本转调 `scripts/check-raii-violations.py` 与 `scripts/testing/raii.py`，对 `src/cpp/` 与 `src/service/`（排除 `src/service/third_party/`）下全部受跟踪 C/C++ 源/头文件做**轻量词法边界检查**：先过滤注释与字符串/raw string/字符字面量，识别 `.`、`->`、`::` 成员/命名空间限定（避免 `cap_.open(...)` 等成员方法调用误报）与函数声明形态，再按符号族匹配同族包装类（`ScopedWindowLock`、`ScopedBitmapLock`、`ScopedFile`、`ScopedFd`、`SocketGuard`、`WinHttpHandleGuard`/`CurlEasyGuard`/`CurlSlistGuard`、`ScopedMalloc`）或显式登记包装函数（`closeSocket`）的花括号作用域；落在同族作用域之外的裸原语调用记为违规，作用域至文件末尾未闭合则报 `UNCLOSED_SCOPE` 失败（由 `tests/scripts/test_raii_scanner.py` 回归约束）。获取动作应像 `ScopedFd::open` / `CurlEasyGuard::init` 一样收敛进包装类作用域；零实参原语（`curl_easy_init`）不适用「无参 ⇒ 成员自调用」豁免。
 
 > 已知边界：
 > - 仅作词法级作用域边界判据：**不证明跨方法或长生命周期句柄（如 `release()` 移交、`pthread`/`Win32 HANDLE` 等）的生命周期安全**。
@@ -157,7 +157,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 ### 规则
 
-`src/cpp/` 是核心层，**不得反向 `#include` 服务层头**（当前服务层头为 `src/win/include/rk_win/` 下的 `rk_win/...`）。平台相关的 OpenCV 检测/特征提取实现下沉到 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`（命名空间 `rk_core::internal`），服务层头退化为兼容包装（继承或类型别名），核心适配器只包含核心接口与 internal 头。
+`src/cpp/` 是核心层，**不得反向 `#include` 服务层头**（当前服务层头为 `src/service/include/vf_service/` 下的 `vf_service/...`）。平台相关的 OpenCV 检测/特征提取实现下沉到 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`（命名空间 `rk_core::internal`），服务层头退化为兼容包装（继承或类型别名），核心适配器只包含核心接口与 internal 头。
 
 ### 已有正例
 
@@ -167,7 +167,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 ### 自动检查
 
-`python scripts/check-layer-deps.py`（`repo-hygiene` 阻断 step）：扫描 `src/cpp/` 全部受跟踪 `.h`/`.hpp`/`.cpp`/`.cc`，剔除注释后拦截 `#include <rk_win/...>` 与 `#include "rk_win/..."`。当前 0 违规。判据是词法边界，不展开宏或包含链；新增服务层头目录时须同步扩展扫描器。
+`python scripts/check-layer-deps.py`（`repo-hygiene` 阻断 step）：扫描 `src/cpp/` 全部受跟踪 `.h`/`.hpp`/`.cpp`/`.cc`，剔除注释后拦截 `#include <vf_service/...>` 与 `#include "vf_service/..."`。当前 0 违规。判据是词法边界，不展开宏或包含链；新增服务层头目录时须同步扩展扫描器。
 
 ---
 
@@ -180,7 +180,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 | #3 原子状态提交 | 0 处（预览窗口已收口 `PreviewWindowHolder`；`Engine::currentTracks_` 已为原子快照） | 已落地（M1-3，2026-12-06） |
 | #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
 | #5 接口隔离与符号隐藏 | 0 处（公开头仅标准库包含 + 前置声明；`runFaceInferOnce` 无状态；配置期断言 `-fvisibility=hidden`） | 已复核落地（M1-5，2026-12-06） |
-| #6 单向分层依赖 | 0 处（`src/cpp/` 对 `rk_win/` 反向 include；词法扫描） | `check-layer-deps.py` 已接入 `repo-hygiene` 阻断门禁 |
+| #6 单向分层依赖 | 0 处（`src/cpp/` 对 `vf_service/` 反向 include；词法扫描） | `check-layer-deps.py` 已接入 `repo-hygiene` 阻断门禁 |
 
 ---
 

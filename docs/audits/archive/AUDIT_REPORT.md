@@ -60,7 +60,7 @@ rk3288_opencv 是一个面向 Rockchip RK3288 平台的多模态人脸识别系�
 核心 C++ 代码以不同配置链接到三个独立入口：
 - **Android JNI 库**（`native-lib`）— 加载到 Android Java 层，通过 JNI 调用核心引擎
 - **Windows 本地服务**（`win_local_service`）— 自有 Winsock `HttpFacesServer` 提供 REST API + Web SPA 后端，同时提供 D3D 渲染和摄像头管理
-- **CLI 工具**（`rk3288_cli`、`inference_bench_cli`、`opencv_verify_cli`）— 直接链接核心引擎用于调试和基准测试
+- **CLI 工具**（`vf_cli`、`inference_bench_cli`、`opencv_verify_cli`）— 直接链接核心引擎用于调试和基准测试
 
 Web 前端是独立 React 应用，编译为静态文件，由 Windows 本地服务中的自有 Winsock `HttpFacesServer` 提供服务。
 
@@ -149,7 +149,7 @@ AI 角色分布：
                ▼                       ▼
 ┌──────────────────────────┐   ┌──────────────────────────┐
 │   Android 应用            │   │ CLI 工具集               │
-│  ┌───────────────────┐  │   │ rk3288_cli (1370行)      │
+│  ┌───────────────────┐  │   │ vf_cli (1370行)      │
 │  │ MainActivity      │  │   │ inference_bench_cli      │
 │  │ (3155行/562 🤯)   │  │   │ opencv_verify_cli        │
 │  │ UI+Cam+Engine+    │  │   │ win_face_eval_cli        │
@@ -177,7 +177,7 @@ AI 角色分布：
 |:----------|:-----|:----:|
 | `app/` | Android 应用（Gradle 构建，含 Activity、布局、资源） | ~20 文件 |
 | `src/cpp/` | 跨平台 C++ 核心引擎（视觉算法、推理管线、工具） | ~50 文件 / ~12,843 行 |
-| `src/win/` | Windows 平台本地服务（摄像头、HTTP、D3D、Win32） | ~53 文件 / ~13,991 行 |
+| `src/service/` | Windows 平台本地服务（摄像头、HTTP、D3D、Win32） | ~53 文件 / ~13,991 行 |
 | `src/java/` | Android Java 层（JNI 桥接、摄像头控制、UI、日志） | ~28 文件 / ~8,729 行 |
 | `web/` | Web SPA 前端（React 18 + TypeScript + Vite + Ant Design 5） | ~20 文件 / ~2,343 行 |
 | `tests/` | 单元测试（cpp/、win/、fixtures/、unit/） | ~23 C++ + 5 Java |
@@ -273,7 +273,7 @@ AI 角色分布：
 | **P1** | A3 | **Engine 紧耦合无依赖注入** — 构造函数硬编码 new VideoManager/BioAuth/EventManager | C++ 引擎 | Engine.cpp:393-416 | 无法 mock，不可测试 |
 | **P1** | A4 | **MainActivity 3155 行 God 模式** — UI/摄像头/引擎/监控全部混合，圈复杂度 562 | Android | MainActivity.java | 全项目最大文件，极难维护 |
 | **P1** | A5 | **FaceInferStages 全局可变静态缓存** — s_cachedDet/s_cachedEmb 跨线程竞态，管线不可重入 | C++ 引擎 | FaceInferStages.cpp:220-503 | 潜在数据竞争 |
-| **P2** | A6 | **跨平台文件误放** — 3 个 .cpp 在 src/win/ 下但被 Android 目标引用 | 架构 | src/win/src/*.cpp | 目录结构误导 |
+| **P2** | A6 | **跨平台文件误放** — 3 个 .cpp 在 src/service/ 下但被 Android 目标引用 | 架构 | src/service/src/*.cpp | 目录结构误导 |
 | **P2** | A7 | **processFrame() 300 行巨型函数** — 80+ 局部变量，6 层嵌套，混合帧处理/追踪/节流/认证/渲染 | C++ 引擎 | Engine.cpp:739-1057 | 难以维护和测试 |
 | **P2** | A8 | **WinJsonConfig(1474行) + HttpFacesServer(1013行) 严重肥胖** — 职责混合，圈复杂度 253/193 | Windows 服务 | WinJsonConfig.cpp / HttpFacesServer.cpp | 违反单一职责 |
 | **P3** | A9 | **native-lib.cpp 6 个全局可变状态** — g_engine/g_vm/g_activity 等无封装 | Android JNI | native-lib.cpp:21-30 | 全局状态污染，不可测试 |
@@ -497,7 +497,7 @@ endif()
 |:----|:------:|:--------:|:-----|
 | src/cpp（C++ 核心） | 12,843 | **4%** | ⚠️ 远低于行业建议的 15-20% |
 | src/java（Android） | 8,729 | **1%** | 🔴 极低，几乎无注释 |
-| src/win（Windows） | 13,991 | **4%** | ⚠️ 低 |
+| src/service（Windows） | 13,991 | **4%** | ⚠️ 低 |
 | scripts | 2,899 | **0%** | 🔴 零注释 |
 | web（前端） | 2,343 | **1%** | 🔴 极低 |
 | third_party（CivetWeb 归档快照） | 1,833 | **26%** | ✅ 第三方自带注释；未编入目标 |
@@ -643,11 +643,11 @@ JNI 规范要求 C++ 代码必须捕获所有 C++ 异常，否则异常传播到
 
 | 文件 | 所在目录 | 被 Android 引用 | 平台特有 API | 条件编译 | 风险 |
 |:-----|:--------:|:--------------:|:-----------:|:--------:|:----|
-| FaceDetector.cpp | src/win/ | ✅ 是 | 无（仅 OpenCV imgproc） | 无 #ifdef | 🟢 低 |
-| LbphEmbedder.cpp | src/win/ | ✅ 是 | 无（仅 OpenCV imgproc） | 无 #ifdef | 🟢 低 |
-| DnnSsdFaceDetector.cpp | src/win/ | ✅ 是 | `std::filesystem::path` | 无 #ifdef | 🟡 中（Android NDK <r22 不完整） |
+| FaceDetector.cpp | src/service/ | ✅ 是 | 无（仅 OpenCV imgproc） | 无 #ifdef | 🟢 低 |
+| LbphEmbedder.cpp | src/service/ | ✅ 是 | 无（仅 OpenCV imgproc） | 无 #ifdef | 🟢 低 |
+| DnnSsdFaceDetector.cpp | src/service/ | ✅ 是 | `std::filesystem::path` | 无 #ifdef | 🟡 中（Android NDK <r22 不完整） |
 
-**问题**：这些文件在目录结构上属于 src/win/，但在功能上被 Android 目标引用。目录命名暗示"Windows 专用"，但实际没有使用任何 Win32 API。
+**问题**：这些文件在目录结构上属于 src/service/，但在功能上被 Android 目标引用。目录命名暗示"Windows 专用"，但实际没有使用任何 Win32 API。
 
 **建议**：将这三个文件移至 src/cpp/（跨平台）或创建一个新的 src/shared/ 目录。
 

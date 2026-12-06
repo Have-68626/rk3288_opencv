@@ -79,7 +79,7 @@ def _resolve(name, build_dir):
 def include_dirs(build_dir):
     """从生成的工程文件里取出项目 include 路径，用于解析 `#include "X"`。
 
-    真实工程的源文件普遍写 `#include "rk_win/X.h"` 这类以 include 根为基准的路径，
+    真实工程的源文件普遍写 `#include "vf_service/X.h"` 这类以 include 根为基准的路径，
     只按源文件所在目录解析会全部找不到，进而误报「没有头文件可扰动」。
     """
     root = safe_path(build_dir)

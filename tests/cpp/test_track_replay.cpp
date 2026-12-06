@@ -59,7 +59,7 @@
 //
 // **素材来源与已知局限（如实声明，勿当作已完成的真机验收）**：
 // 本载体消费的是**检测序列**，不是视频。要从真实录像产出素材，需先用导出器
-// `win_replay_export_cli`（`src/win/tools/win_replay_export_cli.cpp`，经 `pipeline/ReplayScriptWriter`
+// `win_replay_export_cli`（`src/service/tools/win_replay_export_cli.cpp`，经 `pipeline/ReplayScriptWriter`
 // 写的就是本文件所用的这套文本格式）把录像转成「逐帧检测框 + 身份」——该步骤**已经存在**。
 // ⚠️ 但它**只用合成视频跑过**，尚未用真实人脸录像验证过，故真机验收证据**仍需用户提供录像**。
 // `models/calib_images/` 的 172 帧虽在本机，但帧号稀疏（跨 2..1025，**非相邻帧**）、逐帧位移远大于

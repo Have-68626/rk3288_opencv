@@ -549,7 +549,7 @@ private:
     //     忽略；加 `[[nodiscard]]` 只会逼它们写 `(void)` 噪声，且与本条「诊断通道是日志」的定性相矛盾。
     //
     // 于是「回调**同线程**同步回入」不再构成 ABBA 死锁，而是立刻得到明确错误。该路径当前**生产不可达**
-    //（Android onNativeResult 仅投递、不同步回入；src/win/ 未注册结果回调），故对现有使用者**零行为变化**。
+    //（Android onNativeResult 仅投递、不同步回入；src/service/ 未注册结果回调），故对现有使用者**零行为变化**。
     //
     // 回调实现契约（FACE-PIPE-018：把上面那句隐含约定升格为**成文约束**）。门内会经 publish 同步调用
     // 结果回调（Android 侧即 JNI 上行 sendRecognitionResult → MainActivity.onNativeResult），且该回调

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-03
+as_of=2026-12-07
 -->
 
 # 外部二进制来源账本（Supply Chain Ledger）
@@ -10,7 +10,7 @@ as_of=2026-12-03
 
 **范围与衔接**（引用而非重复既有账本）：
 - **ncnn** 账本由 SEC-01 维护于 `CREDITS.md`「ncnn 依赖账本与安全」（版本/来源/许可证/3 个官方资产 SHA-256/已知安全公告处置）。
-- **CivetWeb** 账本由 SEC-17 维护于 `src/win/third_party/civetweb/LEDGER.md`（上游 commit 锚点 + 各文件 git blob SHA-256 + 本地补丁集）。
+- **CivetWeb** 账本由 SEC-17 维护于 `src/service/third_party/civetweb/LEDGER.md`（上游 commit 锚点 + 各文件 git blob SHA-256 + 本地补丁集）。
 - **Gradle wrapper** 完整性锁定由 SEC-13 维护（`gradle/wrapper/gradle-wrapper.jar.sha256` + `distributionSha256Sum`）。
 
 ## 外部二进制清单（字段级台账）
@@ -24,7 +24,7 @@ SCRFD 代码许可证的直接来源为 [InsightFace `detection/scrfd/LICENSE`](
 | **OpenCV** | https://github.com/opencv/opencv | 4.10.0 | Apache 2.0 | `[部署时验证]` 官方源码归档（tag 4.10.0）下载后 `sha256sum` 校验；构建期 CMake 校验 `OPENCV_ROOT` 内含真实 `CMakeLists.txt` | GitHub Release tag `4.10.0` | 已集成：`OPENCV_ROOT` 指向源码；`deps/opencv/` 仅为 `RK_SKIP_OPENCV` mock stub（`project(mock_opencv)`），非真实 OpenCV |
 | **OpenCV-contrib** | https://github.com/opencv/opencv_contrib | 4.10.0（须与 OpenCV 同版本） | Apache 2.0 | `[部署时验证]` 同 OpenCV，`sha256sum` 校验；提供 `opencv_face`（LBPH）模块 | GitHub Release tag `4.10.0` | 已集成：`OPENCV_CONTRIB_ROOT` 指向 contrib 源码，经 `add_subdirectory` 引入 |
 | **ncnn** | https://github.com/Tencent/ncnn | 1.0.20260113 | BSD 3-Clause | `[参考 SEC-01]` 3 个官方资产 SHA-256 见 `CREDITS.md`「ncnn 依赖账本与安全」 | GitHub Release tag `20260113`，commit `e956fbf` | 已下载：`NCNN_DIR` 或 `D:/ProgramData/NCNN/ncnn-20260113-android-vulkan`；Windows 侧 `ncnn-20260113-windows-vs2022` |
-| **CivetWeb** | https://github.com/civetweb/civetweb | 1.16 | MIT | `[参考 SEC-17]` git blob SHA-256 与本地补丁集见 `src/win/third_party/civetweb/LEDGER.md` | GitHub Release tag `v1.16`，commit `d7ba35b` | 归档快照：`src/win/third_party/civetweb/`，未编入构建目标 |
+| **CivetWeb** | https://github.com/civetweb/civetweb | 1.16 | MIT | `[参考 SEC-17]` git blob SHA-256 与本地补丁集见 `src/service/third_party/civetweb/LEDGER.md` | GitHub Release tag `v1.16`，commit `d7ba35b` | 归档快照：`src/service/third_party/civetweb/`，未编入构建目标 |
 | **LBP 级联模型** | https://github.com/opencv/opencv/tree/master/data/lbpcascades | 随 OpenCV 4.10.0 | 3-Clause BSD | git blob `529f217132809f287aaed5cd35dc00d9bc9b2afebe46dd1fe90ecb67f1daad0d`（见下方「可复算摘要」） | OpenCV 官方 data 目录 | 已入库：`app/src/main/assets/lbpcascade_frontalface.xml` |
 | **SCRFD 检测模型** | https://github.com/deepinsight/insightface（`det_10g.onnx` 经 PNNX optlevel=2 转换） | `[未定]` 未固定（随上游 det_10g） | 代码 Apache-2.0（Open-MMLab）/ 模型权重：insightface 非商用（仅限非商业研究，见 `CREDITS.md`「⚠️ 商用限制结论（必读）」） | `[部署时生成]` 运行 `scripts/quantize_ncnn_int8.py` 产出后，对 `models/scrfd_face_detect_ncnn/` 与 `models/int8/` 下 `.param`/`.bin` 执行 `sha256sum`（启动自检日志亦打印模型 hash） | InsightFace 上游发布 / 本仓库 PNNX 转换产物 | gitignored，本地生成（`models/`，仅 `.gitkeep` 入库） |
 | **ArcFace 识别模型** | https://github.com/deepinsight/insightface（LResNet100E-IR 风格，经 PNNX 转换） | `[未定]` 未固定 | 代码 MIT / 模型权重：insightface 非商用（仅限非商业研究，见 `CREDITS.md`「⚠️ 商用限制结论（必读）」） | `[部署时生成]` 同 SCRFD，对 `models/arcface_ncnn/`、`models/arcface_int8_ncnn/` 执行 `sha256sum` | InsightFace 上游发布 / 本仓库转换产物 | gitignored，本地生成 |
@@ -49,7 +49,7 @@ SCRFD 代码许可证的直接来源为 [InsightFace `detection/scrfd/LICENSE`](
 |:-----|:-----|
 | `app/src/main/assets/lbpcascade_frontalface.xml` | `529f217132809f287aaed5cd35dc00d9bc9b2afebe46dd1fe90ecb67f1daad0d` |
 
-ncnn 官方资产（3 个 zip）SHA-256 与 CivetWeb 各文件 git blob SHA-256 分别见 `CREDITS.md`（SEC-01）与 `src/win/third_party/civetweb/LEDGER.md`（SEC-17），不在本文件重复。
+ncnn 官方资产（3 个 zip）SHA-256 与 CivetWeb 各文件 git blob SHA-256 分别见 `CREDITS.md`（SEC-01）与 `src/service/third_party/civetweb/LEDGER.md`（SEC-17），不在本文件重复。
 
 ## 部署状态与可复算性小结
 

@@ -68,7 +68,7 @@ Android 恢复 UI 在本机 JVM 无法直接实例化 AppCompatActivity；边界
 ## 统一质量检查
 
 - Android：Gradle assembleDebug、testDebugUnitTest、lintDebug 成功；385 条测试通过，无失败。另对两个目标 ABI 编译完整 OpenCV 原生目标。
-- Windows/MSVC：构建 CI 主目标及 rk3288_cli 成功；核心快通道 CTest 2/2、Windows 五组 CTest 5/5 通过。既有符号链接/模型缺失跳过按原规则保留。
+- Windows/MSVC：构建 CI 主目标及 vf_cli 成功；核心快通道 CTest 2/2、Windows 五组 CTest 5/5 通过。既有符号链接/模型缺失跳过按原规则保留。
 - 真实 ncnn：专用 MSVC 运行器 5 条行为回归和 SCRFD 8 条 GoogleTest 全通过，覆盖真实 FP32、INT8、混合图和 padding 输出。两个 Android ABI 在下述临时验证配置中以 RK_HAVE_NCNN=1 编译并链接成功。
 - Web：lint、147 条单测、生产构建和首屏包体预算通过；已跟踪 webroot 产物同步更新。
 - 脚本：Node 183 条、量化配对 pytest 7 条通过；文档门禁 high=0、medium=0；仓库卫生扫描通过，无移动或删除。

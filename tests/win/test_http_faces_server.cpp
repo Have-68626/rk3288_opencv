@@ -1,6 +1,6 @@
-#include "rk_win/HttpFacesServerPath.h"
-#include "rk_win/HttpFacesServer.h"
-#include "rk_win/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
+#include "vf_service/HttpFacesServerPath.h"
+#include "vf_service/HttpFacesServer.h"
+#include "vf_service/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -105,7 +105,7 @@ TEST(HttpFacesServer, PathValidation) {
 #ifdef RK_TEST_SOURCE_ROOT
 // 无需制造时序窗口：结构断言保证逐层相对固定目录句柄打开，且拒绝重解析点。
 TEST(StaticFileToctouIntegration, OpensRelativeToPinnedRootWithoutReparsePoints) {
-    const std::string path = std::string(RK_TEST_SOURCE_ROOT) + "/src/win/src/HttpFacesServerPath.cpp";
+    const std::string path = std::string(RK_TEST_SOURCE_ROOT) + "/src/service/src/HttpFacesServerPath.cpp";
     std::ifstream in(path, std::ios::binary);
     std::ostringstream source;
     source << in.rdbuf();
@@ -146,11 +146,11 @@ TEST(StaticFileToctouIntegration, OpensRelativeToPinnedRootWithoutReparsePoints)
 // 仅 win_unit_tests（Windows + OpenCV）运行：core_unit_tests 保持无 std::thread
 // 依赖（Linux 下不显式链接 pthread），故非该目标时全部 GTEST_SKIP。
 #if defined(_WIN32) && !defined(RK_SKIP_OPENCV)
-#include "rk_win/FramePipeline.h"
-#include "rk_win/JsonEndpointHandlers.h"  // FACE-ARCWIN-003：直调 health / reload handler
-#include "rk_win/WinJsonConfig.h"
-#include "rk_win/HttpFacesPoster.h"
-#include "rk_win/EventLogger.h"
+#include "vf_service/FramePipeline.h"
+#include "vf_service/JsonEndpointHandlers.h"  // FACE-ARCWIN-003：直调 health / reload handler
+#include "vf_service/WinJsonConfig.h"
+#include "vf_service/HttpFacesPoster.h"
+#include "vf_service/EventLogger.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
