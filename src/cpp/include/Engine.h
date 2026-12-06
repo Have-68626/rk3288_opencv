@@ -17,6 +17,7 @@
 #include "InferenceThrottle.h"
 #include "FrameTransform.h"
 #include "pipeline/TrackCoordinator.h"
+#include "pipeline/DrawCommand.h"
 #include "pipeline/ResultPublisher.h"
 #include "pipeline/PerfReporter.h"
 #include "pipeline/LogRateLimiter.h"  // noteEmbedError 的时间窗限频器（纯逻辑，零 OpenCV 依赖）
@@ -183,6 +184,14 @@ public:
      * 提取为纯函数供 renderResults 调用并可单测验证绘制。
      */
     static void drawTracks(cv::Mat& frame, const std::vector<pipeline::TrackView>& tracks);
+
+    /**
+     * @brief 把轨迹快照（或 WAITING 等待态）翻译为与像素无关的绘制命令（契约 #2）。
+     * 纯函数：不接触任何帧数据，输出顺序与 drawTracks 的绘制顺序一致；
+     * 像素合成由 ResultPublisher::getRenderFrame 在消费者副本上完成。
+     */
+    static std::vector<pipeline::DrawCommand> compositeFrame(
+        const std::vector<pipeline::TrackView>& tracks, bool isWaiting);
 
     // ── 任务12：实时路径（RealtimeFacePipeline）接入 ──
 

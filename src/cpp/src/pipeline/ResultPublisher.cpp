@@ -86,10 +86,11 @@ void ResultPublisher::publish(FrameOutcome&& outcome) {
         }
     }
 
-    // 发布渲染帧 — 使用移动语义，消除深拷贝
+    // 发布渲染帧 — 使用移动语义，消除深拷贝；绘制命令随帧一同保存，像素合成延迟到读取端。
     if (!outcome.renderFrame.empty()) {
         std::lock_guard<std::mutex> lk(renderMu_);
         renderFrame_ = std::move(outcome.renderFrame);
+        drawCommands_ = std::move(outcome.drawCommands);
         renderSeq_++;
     }
 }
@@ -99,6 +100,10 @@ bool ResultPublisher::getRenderFrame(cv::Mat& out, uint64_t& seq) {
     if (renderFrame_.empty()) return false;
     if (renderSeq_ == seq) return false;
     renderFrame_.copyTo(out);
+    // M1-2（契约 #2）：在返回给消费者的副本上应用绘制命令（惰性、每次返回只合成一次）。
+    if (!drawCommands_.empty()) {
+        applyDrawCommands(out, drawCommands_);
+    }
     seq = renderSeq_;
     return true;
 }

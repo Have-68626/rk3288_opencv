@@ -69,11 +69,10 @@ TrackResult TrackCoordinator::update(
     const TrackConfig& cfg);
 ```
 
-### 待改造
+### 已合规（M1-2，2026-12-06）
 
-| 位置 | 当前模式 | 目标模式 |
-|------|----------|----------|
-| `Engine::processFrame()` 中的 `putText`/`rectangle` | 直接修改 frame 像素 | 提取为 `compositeFrame()` 纯函数，返回绘制命令列表 |
+- `Engine::compositeFrame(tracks, isWaiting)` 已改为纯函数：只按最终轨迹/等待态返回 `std::vector<pipeline::DrawCommand>`，不接触帧像素；像素合成移交给 `ResultPublisher::getRenderFrame()` 在消费者副本上经 `applyDrawCommands()` 完成（JNI 预览/推流路径自动享受同一语义）。
+- 发布路径不再在 `renderResults()` 内写像素，`WAITING` 文本也改为命令；`applyDrawCommands(compositeFrame(...))` 与旧 `drawTracks` 的像素输出由测试逐字节钉住等价。
 
 ---
 
@@ -176,7 +175,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 | 契约 | 违规数 | 修复状态 |
 |------|--------|----------|
 | #1 RAII 资源封装 | 0 处（覆盖 `ANativeWindow`/`AndroidBitmap`、`fopen/fclose`、`open/close`、`socket` 四族词法检查；`allocate/free`、`begin/end` 待覆盖） | 四个词法族已清零，不代表契约 #1 整体闭环（#444 + Stage 1/4/5c） |
-| #2 纯函数管线 | 1 处 (P1) | 待修复 |
+| #2 纯函数管线 | 0 处（`Engine::compositeFrame()` 已改为返回 `DrawCommand` 列表，像素合成移至 `ResultPublisher` 读取端） | 已落地（M1-2，2026-12-06） |
 | #3 原子状态提交 | 2 处 (P1) | 待修复 |
 | #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
 | #5 接口隔离与符号隐藏 | 1 处待复核（`FaceInferRequest` 边界） | `Engine::Options` 已落地；接口隔离整体待复核，不据符号订正宣称已闭环 |
