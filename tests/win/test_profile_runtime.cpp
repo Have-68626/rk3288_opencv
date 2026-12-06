@@ -332,7 +332,7 @@ bool test_profile_default_ncnn_hooks_end_to_end() {
     ProfileTestFiles files;
     auto cfg = files.config(std::string(64, 'd'));
     const auto dir = cfg.model.faceProfileDir;
-    if (!rk_test::writeConstantScrfdModel(dir, 320) || !rk_test::writeEmbeddingModel(dir, false)) return false;
+    if (!vf_test::writeConstantScrfdModel(dir, 320) || !vf_test::writeEmbeddingModel(dir, false)) return false;
     for (const auto& names : {std::make_pair("scrfd.param", "det.param"), {"scrfd.bin", "det.bin"},
                               {"embedding.param", "emb.param"}, {"embedding.bin", "emb.bin"}}) {
         std::filesystem::copy_file(dir / names.first, dir / names.second, std::filesystem::copy_options::overwrite_existing);

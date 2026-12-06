@@ -1181,7 +1181,7 @@ namespace {
 vf_service::AppConfig persistentProfileConfig(const RuntimeTestStorage& storage) {
     const auto dir = storage.dir / "profile";
     std::filesystem::create_directories(dir);
-    if (!rk_test::writeConstantScrfdModel(dir, 320) || !rk_test::writeEmbeddingModel(dir, false)) return {};
+    if (!vf_test::writeConstantScrfdModel(dir, 320) || !vf_test::writeEmbeddingModel(dir, false)) return {};
     std::ofstream(dir / "manifest.json") <<
         "{\"schemaVersion\":1,\"profileId\":\"synthetic_persistence\",\"displayName\":\"合成持久化模型\","
         "\"supportedAbis\":[\"x86_64\"],\"templateSpaceId\":\"" << std::string(64, 'a') << "\","
