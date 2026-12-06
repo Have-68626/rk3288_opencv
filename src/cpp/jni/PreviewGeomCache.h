@@ -5,7 +5,7 @@
  * Q-CQ-B07-003：记录已通过 ANativeWindow_setBuffersGeometry 下发到 Surface
  * 的缓冲几何（代次 + 尺寸 + 格式），用于跳过重复下发。
  *
- * 关键语义：Surface 重建（g_previewGeneration 代次变化）后旧几何缓存必须
+ * 关键语义：Surface 重建（预览代次变化）后旧几何缓存必须
  * 失效并重设。否则新 Surface 会沿用旧 geometry——尺寸/格式守卫（stride、
  * format 校验）持续失败，预览卡黑。判定以「代次」为第一失效维度：即使帧
  * 尺寸与旧代次完全相同，代次变化也强制重新下发缓冲几何。

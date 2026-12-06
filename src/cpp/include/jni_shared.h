@@ -7,6 +7,8 @@
 #include <thread>
 #include <string>
 
+#include "PreviewWindowHolder.h"
+
 struct ANativeWindow;
 class JniMethodRegistry;
 
@@ -22,9 +24,9 @@ extern std::mutex g_engineThreadMutex;
 extern JavaVM* g_vm;
 extern jobject g_activity;
 extern std::mutex g_activityMutex;
-extern std::mutex g_previewMutex;
-extern ANativeWindow* g_previewWindow;
-extern std::atomic<uint64_t> g_previewGeneration;
+// 契约 #3：预览窗口与代次的唯一持有者（定义在 native-lib.cpp）。
+// 所有 Set/Get/Clear 路径都必须经该持有者，不得再直接读写裸全局。
+extern rk_jni::PreviewWindowHolder g_previewHolder;
 extern std::atomic<bool> g_cancelInit;
 
 // ========== 共享辅助函数（定义在 native-lib.cpp） ==========
