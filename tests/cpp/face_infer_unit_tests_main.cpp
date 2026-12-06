@@ -127,6 +127,7 @@ bool test_face_infer_gallery_template_space_isolation();
 bool test_face_infer_int8_rejects_real_opencv_backend();
 bool test_face_infer_int8_rejects_fp32_param_and_nonweight_flags();
 bool test_face_infer_scrfd_cache_reloads_complete_decode_contract();
+bool test_face_infer_public_header_boundary();
 bool test_face_infer_int8_accepts_real_quantized_and_mixed_graphs();
 bool test_perf_reporter_nearest_rank_and_stage_totals();
 bool test_perf_reporter_rss_uses_batch_maximum();
@@ -146,6 +147,7 @@ int main() {
         {"face_infer_int8_rejects_real_opencv_backend", test_face_infer_int8_rejects_real_opencv_backend},
         {"face_infer_int8_rejects_fp32_param_and_nonweight_flags", test_face_infer_int8_rejects_fp32_param_and_nonweight_flags},
         {"face_infer_scrfd_cache_reloads_complete_decode_contract", test_face_infer_scrfd_cache_reloads_complete_decode_contract},
+        {"face_infer_public_header_boundary", test_face_infer_public_header_boundary},
         {"face_infer_int8_accepts_real_quantized_and_mixed_graphs", test_face_infer_int8_accepts_real_quantized_and_mixed_graphs},
         {"perf_reporter_nearest_rank_and_stage_totals", test_perf_reporter_nearest_rank_and_stage_totals},
         {"perf_reporter_rss_uses_batch_maximum", test_perf_reporter_rss_uses_batch_maximum},

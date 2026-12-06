@@ -25,6 +25,8 @@ using namespace rk_core;
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <regex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1226,5 +1228,86 @@ bool test_face_infer_int8_accepts_real_quantized_and_mixed_graphs() {
     const auto quantized = runFaceInferOnce(req);
     if (!quantized.ok) return false;
 #endif
+    return true;
+}
+
+// M1-5（契约 #5）：FaceInferencePipeline.h 是跨子系统公开边界——只允许标准库包含 +
+// 全局类型前置声明，不得暴露内部实现头或 detail/internal 命名空间；runFaceInferOnce
+// 必须保持无内部私有状态的自由函数签名。
+namespace {
+std::filesystem::path faceInferHeaderRepoRoot() {
+    std::vector<std::filesystem::path> candidates;
+    const std::filesystem::path file = __FILE__;
+    if (file.is_absolute()) {
+        candidates.push_back(file.parent_path().parent_path().parent_path());
+    }
+    std::filesystem::path cur = std::filesystem::current_path();
+    for (int i = 0; i < 5 && !cur.empty(); ++i, cur = cur.parent_path()) {
+        candidates.push_back(cur);
+    }
+    for (const auto& candidate : candidates) {
+        if (std::filesystem::exists(candidate / "src/cpp/include/FaceInferencePipeline.h")) {
+            return candidate;
+        }
+    }
+    return {};
+}
+}  // namespace
+
+bool test_face_infer_public_header_boundary() {
+    const auto root = faceInferHeaderRepoRoot();
+    if (root.empty()) {
+        std::cerr << "[header_boundary] 未能从 __FILE__/cwd 定位仓库根（契约 #5 核验无法进行）"
+                  << std::endl;
+        return false;
+    }
+    std::ifstream in(root / "src/cpp/include/FaceInferencePipeline.h");
+    if (!in) {
+        std::cerr << "[header_boundary] 无法读取 FaceInferencePipeline.h" << std::endl;
+        return false;
+    }
+    // 公开头允许的标准库包含白名单；新增条目必须先复核是否属于最小接口契约。
+    static const std::set<std::string> kAllowedIncludes = {"cstdint", "memory", "string", "vector"};
+    static const std::regex kIncludeRe(R"(^\s*#\s*include\s*([<"])([^>"]+)[>"])");
+    std::string text;
+    std::string line;
+    int includes = 0;
+    while (std::getline(in, line)) {
+        text += line;
+        text += '\n';
+        std::smatch m;
+        if (!std::regex_search(line, m, kIncludeRe)) continue;
+        ++includes;
+        if (m[1].str() == "\"") {
+            std::cerr << "[header_boundary] 公开头出现项目内包含（应改为前置声明）："
+                      << m[2].str() << std::endl;
+            return false;
+        }
+        if (!kAllowedIncludes.count(m[2].str())) {
+            std::cerr << "[header_boundary] 公开头出现非白名单包含：" << m[2].str() << std::endl;
+            return false;
+        }
+    }
+    if (includes == 0) {
+        std::cerr << "[header_boundary] 未解析到任何 include——正则或头文件形态已漂移" << std::endl;
+        return false;
+    }
+    if (text.find("class FaceSearchLinearIndex;") == std::string::npos) {
+        std::cerr << "[header_boundary] 缺少 FaceSearchLinearIndex 前置声明" << std::endl;
+        return false;
+    }
+    // FaceSearch.h 的包含由上方「项目内包含」判据拦截；注释提及文件名不算泄漏，
+    // 故此处只禁隐藏命名空间标记。
+    for (const char* banned : {"namespace detail", "namespace internal"}) {
+        if (text.find(banned) != std::string::npos) {
+            std::cerr << "[header_boundary] 公开头泄漏内部实现标记：" << banned << std::endl;
+            return false;
+        }
+    }
+    if (text.find("FaceInferOutcome runFaceInferOnce(const FaceInferRequest& req);") ==
+        std::string::npos) {
+        std::cerr << "[header_boundary] runFaceInferOnce 的公开签名缺失或被改动" << std::endl;
+        return false;
+    }
     return true;
 }
