@@ -1,35 +1,11 @@
 #pragma once
 
-#ifndef RK_WIN_HAS_OPENCV
-#if __has_include(<opencv2/core.hpp>)
-#define RK_WIN_HAS_OPENCV 1
-#else
-#define RK_WIN_HAS_OPENCV 0
-#endif
-#endif
-
-#if RK_WIN_HAS_OPENCV
-#include <opencv2/core.hpp>
-#else
-namespace cv {
-struct Mat;
-}
-#endif
-
-#include <vector>
+// 兼容包装：实现已下沉到 rk_core::internal::LbphEmbedderCore（契约 6：单向分层依赖）。
+// 公开字段与方法签名由基类继承，rk_win::LbphEmbedder 调用方无需改动。
+#include "internal/LbphEmbedderCore.h"
 
 namespace rk_win {
 
-class LbphEmbedder {
-public:
-    int gridX = 8;
-    int gridY = 8;
-    int resizeWidth = 128;
-    int resizeHeight = 128;
-
-    std::vector<float> embedFaceGray(const cv::Mat& faceGray) const;
-    static double chiSquareDistance(const std::vector<float>& a, const std::vector<float>& b);
-};
+class LbphEmbedder : public rk_core::internal::LbphEmbedderCore {};
 
 }  // namespace rk_win
-

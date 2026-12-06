@@ -1,14 +1,14 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-12-04
+as_of=2026-12-06
 -->
 
 # RK3288 OpenCV 架构契约
 
 ## 背景
 
-本文档定义所有 C++ 子系统（Core Engine / Windows Service / Linux Service / Android JNI）必须遵守的 5 条架构规则。每条规则附带已有正例（positive example）、违规清单和自动化检查方法。Linux 服务与 Windows 服务共用同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码，平台差异由 `rk_win::platform`、`rk_win::net` 与相机工厂收敛，因此两者受同一套契约约束。
+本文档定义所有 C++ 子系统（Core Engine / Windows Service / Linux Service / Android JNI）必须遵守的 6 条架构规则。每条规则附带已有正例（positive example）、违规清单和自动化检查方法。Linux 服务与 Windows 服务共用同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码，平台差异由 `rk_win::platform`、`rk_win::net` 与相机工厂收敛，因此两者受同一套契约约束。
 
 ---
 
@@ -153,6 +153,24 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 ---
 
+## 契约 6: 单向分层依赖
+
+### 规则
+
+`src/cpp/` 是核心层，**不得反向 `#include` 服务层头**（当前服务层头为 `src/win/include/rk_win/` 下的 `rk_win/...`）。平台相关的 OpenCV 检测/特征提取实现下沉到 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`（命名空间 `rk_core::internal`），服务层头退化为兼容包装（继承或类型别名），核心适配器只包含核心接口与 internal 头。
+
+### 已有正例
+
+- `rk_core::internal::CascadeDetectorCore`、`rk_core::internal::DnnSsdDetectorCore`、`rk_core::internal::LbphEmbedderCore` 承载平台无关实现；
+- `src/cpp/include/adapters/CascadeAdapter.h`、`DnnSsdAdapter.h`、`LbphAdapter.h` 仅包含 `FaceDetector.h` / `Embedder.h` 与 `internal/*`；
+- `rk_win::FaceDetector`、`rk_win::DnnSsdFaceDetector`、`rk_win::LbphEmbedder` 为薄继承包装，服务层签名不变。
+
+### 自动检查
+
+`python scripts/check-layer-deps.py`（`repo-hygiene` 阻断 step）：扫描 `src/cpp/` 全部受跟踪 `.h`/`.hpp`/`.cpp`/`.cc`，剔除注释后拦截 `#include <rk_win/...>` 与 `#include "rk_win/..."`。当前 0 违规。判据是词法边界，不展开宏或包含链；新增服务层头目录时须同步扩展扫描器。
+
+---
+
 ## 合规总表
 
 | 契约 | 违规数 | 修复状态 |
@@ -162,8 +180,9 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 | #3 原子状态提交 | 2 处 (P1) | 待修复 |
 | #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
 | #5 接口隔离与符号隐藏 | 1 处待复核（`FaceInferRequest` 边界） | `Engine::Options` 已落地；接口隔离整体待复核，不据符号订正宣称已闭环 |
+| #6 单向分层依赖 | 0 处（`src/cpp/` 对 `rk_win/` 反向 include；词法扫描） | `check-layer-deps.py` 已接入 `repo-hygiene` 阻断门禁 |
 
 ---
 
 *本文件依据 `docs/specs/2026-07-06-architecture-governance-design.md` 生成。*
-*检查脚本: `scripts/check-raii-violations.sh`*
+*检查脚本: `scripts/check-raii-violations.sh`、`scripts/check-layer-deps.py`*

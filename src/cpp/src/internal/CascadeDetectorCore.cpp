@@ -1,16 +1,17 @@
-#include "rk_win/FaceDetector.h"
+#include "internal/CascadeDetectorCore.h"
 
 #include <algorithm>
+
 #include <opencv2/imgproc.hpp>
 
-namespace rk_win {
+namespace rk_core::internal {
 
-bool FaceDetector::loadCascade(const std::string& cascadePath) {
+bool CascadeDetectorCore::loadCascade(const std::string& cascadePath) {
     std::lock_guard<std::mutex> lock(mu_);
     return cascade_.load(cascadePath);
 }
 
-std::vector<cv::Rect> FaceDetector::detect(const cv::Mat& bgr, int minFaceSizePx) {
+std::vector<cv::Rect> CascadeDetectorCore::detect(const cv::Mat& bgr, int minFaceSizePx) {
     std::lock_guard<std::mutex> lock(mu_);
     std::vector<cv::Rect> faces;
     if (bgr.empty()) return faces;
@@ -25,5 +26,4 @@ std::vector<cv::Rect> FaceDetector::detect(const cv::Mat& bgr, int minFaceSizePx
     return faces;
 }
 
-}  // namespace rk_win
-
+}  // namespace rk_core::internal

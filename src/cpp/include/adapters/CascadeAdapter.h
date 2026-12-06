@@ -1,7 +1,7 @@
 #pragma once
 
 #include "FaceDetector.h"
-#include "rk_win/FaceDetector.h"
+#include "internal/CascadeDetectorCore.h"
 
 #include <mutex>
 #include <string>
@@ -19,7 +19,7 @@ public:
 
 private:
     mutable std::mutex mu_;
-    rk_win::FaceDetector inner_;
+    internal::CascadeDetectorCore inner_;
     bool loaded_ = false;
     std::string currentName_;
     int minFaceSizePx_ = 60;

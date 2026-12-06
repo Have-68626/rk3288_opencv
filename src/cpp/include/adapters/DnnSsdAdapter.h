@@ -1,7 +1,7 @@
 #pragma once
 
 #include "FaceDetector.h"
-#include "rk_win/DnnSsdFaceDetector.h"
+#include "internal/DnnSsdDetectorCore.h"
 
 #include <mutex>
 #include <string>
@@ -19,8 +19,8 @@ public:
 
 private:
     mutable std::mutex mu_;
-    rk_win::DnnSsdFaceDetector inner_;
-    rk_win::DnnSsdConfig cfg_;
+    internal::DnnSsdDetectorCore inner_;
+    internal::DnnSsdDetectorConfig cfg_;
     bool loaded_ = false;
     std::string currentName_;
 };

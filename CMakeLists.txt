@@ -177,9 +177,9 @@ add_executable(rk3288_cli
     "src/cpp/cli/cmd_face_infer.cpp"
     "src/cpp/cli/cmd_baseline.cpp"
     ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES} ${RK_PIPELINE_SOURCES}
-    "src/win/src/FaceDetector.cpp"
-    "src/win/src/LbphEmbedder.cpp"
-    "src/win/src/DnnSsdFaceDetector.cpp"
+    "src/cpp/src/internal/CascadeDetectorCore.cpp"
+    "src/cpp/src/internal/LbphEmbedderCore.cpp"
+    "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
     "src/cpp/src/JsonLite.cpp"
 )
 target_include_directories(rk3288_cli PRIVATE
@@ -234,9 +234,9 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
         "tests/cpp/test_result_publisher.cpp"
         "tests/cpp/test_perf_reporter.cpp"
         ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
-        "src/win/src/DnnSsdFaceDetector.cpp"
-        "src/win/src/FaceDetector.cpp"
-        "src/win/src/LbphEmbedder.cpp"
+        "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
+        "src/cpp/src/internal/CascadeDetectorCore.cpp"
+        "src/cpp/src/internal/LbphEmbedderCore.cpp"
         "src/cpp/src/JsonLite.cpp"
         "src/cpp/src/pipeline/ResultPublisher.cpp"
         "src/cpp/src/pipeline/PerfReporter.cpp"
@@ -356,8 +356,8 @@ if(NOT ANDROID)
         "src/win/src/PlatformNet.cpp"
         ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
         ${RK_PIPELINE_SOURCES}
-        "src/win/src/DnnSsdFaceDetector.cpp" "src/win/src/FaceDetector.cpp"
-        "src/win/src/LbphEmbedder.cpp")
+        "src/cpp/src/internal/DnnSsdDetectorCore.cpp" "src/cpp/src/internal/CascadeDetectorCore.cpp"
+        "src/cpp/src/internal/LbphEmbedderCore.cpp")
     target_include_directories(core_gtest_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
@@ -464,8 +464,8 @@ if(NOT ANDROID)
             "src/win/src/PlatformNet.cpp"
             ${RK_CORE_LITE_SOURCES} ${RK_FACE_INFER_CORE_SOURCES} ${RK_ADAPTER_SOURCES}
             ${RK_PIPELINE_SOURCES}
-            "src/win/src/DnnSsdFaceDetector.cpp" "src/win/src/FaceDetector.cpp"
-            "src/win/src/LbphEmbedder.cpp")
+            "src/cpp/src/internal/DnnSsdDetectorCore.cpp" "src/cpp/src/internal/CascadeDetectorCore.cpp"
+            "src/cpp/src/internal/LbphEmbedderCore.cpp")
         if(WIN32)
             target_sources(jni_engine_exception_probe PRIVATE "src/win/src/WinCrypto.cpp")
         endif()

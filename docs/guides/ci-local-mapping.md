@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-05
+as_of=2026-12-06
 -->
 
 # 本地与 CI 目标映射（B07）
@@ -14,7 +14,7 @@ as_of=2026-12-05
 | CI job / 检查名 | 门禁边界 | 本地等价入口 | 如实差异 |
 |---|---|---|---|
 | `changes` / `classify-changes` | 判定 `docs_only`，决定其余 job 是否跳过 | 无 | 本地没有等价物；**不能用本地结果推断 CI 跳过行为** |
-| `repo-hygiene` | 卫生扫描、Node 工具回归、量化配对 pytest、RAII 词法扫描（阻断）、日志旁路扫描（非阻断）；纯文档时跳过 | `node scripts/clean-repo-junk.js scan --ci`；`node --test tests/scripts/*.test.js`；`python -m pytest tests/scripts -q`；`python scripts/check-raii-violations.py`；`python scripts/check-log-bypass.py`；套件 `tooling` | 本地 pytest 范围更宽，缺工具链的用例会 skip；CI 只在 ubuntu 上跑 |
+| `repo-hygiene` | 卫生扫描、Node 工具回归、量化配对 pytest、RAII 词法扫描（阻断）、层依赖扫描（阻断，契约 6）、日志旁路扫描（非阻断）；纯文档时跳过 | `node scripts/clean-repo-junk.js scan --ci`；`node --test tests/scripts/*.test.js`；`python -m pytest tests/scripts -q`；`python scripts/check-raii-violations.py`；`python scripts/check-layer-deps.py`；`python scripts/check-log-bypass.py`；套件 `tooling` | 本地 pytest 范围更宽，缺工具链的用例会 skip；CI 只在 ubuntu 上跑 |
 | `unit-tests` | Linux 核心快通道（不带 OpenCV）+ 3 个 Windows 共享源的 GCC 编译检查；阻断失败 | WSL 快通道命令见[构建与测试](build-and-test.md#linux-wsl) | 只覆盖核心，**不等价**于全量 OpenCV；与 `linux` job 分工不同 |
 | `linux` / `linux-build-test` | Ubuntu 24.04 源码构建 OpenCV，构建核心/CLI/测试目标并运行选定 CTest；当前**非必需检查**（稳定后另行授权转门禁） | 套件：无；命令见[构建与测试 Linux 一节](build-and-test.md#linux-wsl) | 本地 WSL 与 runner 同为 GCC 13；本地缺模型资产时对应用例仍 skip |
 | `linux-arm-cross` | armhf / aarch64 交叉编译同批目标，**只编不跑**；**job 级非阻断**、非必需检查 | 套件：无；交叉命令见[构建与测试 Linux 一节](build-and-test.md#linux-wsl) | 不证明 ARM 运行、性能或真机可用；本机需 `g++-*-linux-gnu*` 交叉包 |
