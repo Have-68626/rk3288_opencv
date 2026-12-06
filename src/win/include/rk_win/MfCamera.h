@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 // Windows Media Foundation 相机实现。接口与数据结构见 CameraSource.h（跨平台）。
 // 非 Windows 平台不提供本类；请使用 createCameraSource()。
@@ -7,7 +9,7 @@
 
 #ifdef _WIN32
 
-namespace rk_win {
+namespace vf_service {
 
 class MfCamera : public ICameraSource {
 public:
@@ -33,6 +35,6 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service
 
 #endif

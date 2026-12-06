@@ -1,11 +1,13 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 
 // Base64（使用 Windows Crypt32 实现）
 bool base64Encode(const std::vector<std::uint8_t>& bin, std::string& outB64);
@@ -46,5 +48,5 @@ bool aes256gcmSetNonceForTesting(const std::vector<std::uint8_t>& nonce);
 void aes256gcmClearNonceForTesting();
 #endif
 
-}  // namespace rk_win
+}  // namespace vf_service
 

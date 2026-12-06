@@ -14,7 +14,7 @@ bool approxZero(double v) {
 }  // namespace
 
 bool test_lbph_embedder_dim_and_distance() {
-    rk_win::LbphEmbedder e;
+    vf_service::LbphEmbedder e;
 
     cv::Mat img1(200, 200, CV_8UC1);
     cv::randu(img1, 0, 255);
@@ -29,8 +29,8 @@ bool test_lbph_embedder_dim_and_distance() {
     if (emb1.size() != emb2.size()) return false;
     if (emb1.size() != static_cast<size_t>(e.gridX * e.gridY * 256)) return false;
 
-    const double d11 = rk_win::LbphEmbedder::chiSquareDistance(emb1, emb1);
-    const double d12 = rk_win::LbphEmbedder::chiSquareDistance(emb1, emb2);
+    const double d11 = vf_service::LbphEmbedder::chiSquareDistance(emb1, emb1);
+    const double d12 = vf_service::LbphEmbedder::chiSquareDistance(emb1, emb2);
     if (!approxZero(d11)) return false;
     if (!(d12 >= 0.0)) return false;
 

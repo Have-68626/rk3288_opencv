@@ -1,10 +1,12 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <cstdint>
 #include <filesystem>
 #include <string>
 
-namespace rk_win {
+namespace vf_service {
 
 std::string urlDecodePath(const std::string& url);
 bool isSafeRelativePath(const std::filesystem::path& docRoot, const std::string& urlPath, std::filesystem::path& resolvedOut);
@@ -39,4 +41,4 @@ bool readFileWithinRoot(const StaticFileRoot& docRoot,
                         const std::filesystem::path& path,
                         std::string& out);
 
-} // namespace rk_win
+} // namespace vf_service

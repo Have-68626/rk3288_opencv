@@ -9,7 +9,7 @@
 #include <iostream>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 std::uint64_t fileSizeOr0(const std::filesystem::path& p) {
@@ -379,5 +379,5 @@ void StructuredLogger::append(const FrameLogEntry& e) {
     }
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
 

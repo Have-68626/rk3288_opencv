@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #if __has_include(<filesystem>)
 #include <filesystem>
@@ -9,14 +11,14 @@
 #endif
 
 #if defined(__cpp_lib_filesystem)
-#define RK_WIN_HAS_FILESYSTEM 1
+#define VF_SERVICE_HAS_FILESYSTEM 1
 #else
-#define RK_WIN_HAS_FILESYSTEM 0
+#define VF_SERVICE_HAS_FILESYSTEM 0
 #endif
 
-#if !RK_WIN_HAS_FILESYSTEM
-#ifndef RK_WIN_STUB_FILESYSTEM_PATH_DEFINED
-#define RK_WIN_STUB_FILESYSTEM_PATH_DEFINED 1
+#if !VF_SERVICE_HAS_FILESYSTEM
+#ifndef VF_SERVICE_STUB_FILESYSTEM_PATH_DEFINED
+#define VF_SERVICE_STUB_FILESYSTEM_PATH_DEFINED 1
 namespace std {
 namespace filesystem {
 struct path {
@@ -32,20 +34,20 @@ struct path {
 #endif
 
 #if defined(__cpp_lib_optional)
-#define RK_WIN_HAS_OPTIONAL 1
+#define VF_SERVICE_HAS_OPTIONAL 1
 #else
-#define RK_WIN_HAS_OPTIONAL 0
+#define VF_SERVICE_HAS_OPTIONAL 0
 #endif
 
-#if !RK_WIN_HAS_OPTIONAL
+#if !VF_SERVICE_HAS_OPTIONAL
 #include <new>
 #include <type_traits>
 #include <utility>
 #endif
 
-namespace rk_win {
+namespace vf_service {
 
-#if RK_WIN_HAS_OPTIONAL
+#if VF_SERVICE_HAS_OPTIONAL
 template <class T>
 using Optional = std::optional<T>;
 using NulloptT = std::nullopt_t;
@@ -144,4 +146,4 @@ private:
 };
 #endif
 
-}  // namespace rk_win
+}  // namespace vf_service

@@ -20,7 +20,7 @@
 #include <sstream>
 #include <thread>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 // ──── 命名常量（替代散落魔法数字）───────────────────────────
@@ -32,21 +32,21 @@ constexpr int kSocketTimeoutMs = 5000;
 constexpr int kStaticCacheMaxAge = 31536000;        // 1 year
 constexpr int kAcceptRetryMs = 50;
 
-// RAII 封装 rk_win::net::Socket: 析构时自动 closesocket, 消除手动关闭遗漏风险
+// RAII 封装 vf_service::net::Socket: 析构时自动 closesocket, 消除手动关闭遗漏风险
 struct SocketGuard {
-    rk_win::net::Socket s = rk_win::net::kInvalidSocket;
-    explicit SocketGuard(rk_win::net::Socket s_) : s(s_) {}
-    ~SocketGuard() { if (s != rk_win::net::kInvalidSocket) rk_win::net::closeSocket(s); }
+    vf_service::net::Socket s = vf_service::net::kInvalidSocket;
+    explicit SocketGuard(vf_service::net::Socket s_) : s(s_) {}
+    ~SocketGuard() { if (s != vf_service::net::kInvalidSocket) vf_service::net::closeSocket(s); }
     SocketGuard(const SocketGuard&) = delete;
     SocketGuard& operator=(const SocketGuard&) = delete;
-    SocketGuard(SocketGuard&& other) noexcept : s(other.s) { other.s = rk_win::net::kInvalidSocket; }
-    SocketGuard& operator=(SocketGuard&& other) noexcept { if (this != &other) { if (s != rk_win::net::kInvalidSocket) rk_win::net::closeSocket(s); s = other.s; other.s = rk_win::net::kInvalidSocket; } return *this; }
-    void release() { s = rk_win::net::kInvalidSocket; }
-    explicit operator bool() const { return s != rk_win::net::kInvalidSocket; }
+    SocketGuard(SocketGuard&& other) noexcept : s(other.s) { other.s = vf_service::net::kInvalidSocket; }
+    SocketGuard& operator=(SocketGuard&& other) noexcept { if (this != &other) { if (s != vf_service::net::kInvalidSocket) vf_service::net::closeSocket(s); s = other.s; other.s = vf_service::net::kInvalidSocket; } return *this; }
+    void release() { s = vf_service::net::kInvalidSocket; }
+    explicit operator bool() const { return s != vf_service::net::kInvalidSocket; }
     // Task 5c-2：静态创建/接受工厂——SocketGuard 是**唯一**允许直接调用 socket/accept 的作用域，
     // 其余调用点经工厂创建，使 `scripts/testing/raii.py` 的裸 socket 扫描可收敛到 0。
     static SocketGuard createTcp() { return SocketGuard(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)); }
-    static SocketGuard acceptFrom(rk_win::net::Socket listenSock, sockaddr* addr, rk_win::net::SockLen* len) {
+    static SocketGuard acceptFrom(vf_service::net::Socket listenSock, sockaddr* addr, vf_service::net::SockLen* len) {
         return SocketGuard(accept(listenSock, addr, len));
     }
 };
@@ -217,7 +217,7 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     // S-SEC-B09-001：Bearer token 来源 = 环境变量（配置字段 http.authToken 待 CONFIG 任务
     // 扩展，见 docs/security/auth-model.md §2）。空 = 认证未启用（兼容模式，规格 §3.3）。
     // token 仅存于进程内存，不写入日志与响应体（脱敏纪律 §6）。
-    authToken_ = utf8FromWide(getEnvW(L"RK_WCFR_HTTP_AUTH_TOKEN"));
+    authToken_ = utf8FromWide(getEnvWFallback(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"RK_WCFR_HTTP_AUTH_TOKEN"));
 
     docRoot_ = resolvePathFromExeDir(L"webroot");
 
@@ -229,7 +229,7 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     // bind/listen/线程创建任一失败出口不再手工 closeSocket。
     SocketGuard listenGuard = SocketGuard::createTcp();
     if (!listenGuard) return false;
-    const rk_win::net::Socket s = listenGuard.s;
+    const vf_service::net::Socket s = listenGuard.s;
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -269,12 +269,12 @@ void HttpFacesServer::stop() {
     }
     running_ = false;
 
-    const auto ls = static_cast<rk_win::net::Socket>(listenSock_);
+    const auto ls = static_cast<vf_service::net::Socket>(listenSock_);
     if (ls != 0) {
         // Task 4a-1：监听 socket 交给局部守卫关闭，与 start() 的失败出口保持同一释放路径。
         SocketGuard listenGuard(ls);
         // POSIX：close 不保证唤醒阻塞中的 accept，必须先 shutdown；Windows 上 shutdown 同样安全。
-        rk_win::net::shutdownBoth(listenGuard.s);
+        vf_service::net::shutdownBoth(listenGuard.s);
         listenSock_ = 0;
     }
 
@@ -286,8 +286,8 @@ void HttpFacesServer::stop() {
         socks = clientSocks_;
     }
     for (const auto sp : socks) {
-        const rk_win::net::Socket s = static_cast<rk_win::net::Socket>(sp);
-        rk_win::net::shutdownBoth(s);
+        const vf_service::net::Socket s = static_cast<vf_service::net::Socket>(sp);
+        vf_service::net::shutdownBoth(s);
     }
 
     std::unique_lock<std::mutex> lk(stopMu_);
@@ -307,14 +307,14 @@ void HttpFacesServer::stop() {
 // ──── 连接 / I/O ────────────────────────────────────────────
 
 void HttpFacesServer::acceptLoop() {
-    const rk_win::net::Socket ls = static_cast<rk_win::net::Socket>(listenSock_);
+    const vf_service::net::Socket ls = static_cast<vf_service::net::Socket>(listenSock_);
     while (running_) {
         sockaddr_in caddr{};
-        rk_win::net::SockLen clen = sizeof(caddr);
+        vf_service::net::SockLen clen = sizeof(caddr);
         // Task 5c-2：accept 经 SocketGuard 工厂；无效结果由守卫空转，随后按既有重试逻辑处理。
         SocketGuard csGuard = SocketGuard::acceptFrom(ls, reinterpret_cast<sockaddr*>(&caddr), &clen);
-        const rk_win::net::Socket cs = csGuard.s;
-        if (cs == rk_win::net::kInvalidSocket) {
+        const vf_service::net::Socket cs = csGuard.s;
+        if (cs == vf_service::net::kInvalidSocket) {
             if (!running_) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(kAcceptRetryMs));
             continue;
@@ -420,7 +420,7 @@ bool HttpFacesServer::readRequest(std::uintptr_t sock, HttpRequest& out, std::st
     std::string buf;
     buf.reserve(8192);
     char tmp[kRecvBufSize];
-    const rk_win::net::Socket s = static_cast<rk_win::net::Socket>(sock);
+    const vf_service::net::Socket s = static_cast<vf_service::net::Socket>(sock);
 
     auto findHeaderEnd = [&]() -> std::size_t { return buf.find("\r\n\r\n"); };
     while (buf.size() < kMaxHeaderSize) {
@@ -532,11 +532,11 @@ bool HttpFacesServer::readRequest(std::uintptr_t sock, HttpRequest& out, std::st
 }
 
 bool HttpFacesServer::writeRaw(std::uintptr_t sock, const void* data, std::size_t n) {
-    const rk_win::net::Socket s = static_cast<rk_win::net::Socket>(sock);
+    const vf_service::net::Socket s = static_cast<vf_service::net::Socket>(sock);
     const char* p = static_cast<const char*>(data);
     std::size_t left = n;
     while (left > 0) {
-        const auto w = rk_win::net::sendSome(s, p, std::min<std::size_t>(left, kSendChunkSize));
+        const auto w = vf_service::net::sendSome(s, p, std::min<std::size_t>(left, kSendChunkSize));
         if (w <= 0) return false;
         p += w;
         left -= static_cast<std::size_t>(w);
@@ -643,11 +643,11 @@ HttpFacesServer::HttpResponse HttpFacesServer::handleStaticOrFallback(const Http
     std::string body;
     // S-SEC-B09-007：根目录句柄在启动时固定；读取时逐层相对父目录句柄打开，
     // 任一 symlink/junction 等重解析点均 fail-closed。
-    if (!rk_win::readFileWithinRoot(staticRoot_, p, body)) {
+    if (!vf_service::readFileWithinRoot(staticRoot_, p, body)) {
         if (!pathHasDot(req.path)) {
             std::filesystem::path idx;
             if (staticRoot_.resolve("/index.html", idx) &&
-                rk_win::readFileWithinRoot(staticRoot_, idx, body)) {
+                vf_service::readFileWithinRoot(staticRoot_, idx, body)) {
                 HttpResponse r;
                 r.status = 200;
                 r.reason = "OK";
@@ -757,7 +757,7 @@ bool HttpFacesServer::csrfCheckPasses(const HttpRequest& req) const {
 // ──── 客户端处理 ─────────────────────────────────────────────
 
 void HttpFacesServer::handleClient(std::uintptr_t sock) {
-    SocketGuard sg(static_cast<rk_win::net::Socket>(sock));
+    SocketGuard sg(static_cast<vf_service::net::Socket>(sock));
     HttpRequest req;
     std::string err;
 
@@ -806,4 +806,4 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
     (void)writeResponse(sock, resp);
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

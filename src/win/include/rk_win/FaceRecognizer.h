@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "FaceDatabase.h"
 #include "FaceDetector.h"
@@ -10,21 +12,21 @@
 #include <string>
 #include <vector>
 
-#ifndef RK_WIN_HAS_OPENCV
+#ifndef VF_SERVICE_HAS_OPENCV
 #if __has_include(<opencv2/core.hpp>)
-#define RK_WIN_HAS_OPENCV 1
+#define VF_SERVICE_HAS_OPENCV 1
 #else
-#define RK_WIN_HAS_OPENCV 0
+#define VF_SERVICE_HAS_OPENCV 0
 #endif
 #endif
 
-#if RK_WIN_HAS_OPENCV
+#if VF_SERVICE_HAS_OPENCV
 #include <opencv2/core.hpp>
 #else
 namespace cv {
 struct Mat;
-#ifndef RK_WIN_STUB_CV_RECT_DEFINED
-#define RK_WIN_STUB_CV_RECT_DEFINED 1
+#ifndef VF_SERVICE_STUB_CV_RECT_DEFINED
+#define VF_SERVICE_STUB_CV_RECT_DEFINED 1
 struct Rect {
     int x = 0;
     int y = 0;
@@ -35,7 +37,7 @@ struct Rect {
 }
 #endif
 
-namespace rk_win {
+namespace vf_service {
 
 struct FaceMatch {
     cv::Rect rect;
@@ -72,5 +74,5 @@ private:
     std::atomic<double> identifyThreshold_{55.0};
 };
 
-}  // namespace rk_win
+}  // namespace vf_service
 

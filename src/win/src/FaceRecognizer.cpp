@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace rk_win {
+namespace vf_service {
 
 bool FaceRecognizer::initialize(const std::string& cascadePath, const std::filesystem::path& dbPath, int minFaceSizePx, double identifyThreshold) {
     std::string hash = rk_wcfr::calculateSHA256(cascadePath);
@@ -149,5 +149,5 @@ std::vector<std::string> FaceRecognizer::personIds() const {
     return db_.listPersonIds();
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
 

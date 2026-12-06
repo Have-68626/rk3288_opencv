@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 struct Args {
@@ -74,7 +74,7 @@ std::uint64_t rssBytes() {
 }
 
 }  // namespace
-}  // namespace rk_win
+}  // namespace vf_service
 
 int main(int argc, char** argv) {
 #ifndef BUILD_ID
@@ -82,7 +82,7 @@ int main(int argc, char** argv) {
 #endif
     std::cout << "BENCH_INFO build_id=" << BUILD_ID << std::endl;
 
-    using namespace rk_win;
+    using namespace vf_service;
     const auto args = parseArgs(argc, argv);
     if (args.iters <= 0 || args.warmup < 0) {
         std::cerr << "BENCH_ERROR invalid_iterations" << std::endl;

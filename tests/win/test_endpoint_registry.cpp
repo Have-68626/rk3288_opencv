@@ -13,13 +13,13 @@
 
 // ──── 测试：精确匹配返回 200 ────────────────────────────────
 bool test_registry_dispatch_returns_200_for_matching_route() {
-    rk_win::EndpointRegistry reg;
+    vf_service::EndpointRegistry reg;
     reg.add({
         "GET",
         "/test",
-        [](const rk_win::HttpFacesServer::HttpRequest&, rk_win::EndpointContext&)
-            -> rk_win::HttpFacesServer::HttpResponse {
-            rk_win::HttpFacesServer::HttpResponse resp;
+        [](const vf_service::HttpFacesServer::HttpRequest&, vf_service::EndpointContext&)
+            -> vf_service::HttpFacesServer::HttpResponse {
+            vf_service::HttpFacesServer::HttpResponse resp;
             resp.status = 200;
             resp.reason = "OK";
             resp.contentType = "application/json; charset=utf-8";
@@ -29,11 +29,11 @@ bool test_registry_dispatch_returns_200_for_matching_route() {
         }
     });
 
-    rk_win::HttpFacesServer::HttpRequest req;
+    vf_service::HttpFacesServer::HttpRequest req;
     req.method = "GET";
     req.path = "/test";
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     const auto resp = reg.dispatch(req, ctx);
 
     if (resp.status != 200) {
@@ -49,13 +49,13 @@ bool test_registry_dispatch_returns_200_for_matching_route() {
 
 // ──── 测试：Method 不匹配返回 405 ────────────────────────────
 bool test_registry_returns_405_for_method_mismatch() {
-    rk_win::EndpointRegistry reg;
+    vf_service::EndpointRegistry reg;
     reg.add({
         "POST",
         "/test",
-        [](const rk_win::HttpFacesServer::HttpRequest&, rk_win::EndpointContext&)
-            -> rk_win::HttpFacesServer::HttpResponse {
-            rk_win::HttpFacesServer::HttpResponse resp;
+        [](const vf_service::HttpFacesServer::HttpRequest&, vf_service::EndpointContext&)
+            -> vf_service::HttpFacesServer::HttpResponse {
+            vf_service::HttpFacesServer::HttpResponse resp;
             resp.status = 200;
             resp.reason = "OK";
             resp.contentType = "application/json; charset=utf-8";
@@ -65,11 +65,11 @@ bool test_registry_returns_405_for_method_mismatch() {
         }
     });
 
-    rk_win::HttpFacesServer::HttpRequest req;
+    vf_service::HttpFacesServer::HttpRequest req;
     req.method = "GET";
     req.path = "/test";
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     const auto resp = reg.dispatch(req, ctx);
 
     if (resp.status != 405) {
@@ -108,29 +108,29 @@ bool test_reload_endpoint_bumps_generation() {
     const auto dir = makeTempDir("reload_gen");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 
     // 不调 initialize（避免枚举真实相机/启动线程），直接 reloadRuntime 填充 activeModels_
-    rk_win::FramePipeline fp;
-    rk_win::AppConfig cfg;
+    vf_service::FramePipeline fp;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = ".";
     cfg.dnn.enable = false;
     fp.reloadRuntime(cfg);
 
-    rk_win::EndpointRegistry reg;
-    rk_win::handlers::registerAllHttpApi(reg);
+    vf_service::EndpointRegistry reg;
+    vf_service::handlers::registerAllHttpApi(reg);
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &fp;
     ctx.settings = &store;
 
     const std::uint64_t gen0 = fp.runtimeReloadGen();
 
-    rk_win::HttpFacesServer::HttpRequest req;
+    vf_service::HttpFacesServer::HttpRequest req;
     req.method = "POST";
     req.path = "/api/v1/models/reload";
     req.body = "{\"id\":\"cascade_frontalface\"}";
@@ -146,14 +146,14 @@ bool test_reload_endpoint_bumps_generation() {
         return false;
     }
     // 响应须携带新的 generation，且与管线代次一致
-    rk_win::JsonValue bodyDoc;
+    vf_service::JsonValue bodyDoc;
     std::string perr;
-    if (!rk_win::parseJson(resp.body, bodyDoc, perr) || !bodyDoc.isObject()) return false;
-    const rk_win::JsonValue* okv = bodyDoc.find("ok");
+    if (!vf_service::parseJson(resp.body, bodyDoc, perr) || !bodyDoc.isObject()) return false;
+    const vf_service::JsonValue* okv = bodyDoc.find("ok");
     if (!okv || !okv->isBool() || !okv->b) return false;
-    const rk_win::JsonValue* data = bodyDoc.find("data");
+    const vf_service::JsonValue* data = bodyDoc.find("data");
     if (!data || !data->isObject()) return false;
-    const rk_win::JsonValue* genv = data->find("generation");
+    const vf_service::JsonValue* genv = data->find("generation");
     return genv && genv->isNumber() && genv->n == static_cast<double>(gen1);
 }
 
@@ -162,24 +162,24 @@ bool test_reload_endpoint_bumps_generation() {
 //   顶层无 openapi/info/paths 键 → 断言失败（RED）。
 // 修复后：返回 OpenAPI 3.0.3 规范文档（openapi/info/paths 齐备）→ 断言通过（GREEN）。
 bool test_openapi_endpoint_returns_spec_json() {
-    rk_win::EndpointRegistry reg;
-    rk_win::handlers::registerAllHttpApi(reg);
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointRegistry reg;
+    vf_service::handlers::registerAllHttpApi(reg);
+    vf_service::EndpointContext ctx;
 
     const char* pathsToCheck[] = {"/api/v1/openapi", "/openapi.json"};
     for (const char* p : pathsToCheck) {
-        rk_win::HttpFacesServer::HttpRequest req;
+        vf_service::HttpFacesServer::HttpRequest req;
         req.method = "GET";
         req.path = p;
         const auto resp = reg.dispatch(req, ctx);
         if (resp.status != 200) return false;
 
-        rk_win::JsonValue doc;
+        vf_service::JsonValue doc;
         std::string perr;
-        if (!rk_win::parseJson(resp.body, doc, perr) || !doc.isObject()) return false;
-        const rk_win::JsonValue* ver = doc.find("openapi");
-        const rk_win::JsonValue* info = doc.find("info");
-        const rk_win::JsonValue* paths = doc.find("paths");
+        if (!vf_service::parseJson(resp.body, doc, perr) || !doc.isObject()) return false;
+        const vf_service::JsonValue* ver = doc.find("openapi");
+        const vf_service::JsonValue* info = doc.find("info");
+        const vf_service::JsonValue* paths = doc.find("paths");
         if (!ver || !ver->isString() || ver->s != "3.0.3") {
             std::cerr << "openapi 响应缺少 openapi 键或版本不正确: path=" << p << std::endl;
             return false;

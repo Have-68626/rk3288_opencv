@@ -9,7 +9,7 @@
 #include <sstream>
 #include <thread>
 
-namespace rk_win {
+namespace vf_service {
 
 namespace detail {
 // 定义见 RuntimeReloadCoordinator.cpp（完整定义在 RuntimeSnapshotInternal.h）。
@@ -191,4 +191,4 @@ CameraSwitchResult FramePipeline::startCameraWithRollbackLocked(int deviceIndex,
     return out;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

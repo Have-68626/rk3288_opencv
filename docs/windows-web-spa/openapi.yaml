@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: rk_wcfr Local API
+  title: vf_service Local API
   version: "1.0"
   description: |
-    RK_WCFR（Windows Camera Face Recognition）本地 REST API。
+    通用本地视觉服务（人脸检测 / 识别 / 流式预览）REST API。
     服务以 Windows 本地服务形式运行，默认监听 http://127.0.0.1:8080。
     绝大多数响应包装在统一 Envelope 中，通过 `ok` 字段表示业务成功与否；
     例外（不套 Envelope）为二进制 / 流式端点（`/api/v1/preview.jpg`、`/api/v1/preview.mjpeg`、

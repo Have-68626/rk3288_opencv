@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -414,7 +414,7 @@ CameraOpenResult MfCamera::readFrameBgr(cv::Mat& outBgr, std::uint64_t& outTimes
     return r;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
 
 #endif
 

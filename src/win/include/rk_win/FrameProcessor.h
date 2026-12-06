@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include <cstdint>
 #include <opencv2/core.hpp>
 #include <vector>
@@ -7,7 +9,7 @@
 #include "InferenceThrottle.h"
 #include "pipeline/TrackCoordinator.h"
 
-namespace rk_win {
+namespace vf_service {
 
 class IRecognizer;
 
@@ -66,4 +68,4 @@ private:
     int lastThrottleIntervalMs_ = kInferenceIntervalDefaultMs;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

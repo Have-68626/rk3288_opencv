@@ -1,11 +1,13 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <atomic>
 #include <cstdint>
 #include <string>
 #include <thread>
 
-namespace rk_win {
+namespace vf_service {
 
 class EventLogger;
 class FramePipeline;
@@ -31,5 +33,5 @@ private:
     std::thread thread_;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service
 

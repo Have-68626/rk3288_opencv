@@ -21,7 +21,7 @@
 #include <iomanip>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 thread_local const FramePipeline* publishingPipeline = nullptr;
 struct PublicationScope {
@@ -786,5 +786,5 @@ void FramePipeline::processLoop() {
         facesSeqCv_.notify_all();
     }
 }
-}  // namespace rk_win
+}  // namespace vf_service
 

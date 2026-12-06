@@ -12,24 +12,24 @@ bool test_config_rejected_load_quarantines_and_degrades() {
 
     // 1) 先落盘一份默认（合法）配置，作为「真实用户配置」基底。
     {
-        rk_win::WinJsonConfigStore s;
+        vf_service::WinJsonConfigStore s;
         std::string w;
         s.initialize(w);
     }
     // 2) 引入单处类型错误：minFaceSizePx 期望 number，改为字符串 ⇒ JSON 可解析但 schema 拒绝。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["minFaceSizePx"] = rk_win::JsonValue::makeString("80");
-    const std::string bad = rk_win::toJsonString(doc, true);
+    rec->o["minFaceSizePx"] = vf_service::JsonValue::makeString("80");
+    const std::string bad = vf_service::toJsonString(doc, true);
     if (!writeAllText(cfgPath, bad)) return false;
 
     // 3) 启动装载：坏配置必须被隔离且降级启动。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -52,7 +52,7 @@ bool test_config_rejected_load_quarantines_and_degrades() {
 
     // (c) config.json 仍存在（以默认值重新落地），且可被再次正常装载。
     if (!std::filesystem::exists(cfgPath)) return false;
-    rk_win::WinJsonConfigStore store2;
+    vf_service::WinJsonConfigStore store2;
     std::string warn2;
     store2.initialize(warn2);
     if (!warn2.empty()) return false;
@@ -70,7 +70,7 @@ bool test_config_parse_failure_quarantines_and_degrades() {
     const std::string bad = "{\"camera\": ";  // 截断，parseJson 必然失败
     if (!writeAllText(cfgPath, bad)) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -95,13 +95,13 @@ bool test_config_healthy_load_not_quarantined() {
 
     // 先落盘一份默认（合法）配置。
     {
-        rk_win::WinJsonConfigStore s;
+        vf_service::WinJsonConfigStore s;
         std::string w;
         s.initialize(w);
     }
     if (!std::filesystem::exists(cfgPath)) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -145,7 +145,7 @@ bool test_config_quarantine_failure_preserves_original() {
     // 构造不出场景时必须**响亮失败**，绝不静默跳过——否则本用例会退化成恒真断言。
     if (hold == INVALID_HANDLE_VALUE) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -192,7 +192,7 @@ bool test_config_quarantine_move_and_name() {
     FileId before{};                                // 隔离前原文件的身份
     if (!fileIdOf(cfgPath, before)) return false;   // 构造不出场景则响亮失败，绝不静默通过
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -271,7 +271,7 @@ bool test_config_quarantine_timestamp_collision_preserves_original() {
         return true;  // 构造不出场景 ⇒ 跳过，不判失败（见上方封顶说明）
     }
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -311,7 +311,7 @@ bool test_config_quarantine_retry_succeeds_after_collisions() {
 
     // 先 initialize 落地默认配置（同时生成密钥），使后面 pollReloadOnce 只做轻量的 reload，
     // 不把 DPAPI 初始化耗时计入 K 窗口。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (std::filesystem::exists(dir / "config.json.bak")) return false;  // 前置条件：无 .bak（fresh 目录）
@@ -366,7 +366,7 @@ bool test_config_reload_rejected_no_bak_rewrites_from_memory() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (std::filesystem::exists(dir / "config.json.bak")) return false;  // 前置条件防呆：无 .bak
@@ -392,12 +392,12 @@ bool test_config_reload_rejected_no_bak_rewrites_from_memory() {
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
     if (back == bad) return false;  // 不得把坏内容原地留回
-    rk_win::JsonValue backDoc;
+    vf_service::JsonValue backDoc;
     std::string berr;
-    if (!rk_win::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
+    if (!vf_service::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
     std::string schemaErr;
-    if (!rk_win::JsonSchemaValidator::validate(
-            rk_win::JsonSchemaValidator::buildSettingsDocSchema(), backDoc, &schemaErr)) {
+    if (!vf_service::JsonSchemaValidator::validate(
+            vf_service::JsonSchemaValidator::buildSettingsDocSchema(), backDoc, &schemaErr)) {
         return false;  // 写回的必须是可再次装载的合法配置（而非 _error stub / 坏内容）
     }
     // 无回滚临时文件残留。
@@ -415,7 +415,7 @@ bool test_config_reload_rejected_rewrites_memory_not_stale_bak() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.updateFromJsonBody("{\"camera\":{\"width\":800}}").ok) return false;
@@ -426,13 +426,13 @@ bool test_config_reload_rejected_rewrites_memory_not_stale_bak() {
     // 坏内容（JSON 可解析但被 schema 拒：minFaceSizePx 期望 number）。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["minFaceSizePx"] = rk_win::JsonValue::makeString("80");
-    if (!writeAllText(cfgPath, rk_win::toJsonString(doc, true))) return false;
+    rec->o["minFaceSizePx"] = vf_service::JsonValue::makeString("80");
+    if (!writeAllText(cfgPath, vf_service::toJsonString(doc, true))) return false;
     if (!bumpMtimePlus2s(cfgPath)) return false;
 
     bool applied = true;
@@ -445,12 +445,12 @@ bool test_config_reload_rejected_rewrites_memory_not_stale_bak() {
     // ★ 写回的 config.json 必须是内存配置（width=800），而非 .bak（width=640）。
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
-    rk_win::JsonValue backDoc;
+    vf_service::JsonValue backDoc;
     std::string berr;
-    if (!rk_win::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
-    const rk_win::JsonValue* cam = backDoc.find("camera");
+    if (!vf_service::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
+    const vf_service::JsonValue* cam = backDoc.find("camera");
     if (!cam || !cam->isObject()) return false;
-    const rk_win::JsonValue* wv = cam->find("width");
+    const vf_service::JsonValue* wv = cam->find("width");
     if (!wv || !wv->isNumber()) return false;
     return wv->n == 800;  // 修复前 = 640（旧 .bak）⇒ 红
 }
@@ -471,7 +471,7 @@ bool test_config_reload_rejected_quarantines_and_not_applied() {
     ConfigEnvGuard env(cfgPath);
 
     // 1) 落地默认配置，再 PUT 把 width 改成非默认 800（同时把旧配置备份进 .bak）。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.updateFromJsonBody("{\"camera\":{\"width\":800}}").ok) return false;
@@ -482,13 +482,13 @@ bool test_config_reload_rejected_quarantines_and_not_applied() {
     // 2) 外部把 config.json 改成坏内容（JSON 可解析但被 schema 拒：minFaceSizePx 期望 number）。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["minFaceSizePx"] = rk_win::JsonValue::makeString("80");
-    const std::string bad = rk_win::toJsonString(doc, true);
+    rec->o["minFaceSizePx"] = vf_service::JsonValue::makeString("80");
+    const std::string bad = vf_service::toJsonString(doc, true);
     if (!writeAllText(cfgPath, bad)) return false;
     if (!bumpMtimePlus2s(cfgPath)) return false;
 
@@ -523,7 +523,7 @@ bool test_config_reload_rejected_key_unavailable_bak_unusable() {
     ConfigEnvGuard env(cfgPath);
 
     // 1) 先落盘一份合法配置（含密钥），并把 config.json 复制为 .bak（schema-valid 且以当前密钥加密）。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!std::filesystem::exists(cfgPath)) return false;
@@ -569,7 +569,7 @@ bool test_config_reload_rejected_key_unavailable_no_bak_no_selfheal() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (std::filesystem::exists(dir / "config.json.bak")) return false;  // 前置：确无 .bak
@@ -594,7 +594,7 @@ bool test_config_reload_rejected_key_unavailable_no_bak_no_selfheal() {
     if (listCorruptConfigs(dir).size() != 1) return false;
 
     // ③ 端到端后果：下次启动走「不存在」分支 ⇒ 不判 rejected（降级为默认值；密钥坏 ⇒ 有告警可见）。
-    rk_win::WinJsonConfigStore store2;
+    vf_service::WinJsonConfigStore store2;
     std::string warn2;
     store2.initialize(warn2);
     if (store2.configRejectedOnLoad()) return false;   // 非 rejected：config.json 本就不存在
@@ -612,7 +612,7 @@ bool test_config_cascade_migration_write_failure_degrades() {
     ConfigEnvGuard env(cfgPath);
 
     // 1) 落盘默认配置，再把 cascadePath 经 PUT 指到旧的 tests/data 路径（resolvePathFromExeDir 转绝对路径）。
-    rk_win::WinJsonConfigStore seed;
+    vf_service::WinJsonConfigStore seed;
     std::string w;
     seed.initialize(w);
     if (!seed.updateFromJsonBody("{\"recognition\":{\"cascadePath\":\"tests/data/lbpcascade_frontalface.xml\"}}").ok) {
@@ -623,12 +623,12 @@ bool test_config_cascade_migration_write_failure_degrades() {
     {
         std::string txt;
         if (!readAllText(cfgPath, txt)) return false;
-        rk_win::JsonValue doc;
+        vf_service::JsonValue doc;
         std::string perr;
-        if (!rk_win::parseJson(txt, doc, perr) || !doc.isObject()) return false;
-        const rk_win::JsonValue* rec = doc.find("recognition");
+        if (!vf_service::parseJson(txt, doc, perr) || !doc.isObject()) return false;
+        const vf_service::JsonValue* rec = doc.find("recognition");
         if (!rec || !rec->isObject()) return false;
-        const rk_win::JsonValue* cp = rec->find("cascadePath");
+        const vf_service::JsonValue* cp = rec->find("cascadePath");
         if (!cp || !cp->isString()) return false;
         oldCascadePath = cp->s;
     }
@@ -649,7 +649,7 @@ bool test_config_cascade_migration_write_failure_degrades() {
     }
 
     // 3) 重新 initialize（读既有 config.json）⇒ 命中迁移分支、写盘失败 ⇒ 必须降级可见。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -675,7 +675,7 @@ bool test_config_missing_key_rejects_default_write() {
     // 存在但 base64 非法的密钥文件；不写 config.json。
     if (!writeAllText(dir / "config.key.dpapi", "!!!not-base64!!!")) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -710,7 +710,7 @@ bool test_config_reload_isolation_skips_when_put_races() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -725,13 +725,13 @@ bool test_config_reload_isolation_skips_when_put_races() {
     // 外部把 config.json 改成**坏内容**（JSON 可解析、schema 拒绝：minFaceSizePx 期望 number）并拨快 mtime。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["minFaceSizePx"] = rk_win::JsonValue::makeString("80");
-    const std::string bad = rk_win::toJsonString(doc, true);
+    rec->o["minFaceSizePx"] = vf_service::JsonValue::makeString("80");
+    const std::string bad = vf_service::toJsonString(doc, true);
     if (!writeAllText(cfgPath, bad)) return false;
     // 使 wt（复核读到的坏文件 mtime）明显**晚于** PUT 的写入时刻，避开文件系统时间戳粒度盲区。
     if (!bumpMtimePlus2s(cfgPath)) return false;
@@ -745,12 +745,12 @@ bool test_config_reload_isolation_skips_when_put_races() {
     // (a) 磁盘上的配置必须是 PUT 写入的那份（camera.width == 777）。
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
-    rk_win::JsonValue backDoc;
+    vf_service::JsonValue backDoc;
     std::string berr;
-    if (!rk_win::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
-    const rk_win::JsonValue* cam = backDoc.find("camera");
+    if (!vf_service::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
+    const vf_service::JsonValue* cam = backDoc.find("camera");
     if (!cam || !cam->isObject()) return false;
-    const rk_win::JsonValue* wv = cam->find("width");
+    const vf_service::JsonValue* wv = cam->find("width");
     if (!wv || !wv->isNumber() || wv->n != 777) {
         std::cerr << "[reload_isolation_race] 磁盘 camera.width 非 PUT 写入的 777"
                      "（隔离复核对并发 PUT 的处置偏离）" << std::endl;
@@ -815,7 +815,7 @@ bool test_config_reload_isolation_holds_mu_across_recheck_and_rename() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -862,13 +862,13 @@ bool test_config_reload_isolation_holds_mu_across_recheck_and_rename() {
     // 外部把 config.json 改成坏内容（JSON 可解析、schema 拒绝：minFaceSizePx 期望 number）并拨快 mtime。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["minFaceSizePx"] = rk_win::JsonValue::makeString("80");
-    const std::string bad = rk_win::toJsonString(doc, true);
+    rec->o["minFaceSizePx"] = vf_service::JsonValue::makeString("80");
+    const std::string bad = vf_service::toJsonString(doc, true);
     if (!writeAllText(cfgPath, bad)) return false;
     if (!bumpMtimePlus2s(cfgPath)) return false;
 
@@ -907,12 +907,12 @@ bool test_config_reload_isolation_holds_mu_across_recheck_and_rename() {
     // (b) 磁盘最终是 PUT 写入的那份（camera.width == 777）：确认交错确实发生、且最终状态自洽。
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
-    rk_win::JsonValue backDoc;
+    vf_service::JsonValue backDoc;
     std::string berr;
-    if (!rk_win::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
-    const rk_win::JsonValue* cam = backDoc.find("camera");
+    if (!vf_service::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
+    const vf_service::JsonValue* cam = backDoc.find("camera");
     if (!cam || !cam->isObject()) return false;
-    const rk_win::JsonValue* wv = cam->find("width");
+    const vf_service::JsonValue* wv = cam->find("width");
     if (!wv || !wv->isNumber() || wv->n != 777) {
         std::cerr << "[reload_isolation_mu] 最终磁盘 camera.width 非 777（PUT 未落盘或未在 reload 后生效）"
                   << std::endl;

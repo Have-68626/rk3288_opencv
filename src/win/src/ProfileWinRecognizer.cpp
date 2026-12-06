@@ -9,7 +9,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 bool normalizeEmbedding(std::vector<float>& embedding, int dim) {
     if (embedding.size() != static_cast<std::size_t>(dim)) return false;
@@ -202,4 +202,4 @@ std::size_t ProfileWinRecognizer::searchIndexSizeForTesting() const {
 }
 #endif
 
-} // namespace rk_win
+} // namespace vf_service

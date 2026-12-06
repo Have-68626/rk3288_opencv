@@ -19,7 +19,7 @@ bool test_config_rotate_does_not_clobber_concurrent_put() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.updateFromJsonBody("{\"camera\":{\"width\":800}}").ok) return false;
@@ -49,12 +49,12 @@ bool test_config_rotate_does_not_clobber_concurrent_put() {
     // (b) 磁盘配置 = width=999（与内存语义一致）。
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
-    rk_win::JsonValue backDoc;
+    vf_service::JsonValue backDoc;
     std::string berr;
-    if (!rk_win::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
-    const rk_win::JsonValue* cam = backDoc.find("camera");
+    if (!vf_service::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
+    const vf_service::JsonValue* cam = backDoc.find("camera");
     if (!cam || !cam->isObject()) return false;
-    const rk_win::JsonValue* wv = cam->find("width");
+    const vf_service::JsonValue* wv = cam->find("width");
     if (!wv || !wv->isNumber() || wv->n != 999) {
         std::cerr << "[rotate_no_clobber_put] 磁盘 camera.width != 999 —— 磁盘被旧快照覆盖或与内存不一致"
                   << std::endl;
@@ -91,7 +91,7 @@ bool test_config_rotate_and_put_keep_disk_key_matched() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.updateFromJsonBody("{\"camera\":{\"width\":800}}").ok) return false;
@@ -117,7 +117,7 @@ bool test_config_rotate_and_put_keep_disk_key_matched() {
 
     // (b) ★ 不变量：全新 store 必须能装载盘上的 config.json（唯一判据 = 私钥能解开密文）。
     {
-        rk_win::WinJsonConfigStore reloaded;
+        vf_service::WinJsonConfigStore reloaded;
         std::string warn2;
         reloaded.initialize(warn2);
         if (reloaded.configRejectedOnLoad()) {
@@ -151,7 +151,7 @@ bool test_config_rotate_conflict_exhaustion_keeps_invariant() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.updateFromJsonBody("{\"camera\":{\"width\":800}}").ok) return false;
@@ -179,7 +179,7 @@ bool test_config_rotate_conflict_exhaustion_keeps_invariant() {
 
     // (b) ★ 不变量：全新 store 必须能装载盘上的 config.json（密钥与密文同源）。
     {
-        rk_win::WinJsonConfigStore reloaded;
+        vf_service::WinJsonConfigStore reloaded;
         std::string warn2;
         reloaded.initialize(warn2);
         if (reloaded.configRejectedOnLoad()) {
@@ -206,7 +206,7 @@ bool test_config_rotate_preserves_sensitive_field_roundtrip() {
     ConfigEnvGuard env(cfgPath);
 
     const std::string realUrl = "https://rotate.example/api/faces";
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.updateFromJsonBody("{\"poster\":{\"postUrl\":\"" + realUrl + "\"}}").ok) return false;
@@ -215,7 +215,7 @@ bool test_config_rotate_preserves_sensitive_field_roundtrip() {
     const auto res = store.rotateKeyAndReencrypt();
     if (!res.ok) return false;
 
-    rk_win::WinJsonConfigStore reloaded;
+    vf_service::WinJsonConfigStore reloaded;
     std::string warn2;
     reloaded.initialize(warn2);
     if (reloaded.configRejectedOnLoad()) {
@@ -268,7 +268,7 @@ bool test_config_put_decrypt_shares_key_with_commit() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     // 先 PUT 一个真实 postUrl，使 base 含**以当前密钥加密**的密文（解密路径可达，非空明文退化路径）。
@@ -354,12 +354,12 @@ bool test_config_put_decrypt_shares_key_with_commit() {
     if (store.current().camera.width != 777) return false;
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
-    rk_win::JsonValue bd;
+    vf_service::JsonValue bd;
     std::string berr;
-    if (!rk_win::parseJson(back, bd, berr) || !bd.isObject()) return false;
-    const rk_win::JsonValue* cam = bd.find("camera");
+    if (!vf_service::parseJson(back, bd, berr) || !bd.isObject()) return false;
+    const vf_service::JsonValue* cam = bd.find("camera");
     if (!cam || !cam->isObject()) return false;
-    const rk_win::JsonValue* wv = cam->find("width");
+    const vf_service::JsonValue* wv = cam->find("width");
     if (!wv || !wv->isNumber() || wv->n != 777) {
         std::cerr << "[put_decrypt_key] 磁盘 camera.width 非 777（PUT 未落盘，或未在随后 rotate 中保留）"
                   << std::endl;
@@ -367,7 +367,7 @@ bool test_config_put_decrypt_shares_key_with_commit() {
     }
     // (d) 不变量：全新 store 必须能装载盘上的 config.json（rotate 在 PUT 之后以新密钥重加密，仍同源）。
     {
-        rk_win::WinJsonConfigStore reloaded;
+        vf_service::WinJsonConfigStore reloaded;
         std::string w2;
         reloaded.initialize(w2);
         if (reloaded.configRejectedOnLoad()) {
@@ -395,7 +395,7 @@ bool test_config_put_post_url_scheme_rejected() {
 
     const auto dir = makeTempDir("post_url_scheme");
     ConfigEnvGuard env(dir / "config.json");
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 
@@ -437,7 +437,7 @@ bool test_config_put_post_url_masked_and_empty() {
 
     const auto dir = makeTempDir("post_url_masked_empty");
     ConfigEnvGuard env(dir / "config.json");
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 
@@ -472,7 +472,7 @@ bool test_config_put_post_url_encrypted_object_checked_after_decrypt() {
 
     const auto dir = makeTempDir("post_url_encrypted");
     ConfigEnvGuard env(dir / "config.json");
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 struct RectI {
@@ -131,4 +131,4 @@ std::string buildFacesJson(const FacesSnapshot& s) {
     return jsonStr;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

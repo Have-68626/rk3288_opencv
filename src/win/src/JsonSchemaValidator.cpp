@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 static std::string typeName(JsonValue::Type t) {
@@ -489,4 +489,4 @@ JsonValue JsonSchemaValidator::buildEncryptedStringSchema() {
     return s;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "WinConfig.h"
 
@@ -10,7 +12,7 @@
 #include <thread>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 
 // Windows JSON 配置存储（落盘 + 校验 + 热重载 + 回滚）
 //
@@ -234,5 +236,5 @@ private:
 #endif
 };
 
-}  // namespace rk_win
+}  // namespace vf_service
 

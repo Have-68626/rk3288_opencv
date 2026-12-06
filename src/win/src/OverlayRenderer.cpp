@@ -6,7 +6,7 @@
 #include <cmath>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 void drawRoundedRect(cv::Mat& img, const cv::Rect& r0, int radius, int thickness, const cv::Scalar& bgr) {
@@ -61,5 +61,5 @@ void drawFacesOverlay(cv::Mat& bgr, const std::vector<FaceMatch>& faces) {
     }
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
 

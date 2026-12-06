@@ -20,7 +20,7 @@
 #include <iterator>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 // ---- 加密容器格式（落盘二进制，非明文）----
@@ -237,7 +237,7 @@ bool ensureOrLoadKey(const std::filesystem::path& keyPath, std::vector<std::uint
         if (!ofs.good()) { err = "密钥文件写入失败"; return false; }
     }
     // Linux 无 DPAPI：密钥以 0600 权限落盘（替换前先收窄临时文件，rename 后权限随文件保留）。
-    if (!rk_win::platform::restrictFileOwnerOnly(tmp, err)) {
+    if (!vf_service::platform::restrictFileOwnerOnly(tmp, err)) {
         std::error_code ecRm;
         std::filesystem::remove(tmp, ecRm);
         return false;
@@ -251,7 +251,7 @@ bool ensureOrLoadKey(const std::filesystem::path& keyPath, std::vector<std::uint
 
 // 原子替换：临时文件 → 目标路径（Windows MoveFileExW WRITE_THROUGH；POSIX fsync+rename+目录 fsync）。
 bool replaceFile(const std::filesystem::path& src, const std::filesystem::path& dst, std::string& err) {
-    if (!rk_win::platform::replaceFileWriteThrough(src, dst, err)) {
+    if (!vf_service::platform::replaceFileWriteThrough(src, dst, err)) {
         err = "原子替换失败: " + err;
         return false;
     }
@@ -673,4 +673,4 @@ std::unordered_map<std::string, PersonEntry> FaceDatabase::persons() const {
     return persons_;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

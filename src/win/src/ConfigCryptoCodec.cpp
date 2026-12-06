@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 namespace detail {
 // --- 加解密字段格式 ---
 bool parseEncryptedStringObject(const JsonValue& v, AesGcmCiphertext& ct, std::string& err) {
@@ -97,4 +97,4 @@ void stripMaskedSentinels(JsonValue& obj) {
 }
 
 }  // namespace detail
-}  // namespace rk_win
+}  // namespace vf_service

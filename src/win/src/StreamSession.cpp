@@ -1,7 +1,7 @@
 #include "rk_win/StreamSession.h"
 #include "rk_win/FramePipeline.h"
 
-namespace rk_win {
+namespace vf_service {
 namespace stream {
 
 StreamSessionRunner::FrameProvider makeFrameProvider(FramePipeline** ppPipe) {
@@ -23,4 +23,4 @@ bool isStreamRequest(const std::string& path, const std::string& method) {
 }
 
 }  // namespace stream
-}  // namespace rk_win
+}  // namespace vf_service

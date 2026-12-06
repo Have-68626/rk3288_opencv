@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -6,7 +8,7 @@
 // M2-2a：核心命名空间已迁至 vf_core；此前置声明随之更新（服务层其余旧名由别名兼容）。
 namespace vf_core { struct RealtimePipelineHooks; }
 
-namespace rk_win {
+namespace vf_service {
 
 // 前向声明
 class IRecognizer;
@@ -58,4 +60,4 @@ private:
     static BootstrapResult buildInternal(const AppConfig& cfg, const vf_core::RealtimePipelineHooks* hooks);
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

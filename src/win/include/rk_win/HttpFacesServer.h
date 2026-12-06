@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "Compat.h"
 #include "ConnectionQuota.h"
@@ -16,7 +18,7 @@
 #include <thread>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 
 class EndpointRegistry;
 class EventLogger;
@@ -187,5 +189,5 @@ private:
     std::atomic<bool> serverStopping_{false};
 };
 
-}  // namespace rk_win
+}  // namespace vf_service
 

@@ -2,7 +2,7 @@
 
 #include <cerrno>
 
-namespace rk_win::net {
+namespace vf_service::net {
 
 bool ensureRuntime() {
 #ifdef _WIN32
@@ -56,4 +56,4 @@ std::ptrdiff_t sendSome(Socket s, const void* data, std::size_t n) {
 #endif
 }
 
-}  // namespace rk_win::net
+}  // namespace vf_service::net

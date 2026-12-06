@@ -1,6 +1,7 @@
 #include "rk_win/WinConfig.h"
 #include "rk_win/Platform.h"
 #include "AccelerationContract.h"
+#include "NativeLog.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -12,9 +13,11 @@
 #include <cctype>
 #include <cstdlib>
 #include <iostream>
+#include <mutex>
+#include <set>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 constexpr int kInferenceIntervalDefaultMs = 150;
@@ -137,6 +140,25 @@ std::string utf8FromWide(const std::wstring& ws) {
 
 std::wstring wideFromUtf8(const std::string& s) {
     return platform::wideFromUtf8(s);
+}
+
+std::wstring getEnvWFallback(const wchar_t* primary, const wchar_t* legacy) {
+    std::wstring value = getEnvW(primary);
+    if (!value.empty() || legacy == nullptr || legacy[0] == L'\0') return value;
+    value = getEnvW(legacy);
+    if (value.empty()) return value;
+    static std::mutex mu;
+    static std::set<std::wstring> warned;
+    bool firstUse = false;
+    {
+        std::lock_guard<std::mutex> lock(mu);
+        firstUse = warned.insert(legacy).second;
+    }
+    if (firstUse) {
+        vflog::logWarn("Config", "getEnvWFallback",
+                       "环境变量 " + utf8FromWide(legacy) + " 已弃用，请改用 " + utf8FromWide(primary));
+    }
+    return value;
 }
 
 std::string asciiLower(std::string s) {
@@ -265,7 +287,7 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
     AppConfig cfg;
 
     std::filesystem::path iniPath = L"config/windows_camera_face_recognition.ini";
-    const std::wstring envPath = getEnvW(L"RK_WCFR_CONFIG");
+    const std::wstring envPath = getEnvWFallback(L"VF_SERVICE_CONFIG", L"RK_WCFR_CONFIG");
     if (!envPath.empty()) iniPath = envPath;
 
     cfg.configPath = resolvePathFromExeDir(iniPath);
@@ -388,12 +410,12 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
 
     // ── RK_WCFR_* 取值覆盖（唯一取值点；只改写返回的 cfg，不动上面的 env-free 快照）──
     {
-        const std::wstring envModel = getEnvW(L"RK_WCFR_DNN_MODEL");
-        const std::wstring envConfig = getEnvW(L"RK_WCFR_DNN_CONFIG");
+        const std::wstring envModel = getEnvWFallback(L"VF_SERVICE_DNN_MODEL", L"RK_WCFR_DNN_MODEL");
+        const std::wstring envConfig = getEnvWFallback(L"VF_SERVICE_DNN_CONFIG", L"RK_WCFR_DNN_CONFIG");
         if (!envModel.empty()) cfg.dnn.modelPath = resolvePathFromExeDir(std::filesystem::path(envModel));
         if (!envConfig.empty()) cfg.dnn.configPath = resolvePathFromExeDir(std::filesystem::path(envConfig));
 
-        const std::wstring envPort = getEnvW(L"RK_WCFR_HTTP_PORT");
+        const std::wstring envPort = getEnvWFallback(L"VF_SERVICE_HTTP_PORT", L"RK_WCFR_HTTP_PORT");
         if (!envPort.empty()) {
             try {
                 const int p = std::stoi(envPort);
@@ -402,7 +424,7 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
             }
         }
 
-        const std::wstring envUrl = getEnvW(L"RK_WCFR_POST_URL");
+        const std::wstring envUrl = getEnvWFallback(L"VF_SERVICE_POST_URL", L"RK_WCFR_POST_URL");
         if (!envUrl.empty()) cfg.poster.postUrl = utf8FromWide(envUrl);
     }
 
@@ -505,5 +527,5 @@ bool saveConfigToIni(const AppConfig& cfg) {
     return ok;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
 

@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <string>
 #include <vector>
@@ -7,7 +9,7 @@ namespace cv {
 class Mat;
 }
 
-namespace rk_win {
+namespace vf_service {
 
 struct FaceMatch;  // defined in FaceRecognizer.h
 
@@ -27,4 +29,4 @@ public:
     virtual std::vector<std::string> personIds() const = 0;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

@@ -14,7 +14,7 @@
 #include <string>
 #include <utility>
 
-namespace rk_win {
+namespace vf_service {
 
 namespace detail {
 bool isPipelinePublishing(const FramePipeline* pipeline);  // 定义见 FramePipeline.cpp
@@ -125,4 +125,4 @@ bool FramePipeline::reloadRuntime(const AppConfig& cfg) {
     return true;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

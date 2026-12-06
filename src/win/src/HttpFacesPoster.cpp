@@ -23,7 +23,7 @@
 #include <mutex>
 #include <thread>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 #ifdef _WIN32
@@ -280,5 +280,5 @@ void HttpFacesPoster::run() {
     if (events_) events_->append("post_stop", "url=[已脱敏]");
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
 

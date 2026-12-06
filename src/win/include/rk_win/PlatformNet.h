@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 // 套接字兼容层：Windows Winsock 与 POSIX socket 的统一最小面。
 // 只覆盖服务代码实际用到的操作；停止 accept 由 shutdown 唤醒（POSIX 上 close 不保证唤醒）。
@@ -18,7 +20,7 @@
 #include <unistd.h>
 #endif
 
-namespace rk_win::net {
+namespace vf_service::net {
 
 #ifdef _WIN32
 using Socket = SOCKET;
@@ -43,4 +45,4 @@ int lastError();
 // 发送一段数据；返回实际发送字节数，<=0 表示失败/断开。
 std::ptrdiff_t sendSome(Socket s, const void* data, std::size_t n);
 
-}  // namespace rk_win::net
+}  // namespace vf_service::net

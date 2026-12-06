@@ -25,7 +25,7 @@
 
 #include <opencv2/core.hpp>
 
-namespace rk_win {
+namespace vf_service {
 struct FramePipelineTestAccess {
     static bool databaseMutationHeld(FramePipeline& pipeline) {
         if (!pipeline.databaseMutationMu_.try_lock()) return true;
@@ -60,13 +60,13 @@ struct FramePipelineTestAccess {
 //   并发 run() 期间旧对象被销毁 → UAF（崩溃/挂起）。
 // 修复后：shared_ptr 快照共享所有权，processLoop 持有快照整个 run()，无 UAF。
 bool test_pipeline_concurrent_reload_no_uaf() {
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = ".";
     cfg.dnn.enable = false;
 
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
     if (!fp.initialize(cfg)) {
         return false;
     }
@@ -114,7 +114,7 @@ namespace {
 
 // 假相机：记录每次 open 的 deviceId，readFrameBgr 返回假帧（模拟成功采集）。
 // 可配置场景：failOn/failOpen（打开失败）、delayFrames（前 N 帧失败延迟首帧）、neverFrame（首帧永不到）。
-class FakeCamera : public rk_win::ICameraSource {
+class FakeCamera : public vf_service::ICameraSource {
 public:
     std::mutex m;
     std::wstring lastOpenedId;
@@ -125,13 +125,13 @@ public:
     bool neverFrame = false;  // readFrameBgr 永远失败
     std::atomic<int> readCount{0};
 
-    rk_win::CameraOpenResult open(const std::wstring& id, int w, int h, int fps) override {
+    vf_service::CameraOpenResult open(const std::wstring& id, int w, int h, int fps) override {
         {
             std::lock_guard<std::mutex> lk(m);
             lastOpenedId = id;
         }
         openCount.fetch_add(1);
-        rk_win::CameraOpenResult r;
+        vf_service::CameraOpenResult r;
         r.ok = true;
         r.code = "ok";
         {
@@ -145,9 +145,9 @@ public:
         return r;
     }
     void close() override {}
-    rk_win::CameraOpenResult readFrameBgr(cv::Mat& out, std::uint64_t& ts) override {
+    vf_service::CameraOpenResult readFrameBgr(cv::Mat& out, std::uint64_t& ts) override {
         const int n = readCount.fetch_add(1);
-        rk_win::CameraOpenResult r;
+        vf_service::CameraOpenResult r;
         r.ok = true;
         r.code = "ok";
         if (neverFrame || n < delayFrames) {
@@ -160,8 +160,8 @@ public:
         return r;
     }
     bool isOpen() const override { return true; }
-    rk_win::CameraDevice currentDevice() const override { return rk_win::CameraDevice{}; }
-    rk_win::CameraFormat currentFormat() const override { return rk_win::CameraFormat{}; }
+    vf_service::CameraDevice currentDevice() const override { return vf_service::CameraDevice{}; }
+    vf_service::CameraFormat currentFormat() const override { return vf_service::CameraFormat{}; }
 
     std::wstring openedId() {
         std::lock_guard<std::mutex> lk(m);
@@ -169,12 +169,12 @@ public:
     }
 };
 
-std::vector<rk_win::CameraDevice> makeFakeDevices(rk_win::CameraFormat f0) {
-    rk_win::CameraDevice dev0;
+std::vector<vf_service::CameraDevice> makeFakeDevices(vf_service::CameraFormat f0) {
+    vf_service::CameraDevice dev0;
     dev0.name = L"Cam0";
     dev0.deviceId = L"cam0";
     dev0.formats.push_back(f0);
-    rk_win::CameraDevice dev1;
+    vf_service::CameraDevice dev1;
     dev1.name = L"Cam1";
     dev1.deviceId = L"cam1";
     dev1.formats.push_back(f0);
@@ -195,7 +195,7 @@ bool waitUntil(Pred pred, int timeoutMs) {
 // 门控假识别器：enrollFromFrame 阻塞直到测试放行——确定性制造
 // "run() 处理旧注册期间新 requestEnroll 到达"的竞态窗口（无 sleep 固化）；
 // 每次调用恰好取 1 个样本（确定性递减 12→11，保证判别断言可观察）。仅测试使用。
-class GateRecognizer : public rk_win::IRecognizer {
+class GateRecognizer : public vf_service::IRecognizer {
 public:
     std::mutex m;
     std::condition_variable cv;
@@ -218,7 +218,7 @@ public:
         cv.notify_all();
     }
 
-    std::vector<rk_win::FaceMatch> identify(const cv::Mat&) override { return {}; }
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override { return {}; }
 
     bool enrollFromFrame(const std::string& personId, const cv::Mat&, int, int& samplesTakenOut) override {
         {
@@ -251,9 +251,9 @@ public:
 // 先切到 cam0 建立活动相机，再切到 cam1 → 最终活动源是 cam1（采集源确实改变）。
 bool test_pipeline_switch_camera_switches_source() {
     // 不调 initialize（避免启动 processLoop/真实枚举），直接注入假设备与假相机验证切换。
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
 
-    rk_win::CameraFormat f0;
+    vf_service::CameraFormat f0;
     f0.width = 640;
     f0.height = 480;
     f0.fps = 30;
@@ -263,14 +263,14 @@ bool test_pipeline_switch_camera_switches_source() {
     auto* fakePtr = fake.get();
     fp.setCameraForTest(std::move(fake));
 
-    rk_win::AppConfig cfg0;
+    vf_service::AppConfig cfg0;
     cfg0.camera.preferredDeviceId = L"cam0";
     cfg0.camera.width = 640;
     cfg0.camera.height = 480;
     cfg0.camera.fps = 30;
     fp.switchCamera(cfg0);  // 建立活动相机 cam0
 
-    rk_win::AppConfig cfg1;
+    vf_service::AppConfig cfg1;
     cfg1.camera.preferredDeviceId = L"cam1";
     cfg1.camera.width = 640;
     cfg1.camera.height = 480;
@@ -285,9 +285,9 @@ bool test_pipeline_switch_camera_switches_source() {
 // 失败保持旧管线：cam1 open 失败 → switchCamera 失败并回滚到 cam0（旧采集源）。
 // 断言回滚后 FakeCamera 重新打开的是 cam0（活动源保持旧）。
 bool test_pipeline_switch_camera_failure_keeps_old() {
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
 
-    rk_win::CameraFormat f0;
+    vf_service::CameraFormat f0;
     f0.width = 640;
     f0.height = 480;
     f0.fps = 30;
@@ -298,14 +298,14 @@ bool test_pipeline_switch_camera_failure_keeps_old() {
     fake->failOn = L"cam1";  // cam1 打开失败
     fp.setCameraForTest(std::move(fake));
 
-    rk_win::AppConfig cfg0;
+    vf_service::AppConfig cfg0;
     cfg0.camera.preferredDeviceId = L"cam0";
     cfg0.camera.width = 640;
     cfg0.camera.height = 480;
     cfg0.camera.fps = 30;
     fp.switchCamera(cfg0);  // 建立活动相机 cam0（成功）
 
-    rk_win::AppConfig cfg1;
+    vf_service::AppConfig cfg1;
     cfg1.camera.preferredDeviceId = L"cam1";
     cfg1.camera.width = 640;
     cfg1.camera.height = 480;
@@ -324,13 +324,13 @@ bool test_pipeline_switch_camera_failure_keeps_old() {
 // 修复前：processLoop（773/777/780）与 captureLoop（585/591/607）在 renderMu_ 外无锁写
 //   render_.status（std::string），与读线程锁内读并发 → data race（撕裂/崩溃）。
 bool test_pipeline_render_state_concurrent_access() {
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = ".";
     cfg.dnn.enable = false;
 
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
     if (!fp.initialize(cfg)) return false;
 
     std::atomic<bool> stop{false};
@@ -356,7 +356,7 @@ bool test_pipeline_render_state_concurrent_access() {
     // 读线程：锁内拷贝 render_ 快照，断言 status 是完整合法值
     std::thread reader([&fp, &stop, &badReads, &totalReads] {
         while (!stop.load(std::memory_order_relaxed)) {
-            rk_win::RenderState st;
+            vf_service::RenderState st;
             if (fp.tryGetRenderState(st)) {
                 totalReads.fetch_add(1, std::memory_order_relaxed);
                 const std::string& s = st.status;
@@ -385,8 +385,8 @@ namespace {
 // 相机等待谓词三用例：用 applyCameraSettings 返回验证 wait_for 谓词（cameraSignal_==4/3）与超时正确。
 // 测试不 sleep 固定时长等结果，断言基于 startCameraWithRollbackLocked 的返回（wait_for 等待/超时）。
 
-rk_win::CameraSwitchResult runCameraOpen(int deviceIndex, int maxTotalMs, FakeCamera* fake, rk_win::FramePipeline& fp) {
-    rk_win::AppConfig cfg;
+vf_service::CameraSwitchResult runCameraOpen(int deviceIndex, int maxTotalMs, FakeCamera* fake, vf_service::FramePipeline& fp) {
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = ".";
@@ -394,7 +394,7 @@ rk_win::CameraSwitchResult runCameraOpen(int deviceIndex, int maxTotalMs, FakeCa
     // initialize 只启动 processLoop（running_=true，FramePipeline.cpp:103）；
     // captureLoop 读帧循环由下方 applyCameraSettings → startCameraWithRollbackLocked 异步启动，否则首帧永不达
     fp.initialize(cfg);
-    rk_win::CameraFormat f0;
+    vf_service::CameraFormat f0;
     f0.width = 640;
     f0.height = 480;
     f0.fps = 30;
@@ -408,7 +408,7 @@ rk_win::CameraSwitchResult runCameraOpen(int deviceIndex, int maxTotalMs, FakeCa
 // 延迟首帧：FakeCamera 前 5 帧失败（captureLoop 读失败各 sleep 100ms → 首帧延迟 ~500ms），
 // wait_for 在 maxTotalMs(3000) 内等到首帧 → ok=true（首帧延迟但成功）。
 bool test_pipeline_first_frame_delayed() {
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
     auto* fake = new FakeCamera();
     fake->delayFrames = 5;
     const auto res = runCameraOpen(0, 3000, fake, fp);
@@ -418,7 +418,7 @@ bool test_pipeline_first_frame_delayed() {
 
 // 超时：readFrameBgr 永远失败 → wait_for(500) 超时 → ok=false 且原因含"超时"。
 bool test_pipeline_first_frame_timeout() {
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
     auto* fake = new FakeCamera();
     fake->neverFrame = true;
     const auto res = runCameraOpen(0, 500, fake, fp);
@@ -428,7 +428,7 @@ bool test_pipeline_first_frame_timeout() {
 
 // 打开失败：open 返回失败 → cameraSignal_==3 谓词满足 → wait_for 立即返回 → ok=false 且原因含"打开失败"。
 bool test_pipeline_open_failure() {
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
     auto* fake = new FakeCamera();
     fake->failOpen = true;
     const auto res = runCameraOpen(0, 500, fake, fp);
@@ -443,14 +443,14 @@ bool test_pipeline_open_failure() {
 // 修复前：回写无条件写 enrollRemaining_=旧命令 post-run 值（12→11），B 的 12 被覆盖 → 断言失败（RED）。
 // 修复后：epoch 守卫（cmd epoch=1 vs 当前 enrollEpoch_=2 不等）→ 跳过覆盖，12 保持 → 断言通过（GREEN）。
 bool test_pipeline_enroll_writeback_does_not_overwrite_new_request() {
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = ".";
     cfg.recognition.enrollSamples = 12;
     cfg.dnn.enable = false;
 
-    rk_win::FramePipeline fp;
+    vf_service::FramePipeline fp;
     if (!fp.initialize(cfg)) return false;
 
     // 注入门控假识别器：此刻 processLoop 空闲（尚无帧注入 → 阻塞在 frameCv_）
@@ -596,19 +596,19 @@ bool test_pipeline_reload_reruns_manifest_check() {
         return false;
     }
 
-    rk_win::AppConfig cfgA;
+    vf_service::AppConfig cfgA;
     cfgA.model.recognition = "lbph";
     cfgA.recognition.cascadePath = tmp.fileA;
     // 目录不是有效数据库文件，成功重载的前提必须是合法候选配置。
     cfgA.recognition.databasePath = tmp.fileA.string() + ".db";
     cfgA.dnn.enable = false;
 
-    rk_win::AppConfig cfgB = cfgA;
+    vf_service::AppConfig cfgB = cfgA;
     cfgB.recognition.cascadePath = tmp.fileB;  // 重载后模型内容变化 → hash 不同
 
     bool initOk = false, reloadOk = false;
     {
-        rk_win::FramePipeline fp;
+        vf_service::FramePipeline fp;
         initOk = fp.initialize(cfgA);
         reloadOk = fp.reloadRuntime(cfgB);  // 重载：activeModels_ 替换为 hashB 对应模型
         fflush(stderr);
@@ -641,8 +641,8 @@ struct RuntimeTestStorage {
         ("rk_pipeline_audit_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     RuntimeTestStorage() { std::filesystem::create_directories(dir); }
     ~RuntimeTestStorage() { std::error_code ec; std::filesystem::remove_all(dir, ec); }
-    rk_win::AppConfig config() const {
-        rk_win::AppConfig cfg;
+    vf_service::AppConfig config() const {
+        vf_service::AppConfig cfg;
         cfg.model.recognition = "lbph";
         cfg.recognition.cascadePath = std::filesystem::path(RK_TEST_SOURCE_ROOT) /
             "app/src/main/assets/lbpcascade_frontalface.xml";
@@ -654,13 +654,13 @@ struct RuntimeTestStorage {
     }
 };
 
-class TimedRecognizer : public rk_win::IRecognizer {
+class TimedRecognizer : public vf_service::IRecognizer {
 public:
     std::atomic<int> calls{0};
-    std::vector<rk_win::FaceMatch> identify(const cv::Mat&) override {
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override {
         const int call = calls.fetch_add(1);
         std::this_thread::sleep_for(std::chrono::milliseconds(call == 0 ? 25 : 2));
-        rk_win::FaceMatch match;
+        vf_service::FaceMatch match;
         match.rect = {4, 4, 12, 12};
         return {match};
     }
@@ -699,8 +699,8 @@ public:
 
 bool test_pipeline_processor_metrics_match_identify() {
     TimedRecognizer recognizer;
-    rk_win::FrameProcessor processor(&recognizer);
-    rk_win::ControlCommand command;
+    vf_service::FrameProcessor processor(&recognizer);
+    vf_service::ControlCommand command;
     command.detectStride = 8;
     cv::Mat frame(32, 32, CV_8UC3, cv::Scalar(64, 64, 64));
     const auto first = processor.run(frame.clone(), command);
@@ -713,15 +713,15 @@ bool test_pipeline_processor_metrics_match_identify() {
 
 namespace {
 // E3-2：可切换「返回人脸 / 空检测」与「是否认证」的脚本化识别器。
-class ScriptedProcessorRecognizer : public rk_win::IRecognizer {
+class ScriptedProcessorRecognizer : public vf_service::IRecognizer {
 public:
     std::atomic<int> calls{0};
     std::atomic<bool> returnFace{true};
     std::atomic<bool> accept{false};
-    std::vector<rk_win::FaceMatch> identify(const cv::Mat&) override {
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override {
         calls.fetch_add(1);
         if (!returnFace.load()) return {};
-        rk_win::FaceMatch match;
+        vf_service::FaceMatch match;
         match.rect = {4, 4, 12, 12};
         match.accepted = accept.load();
         match.personId = match.accepted ? "alice" : "UNKNOWN";
@@ -743,13 +743,13 @@ bool test_pipeline_processor_throttle_track_lifecycle() {
     // 空帧 / 无识别器边界：不崩溃、不产生结果、不触碰识别器。
     {
         ScriptedProcessorRecognizer recognizer;
-        rk_win::FrameProcessor processor(&recognizer);
-        rk_win::ControlCommand command;
+        vf_service::FrameProcessor processor(&recognizer);
+        vf_service::ControlCommand command;
         const auto empty = processor.run(cv::Mat(), command);
         if (!empty.matches.empty() || empty.inferMs != 0.0 || recognizer.calls.load() != 0) return false;
 
-        rk_win::FrameProcessor nullProcessor(nullptr);
-        rk_win::ControlCommand nullCommand;
+        vf_service::FrameProcessor nullProcessor(nullptr);
+        vf_service::ControlCommand nullCommand;
         const auto nullResult = nullProcessor.run(frame.clone(), nullCommand);
         if (!nullResult.matches.empty() || nullResult.inferMs != 0.0) return false;
     }
@@ -757,8 +757,8 @@ bool test_pipeline_processor_throttle_track_lifecycle() {
     // Manual 节流：窗口内跳过 identify，但已确认轨迹继续输出。
     {
         ScriptedProcessorRecognizer recognizer;
-        rk_win::FrameProcessor processor(&recognizer);
-        rk_win::ControlCommand command;
+        vf_service::FrameProcessor processor(&recognizer);
+        vf_service::ControlCommand command;
         command.throttleMode = InferenceThrottleMode::Manual;
         command.throttleIntervalMs = 60000;
         const auto first = processor.run(frame.clone(), command);
@@ -770,8 +770,8 @@ bool test_pipeline_processor_throttle_track_lifecycle() {
     // Off：连续两帧都推理。
     {
         ScriptedProcessorRecognizer recognizer;
-        rk_win::FrameProcessor processor(&recognizer);
-        rk_win::ControlCommand command;
+        vf_service::FrameProcessor processor(&recognizer);
+        vf_service::ControlCommand command;
         command.throttleMode = InferenceThrottleMode::Off;
         processor.run(frame.clone(), command);
         processor.run(frame.clone(), command);
@@ -781,8 +781,8 @@ bool test_pipeline_processor_throttle_track_lifecycle() {
     // 实际空检测：已确认轨迹保留 1 帧，连续第 2 次实际缺失才删除。
     {
         ScriptedProcessorRecognizer recognizer;
-        rk_win::FrameProcessor processor(&recognizer);
-        rk_win::ControlCommand command;
+        vf_service::FrameProcessor processor(&recognizer);
+        vf_service::ControlCommand command;
         command.throttleMode = InferenceThrottleMode::Off;
         const auto first = processor.run(frame.clone(), command);
         recognizer.returnFace.store(false);
@@ -795,8 +795,8 @@ bool test_pipeline_processor_throttle_track_lifecycle() {
     {
         ScriptedProcessorRecognizer recognizer;
         recognizer.accept.store(true);
-        rk_win::FrameProcessor processor(&recognizer);
-        rk_win::ControlCommand command;
+        vf_service::FrameProcessor processor(&recognizer);
+        vf_service::ControlCommand command;
         command.throttleMode = InferenceThrottleMode::Off;
         const auto first = processor.run(frame.clone(), command);
         const auto second = processor.run(frame.clone(), command);
@@ -811,17 +811,17 @@ bool test_pipeline_processor_throttle_track_lifecycle() {
 bool test_pipeline_failed_reload_preserves_runtime() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg) || pipeline.degraded().active) return false;
     auto recognizer = std::make_shared<TimedRecognizer>();
     pipeline.setRecognizerForTest(recognizer);
-    const auto before = rk_win::FramePipelineTestAccess::runtime(pipeline);
+    const auto before = vf_service::FramePipelineTestAccess::runtime(pipeline);
     const auto models = pipeline.getActiveModels();
     cfg.recognition.cascadePath = storage.dir / "missing-cascade.xml";
     cfg.recognition.enrollSamples = 321;
     const bool reloaded = pipeline.reloadRuntime(cfg);
     pipeline.requestEnroll("测试标记");
-    const auto after = rk_win::FramePipelineTestAccess::runtime(pipeline);
+    const auto after = vf_service::FramePipelineTestAccess::runtime(pipeline);
     const auto currentModels = pipeline.getActiveModels();
     const auto seq = pipeline.currentFacesSeq();
     pipeline.injectFrameForTest(cv::Mat(32, 32, CV_8UC3, cv::Scalar(64, 64, 64)));
@@ -841,10 +841,10 @@ bool test_pipeline_failed_reload_preserves_runtime() {
 bool test_pipeline_reload_config_commit_uses_reader_mutex() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg) || pipeline.degraded().active) return false;
     cfg.recognition.enrollSamples = 321;
-    auto held = rk_win::FramePipelineTestAccess::lockConfig(pipeline);
+    auto held = vf_service::FramePipelineTestAccess::lockConfig(pipeline);
     std::atomic<bool> started{false}, finished{false};
     std::thread reload([&] { started = true; pipeline.reloadRuntime(cfg); finished = true; });
     const bool attempted = waitUntil([&] { return started.load(); }, 2000);
@@ -859,10 +859,10 @@ bool test_pipeline_reload_config_commit_uses_reader_mutex() {
 
 bool test_pipeline_shutdown_waits_for_camera_change() {
     RuntimeTestStorage storage;
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(storage.config())) return false;
     pipeline.setRecognizerForTest(std::make_shared<TimedRecognizer>());
-    rk_win::CameraFormat format;
+    vf_service::CameraFormat format;
     format.width = 640; format.height = 480; format.fps = 30;
     pipeline.setDevicesForTest(makeFakeDevices(format));
     auto fake = std::make_unique<CloseGateCamera>();
@@ -882,7 +882,7 @@ bool test_pipeline_shutdown_waits_for_camera_change() {
 
 bool test_pipeline_initialize_rejects_live_threads() {
     RuntimeTestStorage storage;
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     const auto cfg = storage.config();
     if (!pipeline.initialize(cfg)) return false;
     // 覆盖 joinable thread 的赋值会 terminate，重复初始化必须在修改资源前拒绝。
@@ -893,16 +893,16 @@ bool test_pipeline_initialize_rejects_live_threads() {
 
 bool test_pipeline_callback_reentry_does_not_deadlock() {
     RuntimeTestStorage storage;
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(storage.config())) return false;
     pipeline.setRecognizerForTest(std::make_shared<TimedRecognizer>());
     std::atomic<bool> readBack{false}, readerOk{false}, callbackDone{false}, readerDone{false};
     std::thread reader;
-    rk_win::FramePipelineTestAccess::setCallback(pipeline, [&](const auto&) {
+    vf_service::FramePipelineTestAccess::setCallback(pipeline, [&](const auto&) {
         // 读者若被回调持有的 renderMu_ 阻塞，超时后让回调返回，保证旧代码也能安全退出。
         reader = std::thread([&] {
-            rk_win::RenderState render;
-            rk_win::FacesSnapshot faces;
+            vf_service::RenderState render;
+            vf_service::FacesSnapshot faces;
             readerOk = pipeline.tryGetRenderState(render) && pipeline.snapshotFaces(faces);
             readerDone = true;
         });
@@ -919,10 +919,10 @@ bool test_pipeline_callback_reentry_does_not_deadlock() {
 }
 
 namespace {
-class RuntimeCommandRecognizer final : public rk_win::IRecognizer {
+class RuntimeCommandRecognizer final : public vf_service::IRecognizer {
 public:
     std::atomic<int> enrolls{0}, clears{0}, identifies{0};
-    std::vector<rk_win::FaceMatch> identify(const cv::Mat&) override { ++identifies; return {}; }
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override { ++identifies; return {}; }
     bool enrollFromFrame(const std::string&, const cv::Mat&, int, int& taken) override { ++enrolls; taken = 1; return true; }
     bool saveDb() const override { return true; }
     void clearDb() override { ++clears; }
@@ -930,7 +930,7 @@ public:
     void setThreshold(double) override {}
     std::vector<std::string> personIds() const override { return {}; }
 };
-bool finishRuntimeCommandFrame(rk_win::FramePipeline& pipeline) {
+bool finishRuntimeCommandFrame(vf_service::FramePipeline& pipeline) {
     const auto before = pipeline.currentFacesSeq();
     pipeline.injectFrameForTest(cv::Mat(32, 32, CV_8UC3, cv::Scalar(64, 64, 64)));
     std::uint64_t after = 0;
@@ -942,7 +942,7 @@ bool finishRuntimeCommandFrame(rk_win::FramePipeline& pipeline) {
 bool test_pipeline_reload_cancels_pending_enrollment() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     pipeline.requestEnroll("synthetic_old_runtime");
     const bool reloaded = pipeline.reloadRuntime(cfg);
@@ -958,7 +958,7 @@ bool test_pipeline_reload_cancels_pending_enrollment() {
 bool test_pipeline_reload_cancels_pending_clear() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     pipeline.requestClearDb();
     const bool reloaded = pipeline.reloadRuntime(cfg);
@@ -974,7 +974,7 @@ bool test_pipeline_reload_cancels_pending_clear() {
 bool test_pipeline_reload_discards_inflight_enrollment_writeback() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     auto old = std::make_shared<GateRecognizer>();
     pipeline.setRecognizerForTest(old);
@@ -988,7 +988,7 @@ bool test_pipeline_reload_discards_inflight_enrollment_writeback() {
     std::atomic<bool> reloadOk{false}, reloadDone{false};
     std::thread reloadThread([&] { reloadOk = pipeline.reloadRuntime(cfg); reloadDone = true; });
     const bool reachedLifecycle = waitUntil([&] {
-        return rk_win::FramePipelineTestAccess::lifecycleHeld(pipeline);
+        return vf_service::FramePipelineTestAccess::lifecycleHeld(pipeline);
     }, 2000);
     old->go();
     reloadThread.join();
@@ -1000,7 +1000,7 @@ bool test_pipeline_reload_discards_inflight_enrollment_writeback() {
     const bool newFrame = waitUntil([&] { return current->identifies.load() == 1; }, 2000);
     std::uint64_t after = 0;
     const bool processed = newFrame && pipeline.waitFacesSeqChanged(before, 2000, after);
-    rk_win::RenderState render;
+    vf_service::RenderState render;
     const bool cancelled = pipeline.enrollRemainingForTest() == 0 && pipeline.tryGetRenderState(render) &&
         render.status == "模型已切换，登记已取消";
     pipeline.requestEnroll("synthetic_new_runtime");
@@ -1015,7 +1015,7 @@ bool test_pipeline_reload_discards_inflight_enrollment_writeback() {
 bool test_pipeline_failed_reload_keeps_pending_commands() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     auto current = std::make_shared<RuntimeCommandRecognizer>();
     pipeline.setRecognizerForTest(current);
@@ -1033,12 +1033,12 @@ bool test_pipeline_failed_reload_keeps_pending_commands() {
 namespace {
 class IdentityGateRecognizer final : public GateRecognizer {
 public:
-    std::vector<rk_win::FaceMatch> identify(const cv::Mat&) override {
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override {
         std::unique_lock<std::mutex> lock(m);
         entered = true;
         cv.notify_all();
         cv.wait(lock, [&] { return release; });
-        rk_win::FaceMatch match;
+        vf_service::FaceMatch match;
         match.rect = {4, 4, 12, 12};
         match.personId = "synthetic_old_space";
         match.confidence = 0.99;
@@ -1052,7 +1052,7 @@ public:
 bool test_pipeline_reload_discards_old_identity_outputs() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     auto published = std::make_shared<IdentityGateRecognizer>();
     published->go();
@@ -1061,7 +1061,7 @@ bool test_pipeline_reload_discards_old_identity_outputs() {
     auto old = std::make_shared<IdentityGateRecognizer>();
     pipeline.setRecognizerForTest(old);
     std::atomic<bool> callbackOld{false};
-    rk_win::FramePipelineTestAccess::setCallback(pipeline, [&](const auto& matches) {
+    vf_service::FramePipelineTestAccess::setCallback(pipeline, [&](const auto& matches) {
         for (const auto& match : matches) {
             if (match.personId == "synthetic_old_space" && match.isIdentified) callbackOld = true;
         }
@@ -1071,8 +1071,8 @@ bool test_pipeline_reload_discards_old_identity_outputs() {
     if (!old->waitEntered(2000)) { old->go(); pipeline.shutdown(); return false; }
     cfg.recognition.databasePath = storage.dir / "different_space_B.db";
     const bool reloaded = pipeline.reloadRuntime(cfg);
-    rk_win::FacesSnapshot initialFaces;
-    rk_win::RenderState initialRender;
+    vf_service::FacesSnapshot initialFaces;
+    vf_service::RenderState initialRender;
     const bool cleared = !pipeline.snapshotFaces(initialFaces) && !pipeline.tryGetRenderState(initialRender);
     auto current = std::make_shared<RuntimeCommandRecognizer>();
     pipeline.setRecognizerForTest(current);
@@ -1082,8 +1082,8 @@ bool test_pipeline_reload_discards_old_identity_outputs() {
     const bool newProcessed = waitUntil([&] { return current->identifies.load() == 1; }, 2000);
     std::uint64_t after = 0;
     const bool notified = pipeline.waitFacesSeqChanged(before, 2000, after);
-    rk_win::FacesSnapshot faces;
-    rk_win::RenderState render;
+    vf_service::FacesSnapshot faces;
+    vf_service::RenderState render;
     const bool clean = pipeline.snapshotFaces(faces) && faces.faces.empty() &&
         pipeline.tryGetRenderState(render) && render.faces.empty() && !callbackOld.load();
     pipeline.shutdown();
@@ -1094,14 +1094,14 @@ bool test_pipeline_reload_discards_old_identity_outputs() {
 bool test_pipeline_callback_rejects_runtime_reload() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     pipeline.setRecognizerForTest(std::make_shared<RuntimeCommandRecognizer>());
     std::atomic<bool> done{false}, rejected{false}, readable{false};
-    rk_win::FramePipelineTestAccess::setCallback(pipeline, [&](const auto&) {
+    vf_service::FramePipelineTestAccess::setCallback(pipeline, [&](const auto&) {
         rejected = !pipeline.reloadRuntime(cfg);
-        rk_win::RenderState render;
-        rk_win::FacesSnapshot faces;
+        vf_service::RenderState render;
+        vf_service::FacesSnapshot faces;
         readable = pipeline.tryGetRenderState(render) && pipeline.snapshotFaces(faces);
         done = true;
     });
@@ -1115,17 +1115,17 @@ bool test_pipeline_callback_rejects_runtime_reload() {
 bool test_pipeline_reload_shutdown_and_publication_lock_order() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     auto old = std::make_shared<IdentityGateRecognizer>();
     pipeline.setRecognizerForTest(old);
     pipeline.injectFrameForTest(cv::Mat(32, 32, CV_8UC3, cv::Scalar(64, 64, 64)));
     if (!old->waitEntered(2000)) { old->go(); pipeline.shutdown(); return false; }
-    auto publication = rk_win::FramePipelineTestAccess::lockPublication(pipeline);
+    auto publication = vf_service::FramePipelineTestAccess::lockPublication(pipeline);
     std::atomic<bool> reloaded{false}, stopped{false};
     std::thread reload([&] { reloaded = pipeline.reloadRuntime(cfg); });
     const bool lifecycleFirst = waitUntil([&] {
-        return rk_win::FramePipelineTestAccess::lifecycleHeld(pipeline);
+        return vf_service::FramePipelineTestAccess::lifecycleHeld(pipeline);
     }, 2000);
     if (!lifecycleFirst) {
         publication.unlock(); old->go(); reload.join(); pipeline.shutdown(); return false;
@@ -1133,7 +1133,7 @@ bool test_pipeline_reload_shutdown_and_publication_lock_order() {
     std::thread stop([&] { pipeline.shutdown(); stopped = true; });
     publication.unlock();
     const bool stopping = waitUntil([&] {
-        return !rk_win::FramePipelineTestAccess::running(pipeline);
+        return !vf_service::FramePipelineTestAccess::running(pipeline);
     }, 2000);
     old->go();
     reload.join(); stop.join();
@@ -1145,16 +1145,16 @@ bool test_pipeline_reload_shutdown_and_publication_lock_order() {
 bool test_pipeline_stale_command_does_not_run_after_reload_wait() {
     RuntimeTestStorage storage;
     auto cfg = storage.config();
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
     auto stale = std::make_shared<RuntimeCommandRecognizer>();
     pipeline.setRecognizerForTest(stale);
-    auto oldRuntime = rk_win::FramePipelineTestAccess::runtime(pipeline);
-    auto publication = rk_win::FramePipelineTestAccess::lockPublication(pipeline);
+    auto oldRuntime = vf_service::FramePipelineTestAccess::runtime(pipeline);
+    auto publication = vf_service::FramePipelineTestAccess::lockPublication(pipeline);
     std::atomic<bool> reloadDone{false}, reloadOk{false};
     std::thread reload([&] { reloadOk = pipeline.reloadRuntime(cfg); reloadDone = true; });
     const bool dbLocked = waitUntil([&] {
-        return rk_win::FramePipelineTestAccess::databaseMutationHeld(pipeline);
+        return vf_service::FramePipelineTestAccess::databaseMutationHeld(pipeline);
     }, 5000);
     if (!dbLocked) { publication.unlock(); reload.join(); pipeline.shutdown(); return false; }
     pipeline.requestEnroll("synthetic_stale_request");
@@ -1178,10 +1178,10 @@ bool test_pipeline_stale_command_does_not_run_after_reload_wait() {
 
 #if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
 namespace {
-rk_win::AppConfig persistentProfileConfig(const RuntimeTestStorage& storage) {
+vf_service::AppConfig persistentProfileConfig(const RuntimeTestStorage& storage) {
     const auto dir = storage.dir / "profile";
     std::filesystem::create_directories(dir);
-    if (!rk_test::writeConstantScrfdModel(dir, 320) || !rk_test::writeEmbeddingModel(dir, false)) return {};
+    if (!vf_test::writeConstantScrfdModel(dir, 320) || !vf_test::writeEmbeddingModel(dir, false)) return {};
     std::ofstream(dir / "manifest.json") <<
         "{\"schemaVersion\":1,\"profileId\":\"synthetic_persistence\",\"displayName\":\"合成持久化模型\","
         "\"supportedAbis\":[\"x86_64\"],\"templateSpaceId\":\"" << std::string(64, 'a') << "\","
@@ -1198,8 +1198,8 @@ rk_win::AppConfig persistentProfileConfig(const RuntimeTestStorage& storage) {
     return cfg;
 }
 
-class PersistentGateRecognizer final : public rk_win::IRecognizer {
-    std::unique_ptr<rk_win::IRecognizer> real_;
+class PersistentGateRecognizer final : public vf_service::IRecognizer {
+    std::unique_ptr<vf_service::IRecognizer> real_;
     bool gateClear_;
     std::mutex mu_;
     std::condition_variable cv_;
@@ -1210,14 +1210,14 @@ class PersistentGateRecognizer final : public rk_win::IRecognizer {
         cv_.wait(lock, [&] { return released_; });
     }
 public:
-    PersistentGateRecognizer(std::unique_ptr<rk_win::IRecognizer> real, bool clear)
+    PersistentGateRecognizer(std::unique_ptr<vf_service::IRecognizer> real, bool clear)
         : real_(std::move(real)), gateClear_(clear) {}
     bool waitEntered() {
         std::unique_lock<std::mutex> lock(mu_);
         return cv_.wait_for(lock, std::chrono::seconds(3), [&] { return entered_; });
     }
     void go() { { std::lock_guard<std::mutex> lock(mu_); released_ = true; } cv_.notify_all(); }
-    std::vector<rk_win::FaceMatch> identify(const cv::Mat& image) override { return real_->identify(image); }
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat& image) override { return real_->identify(image); }
     bool enrollFromFrame(const std::string& id, const cv::Mat& image, int count, int& taken) override {
         if (!gateClear_) enter();
         return real_->enrollFromFrame(id, image, count, taken);
@@ -1235,26 +1235,26 @@ bool reloadOrdersPersistentMutation(bool clear) {
     if (cfg.model.faceProfileDir.empty()) return false;
     const cv::Mat image(320, 320, CV_8UC3, cv::Scalar(80, 120, 160));
     if (clear) {
-        auto seed = rk_win::RuntimeBootstrap::build(cfg);
+        auto seed = vf_service::RuntimeBootstrap::build(cfg);
         int taken = 0;
         if (!seed.ok || !seed.recognizer->enrollFromFrame("synthetic_to_clear", image, 1, taken) ||
             taken != 1 || !seed.recognizer->saveDb()) return false;
     }
-    rk_win::FramePipeline pipeline;
+    vf_service::FramePipeline pipeline;
     if (!pipeline.initialize(cfg)) return false;
-    auto initial = rk_win::RuntimeBootstrap::build(cfg);
+    auto initial = vf_service::RuntimeBootstrap::build(cfg);
     if (!initial.ok) { pipeline.shutdown(); return false; }
     auto old = std::make_shared<PersistentGateRecognizer>(std::move(initial.recognizer), clear);
     pipeline.setRecognizerForTest(old);
     if (clear) pipeline.requestClearDb(); else pipeline.requestEnroll("synthetic_old_request");
     pipeline.injectFrameForTest(image);
     if (!old->waitEntered()) { old->go(); pipeline.shutdown(); return false; }
-    const bool mutationProtected = rk_win::FramePipelineTestAccess::databaseMutationHeld(pipeline);
+    const bool mutationProtected = vf_service::FramePipelineTestAccess::databaseMutationHeld(pipeline);
     std::atomic<bool> reloadDone{false}, reloadOk{false};
     std::thread reload([&] { reloadOk = pipeline.reloadRuntime(cfg); reloadDone = true; });
     // 有锁时正向确认重载已进入生命周期边界，再放旧保存；缺锁时先让候选读库完成，确定制造旧覆盖。
     const bool synchronized = waitUntil([&] {
-        return mutationProtected ? rk_win::FramePipelineTestAccess::lifecycleHeld(pipeline) : reloadDone.load();
+        return mutationProtected ? vf_service::FramePipelineTestAccess::lifecycleHeld(pipeline) : reloadDone.load();
     }, 5000);
     // 进入生命周期边界后，重载还必须被在途数据库变更挡在候选整库 load 之前：若它能在放行旧保存
     // 之前跑完，就说明"候选 load 与在途 saveDb 互斥"不成立（候选会读到旧快照）。用有界负向等待
@@ -1269,7 +1269,7 @@ bool reloadOrdersPersistentMutation(bool clear) {
     std::uint64_t after = 0;
     const bool processed = pipeline.waitFacesSeqChanged(before, 5000, after);
     pipeline.shutdown();
-    rk_win::FaceDatabase reopened;
+    vf_service::FaceDatabase reopened;
     const auto path = storage.dir / "face_spaces" / std::string(64, 'a') / "faces.db";
     const bool loaded = reopened.load(path);
     const bool oldCorrect = clear ? !reopened.hasPerson("synthetic_to_clear") : reopened.hasPerson("synthetic_old_request");

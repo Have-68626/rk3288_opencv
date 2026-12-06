@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include <opencv2/core.hpp>
 #include <functional>
 #include <vector>
@@ -6,7 +8,7 @@
 
 #include "rk_win/FrameProcessor.h"
 
-namespace rk_win {
+namespace vf_service {
 
 // 前向声明（定义分别在 FramePipeline.h / StructuredLogger.h）
 struct RenderState;
@@ -38,4 +40,4 @@ private:
     FacesCallback facesCb_;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

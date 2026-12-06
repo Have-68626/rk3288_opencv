@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "Compat.h"
 
@@ -7,7 +9,7 @@
 #include <string>
 #include <system_error>
 
-namespace rk_win {
+namespace vf_service {
 
 // 轮转档位的**代数收缩清理**：删除形如 `<current>.<N>`（N 全为十进制数字）且 `N > maxRollFiles`
 // 的既有档位，返回实际删除个数。
@@ -102,4 +104,4 @@ inline int pruneShrunkGenerations(const std::filesystem::path& current, int maxR
     return removed;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

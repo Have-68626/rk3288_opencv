@@ -14,7 +14,7 @@
 #include "ScopedFd.h"
 #endif
 
-namespace rk_win::platform {
+namespace vf_service::platform {
 namespace {
 
 #ifdef _WIN32
@@ -236,4 +236,4 @@ std::string utf8FromWide(std::wstring_view wide) {
 #endif
 }
 
-}  // namespace rk_win::platform
+}  // namespace vf_service::platform

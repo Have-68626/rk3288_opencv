@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 // 跨平台相机采集抽象：FramePipeline 只依赖本接口，具体实现按平台注入
 // （Windows：MfCamera；Linux：V4L2 / OpenCV VideoCapture）。
@@ -11,15 +13,15 @@
 
 #include "StructuredLogger.h"
 
-#ifndef RK_WIN_HAS_OPENCV
+#ifndef VF_SERVICE_HAS_OPENCV
 #if __has_include(<opencv2/core.hpp>)
-#define RK_WIN_HAS_OPENCV 1
+#define VF_SERVICE_HAS_OPENCV 1
 #else
-#define RK_WIN_HAS_OPENCV 0
+#define VF_SERVICE_HAS_OPENCV 0
 #endif
 #endif
 
-#if RK_WIN_HAS_OPENCV
+#if VF_SERVICE_HAS_OPENCV
 #include <opencv2/core.hpp>
 #else
 namespace cv {
@@ -27,7 +29,7 @@ struct Mat;
 }
 #endif
 
-namespace rk_win {
+namespace vf_service {
 
 struct CameraFormat {
     int width = 0;
@@ -66,4 +68,4 @@ public:
 std::unique_ptr<ICameraSource> createCameraSource();
 std::vector<CameraDevice> enumerateCameraDevices();
 
-}  // namespace rk_win
+}  // namespace vf_service

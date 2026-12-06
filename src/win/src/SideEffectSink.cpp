@@ -9,7 +9,7 @@
 #include <cmath>
 #include <string>
 
-namespace rk_win {
+namespace vf_service {
 
 // ──────────────────────────────────────────────
 // 内部辅助：DetectMatch → FaceMatch
@@ -136,4 +136,4 @@ void SideEffectSink::drawFacesOverlay(cv::Mat& draw, const std::vector<DetectMat
     }
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

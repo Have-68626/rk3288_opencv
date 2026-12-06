@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "IRecognizer.h"
 #include "FaceDatabase.h"
@@ -10,7 +12,7 @@
 
 class FaceSearchLinearIndex;
 
-namespace rk_win {
+namespace vf_service {
 
 // Windows 的配置入口复用核心模型装配，模板持久化仍沿用 DPAPI 保护的加密数据库。
 class ProfileWinRecognizer final : public IRecognizer {
@@ -47,4 +49,4 @@ private:
     std::shared_ptr<const FaceSearchLinearIndex> index_;
 };
 
-} // namespace rk_win
+} // namespace vf_service

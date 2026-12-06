@@ -11,7 +11,7 @@
 #include <cmath>
 #include <numeric>
 
-using namespace rk_win;
+using namespace vf_service;
 
 int main(int argc, char** argv) {
     int iterations = 1000, warmup = 0;

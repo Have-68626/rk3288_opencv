@@ -2,6 +2,7 @@
 #include "rk_win/WinJsonConfigInternal.h"
 
 #include "AccelerationContract.h"
+#include "NativeLog.h"
 #include "rk_win/JsonLite.h"
 #include "rk_win/Platform.h"
 #include "rk_win/WinCrypto.h"
@@ -19,14 +20,16 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <optional>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
-[[maybe_unused]] constexpr const wchar_t* kProductNameW = L"rk_wcfr"; // Reserved for future visible product/app name
-constexpr const wchar_t* kConfigDirNameW = L"rk_wcfr";                // Internal identifier for local filesystem paths
+[[maybe_unused]] constexpr const wchar_t* kProductNameW = L"vf_service"; // Reserved for future visible product/app name
+constexpr const wchar_t* kConfigDirNameW = L"vf_service";                // Internal identifier for local filesystem paths
+constexpr const wchar_t* kLegacyConfigDirNameW = L"rk_wcfr";             // M2-2b 旧目录只读回退（不迁移、不删除）
 constexpr int kInferenceIntervalDefaultMs = 150;
 constexpr int kInferenceIntervalMinMs = 80;
 constexpr int kInferenceIntervalMaxMs = 500;
@@ -44,7 +47,7 @@ WinJsonConfigStore::~WinJsonConfigStore() {
 }
 
 std::filesystem::path WinJsonConfigStore::defaultConfigPath() {
-    const std::wstring envPath = getEnvW(L"RK_WCFR_CONFIG");
+    const std::wstring envPath = getEnvWFallback(L"VF_SERVICE_CONFIG", L"RK_WCFR_CONFIG");
     if (!envPath.empty()) {
         return std::filesystem::path(envPath);
     }
@@ -62,8 +65,22 @@ std::filesystem::path WinJsonConfigStore::defaultConfigPath() {
         base = home.empty() ? std::filesystem::current_path() : std::filesystem::path(home) / L".config";
     }
 #endif
-    base /= kConfigDirNameW;
-    return base / L"config.json";
+    const std::filesystem::path preferred = base / kConfigDirNameW / L"config.json";
+    std::error_code ec;
+    if (std::filesystem::exists(preferred, ec)) return preferred;
+
+    // M2-2b 兼容：旧目录存在且新目录尚无配置 ⇒ 继续原地读写旧路径（严禁自动迁移/删除旧密钥与模板库）。
+    ec.clear();
+    const std::filesystem::path legacy = base / kLegacyConfigDirNameW / L"config.json";
+    if (std::filesystem::exists(legacy, ec)) {
+        static std::once_flag logged;
+        std::call_once(logged, [] {
+            vflog::logInfo("Config", "defaultConfigPath",
+                           "检测到旧配置目录 rk_wcfr，原地继续使用（不自动迁移或删除旧密钥/模板数据库）");
+        });
+        return legacy;
+    }
+    return preferred;
 }
 
 std::filesystem::path WinJsonConfigStore::defaultKeyPath(const std::filesystem::path& cfgPath) {
@@ -564,7 +581,8 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
 
     // Apply environment variable overrides if present.
     //
-    // ⚠️ FACE-CONFIG-015 / FACE-CONFIG-017：下面这些 RK_WCFR_* 覆盖（本块 4 个）**只**改写返回的 cfgOut
+    // ⚠️ FACE-CONFIG-015 / FACE-CONFIG-017：下面这些环境覆盖（本块 4 个，VF_SERVICE_* 优先、
+    //   RK_WCFR_* 回退）**只**改写返回的 cfgOut
     //   （= 内存 cfg_ 的事实源），**不再**进入落盘产物——落盘侧一律用上面那份 env-free 快照。
     //   · FACE-CONFIG-015（原「已知不对称、本轮不修」的登记）**已由 FACE-CONFIG-017 的上述方案闭合**：
     //     曾存在的缺口是「序列化侧只看到 env 覆盖后的 cfg、无法回退」⇒ 一次「热重载回滚写回」
@@ -575,10 +593,10 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
     //     config.json。A18 已给 loadConfigFromIniOrDefault 增开可选出参 envFreeOut，initialize 的 INI 分支改用该
     //     env-free 来源快照序列化（见 initialize 内 `AppConfig envFreeIni; loadConfigFromIniOrDefault(&envFreeIni);`）。
     //   详见 docs/guides/windows-service/config.md。
-    const std::wstring envModel = getEnvW(L"RK_WCFR_DNN_MODEL");
-    const std::wstring envConfig = getEnvW(L"RK_WCFR_DNN_CONFIG");
-    const std::wstring envPort = getEnvW(L"RK_WCFR_HTTP_PORT");
-    const std::wstring envUrl = getEnvW(L"RK_WCFR_POST_URL");
+    const std::wstring envModel = getEnvWFallback(L"VF_SERVICE_DNN_MODEL", L"RK_WCFR_DNN_MODEL");
+    const std::wstring envConfig = getEnvWFallback(L"VF_SERVICE_DNN_CONFIG", L"RK_WCFR_DNN_CONFIG");
+    const std::wstring envPort = getEnvWFallback(L"VF_SERVICE_HTTP_PORT", L"RK_WCFR_HTTP_PORT");
+    const std::wstring envUrl = getEnvWFallback(L"VF_SERVICE_POST_URL", L"RK_WCFR_POST_URL");
 
     if (!envModel.empty()) cfg.dnn.modelPath = resolvePathFromExeDir(envModel);
     if (!envConfig.empty()) cfg.dnn.configPath = resolvePathFromExeDir(envConfig);
@@ -1598,4 +1616,4 @@ void WinJsonConfigStore::stopWatching() {
     if (watchThread_.joinable()) watchThread_.join();
 }
 
-}  // namespace rk_win
+}  // namespace vf_service
