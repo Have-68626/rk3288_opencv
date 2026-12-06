@@ -80,7 +80,7 @@ bool test_arcwin_selfcheck_positive_control() {
         std::cerr << "[arcwin_selfcheck] " << p.why << std::endl;
         return false;
     }
-    rk_win::ArcFaceWinRecognizer rec;
+    vf_service::ArcFaceWinRecognizer rec;
     if (!rec.initialize(p.cascade.string(), p.dbPath, p.okModel.string(), 60, 0.45)) {
         std::cerr << "[arcwin_selfcheck] 阳性对照失败：initialize 未成功。`initialize` 有四个失败出口，"
                      "本用例无法区分是哪一个 —— ① cascade 加载失败（该出口**无本类自带诊断**，"
@@ -100,7 +100,7 @@ bool test_arcwin_selfcheck_rejects_dim_mismatch() {
         std::cerr << "[arcwin_selfcheck] " << p.why << std::endl;
         return false;
     }
-    rk_win::ArcFaceWinRecognizer rec;
+    vf_service::ArcFaceWinRecognizer rec;
     if (rec.initialize(p.cascade.string(), p.dbPath, p.dimMismatchModel.string(), 60, 0.45)) {
         std::cerr << "[arcwin_selfcheck] 自检未拦住「输出维度不是 512」的模型 —— "
                      "删掉 initialize() 的自检块会让本用例变红，故此处红即该块缺失或失效" << std::endl;
@@ -116,7 +116,7 @@ bool test_arcwin_selfcheck_rejects_unknown_input_blob() {
         std::cerr << "[arcwin_selfcheck] " << p.why << std::endl;
         return false;
     }
-    rk_win::ArcFaceWinRecognizer rec;
+    vf_service::ArcFaceWinRecognizer rec;
     rec.setNodeNames("nonexistent_blob_xyz", "");
     if (rec.initialize(p.cascade.string(), p.dbPath, p.okModel.string(), 60, 0.45)) {
         std::cerr << "[arcwin_selfcheck] 自检未拦住不存在的输入 blob 名 —— 同上，红即自检块缺失或失效"

@@ -1,8 +1,8 @@
 // tests/win/test_log_rotation.cpp
 //
 // 本批（日志轮转两件套）的判别用例。两组互相独立的被测面：
-//   A. rk_win::pruneShrunkGenerations —— 纯文件系统原语（src/win/include/rk_win/LogRotation.h）
-//   B. rk_win::StructuredLogger 轮转（src/win/src/StructuredLogger.cpp）
+//   A. vf_service::pruneShrunkGenerations —— 纯文件系统原语（src/win/include/rk_win/LogRotation.h）
+//   B. vf_service::StructuredLogger 轮转（src/win/src/StructuredLogger.cpp）
 // EventLogger 的**代数收缩清理**面在 tests/win/test_event_logger.cpp 内追加（复用其 TempLogDir /
 // pathExists，勿在此重复定义）。
 //
@@ -90,8 +90,8 @@ std::string firstLineOf(const std::string& content) {
 
 // 造一条可控尺寸的帧日志：以 errorMessage（长串）把单条记录撑到 maxBytes 之上，使「每次写入
 // 都触发轮转」这一前提成立；cameraName 承载 PRE/POST 标记（见 B3），用于区分轮转前后内容。
-rk_win::FrameLogEntry makeFrameEntry(const std::string& cameraName, const std::string& errorMessage) {
-    rk_win::FrameLogEntry e;
+vf_service::FrameLogEntry makeFrameEntry(const std::string& cameraName, const std::string& errorMessage) {
+    vf_service::FrameLogEntry e;
     e.tsIso8601 = "2026-01-01T00:00:00.000";
     e.cameraName = cameraName;
     e.cameraId = "0";
@@ -121,7 +121,7 @@ bool test_prune_shrunk_generations_removes_excess() {
         writeFile(dir / ("x.log." + std::to_string(i)), "g" + std::to_string(i));
     }
 
-    const int removed = rk_win::pruneShrunkGenerations(cur, 3);
+    const int removed = vf_service::pruneShrunkGenerations(cur, 3);
     if (removed != 3) {
         std::cerr << "[prune_removes_excess] 返回 " << removed << "，期望 3" << std::endl;
         return false;
@@ -153,7 +153,7 @@ bool test_prune_shrunk_generations_spares_current() {
     if (!writeFile(cur, "current-body")) return false;
     if (!writeFile(dir / "x.log.1", "g1")) return false;
 
-    const int removed = rk_win::pruneShrunkGenerations(cur, 1);
+    const int removed = vf_service::pruneShrunkGenerations(cur, 1);
     if (removed != 0) {
         std::cerr << "[prune_spares_current] 返回 " << removed << "，期望 0（无 N > 1 的档位）" << std::endl;
         return false;
@@ -193,7 +193,7 @@ bool test_prune_shrunk_generations_spares_foreign_suffixes() {
 
     const int caps[] = {0, 1};
     for (int cap : caps) {
-        rk_win::pruneShrunkGenerations(cur, cap);
+        vf_service::pruneShrunkGenerations(cur, cap);
         for (const std::string& n : foreign) {
             if (!pathExists(dir / n)) {
                 std::cerr << "[prune_spares_foreign] maxRollFiles=" << cap << " 误删干扰项 " << n
@@ -218,7 +218,7 @@ bool test_prune_shrunk_generations_noop_when_disabled() {
 
     const int caps[] = {0, -1};
     for (int cap : caps) {
-        const int removed = rk_win::pruneShrunkGenerations(cur, cap);
+        const int removed = vf_service::pruneShrunkGenerations(cur, cap);
         if (removed != 0) {
             std::cerr << "[prune_disabled] maxRollFiles=" << cap << " 返回 " << removed
                       << "，期望 0（关闭轮转 ⇒ 不删任何既有档位）" << std::endl;
@@ -249,7 +249,7 @@ bool test_prune_shrunk_generations_noop_on_missing_dir() {
     const std::filesystem::path missing = dir / "no_such_subdir" / "x.log";
     int r1 = -1;
     try {
-        r1 = rk_win::pruneShrunkGenerations(missing, 1);
+        r1 = vf_service::pruneShrunkGenerations(missing, 1);
     } catch (const std::exception& ex) {
         std::cerr << "[prune_missing_dir] 目录不存在时抛异常：" << ex.what() << std::endl;
         return false;
@@ -263,7 +263,7 @@ bool test_prune_shrunk_generations_noop_on_missing_dir() {
     //      以免在 cwd 里误删同名档位（本用例只断言「不崩、返回 0」，不制造任何匹配文件）。
     int r2 = -1;
     try {
-        r2 = rk_win::pruneShrunkGenerations(std::filesystem::path("rk3288_prune_noparent_probe.log"), 3);
+        r2 = vf_service::pruneShrunkGenerations(std::filesystem::path("rk3288_prune_noparent_probe.log"), 3);
     } catch (const std::exception& ex) {
         std::cerr << "[prune_missing_dir] 无父目录路径时抛异常：" << ex.what() << std::endl;
         return false;
@@ -286,7 +286,7 @@ bool test_prune_shrunk_generations_count_is_exact() {
         writeFile(dir / ("x.log." + std::to_string(i)), "g");
     }
 
-    const int removed = rk_win::pruneShrunkGenerations(cur, 1);
+    const int removed = vf_service::pruneShrunkGenerations(cur, 1);
     if (removed != 5) {
         std::cerr << "[prune_count] 返回 " << removed << "，期望 5（.2 … .6 共 5 个超界档位）" << std::endl;
         return false;
@@ -306,7 +306,7 @@ bool test_prune_shrunk_generations_huge_suffix_no_throw() {
 
     int removed = -1;
     try {
-        removed = rk_win::pruneShrunkGenerations(cur, 1);
+        removed = vf_service::pruneShrunkGenerations(cur, 1);
     } catch (const std::exception& ex) {
         std::cerr << "[prune_huge_suffix] 抛异常：" << ex.what()
                   << "（实现刻意回避 std::stoi 的 out_of_range）" << std::endl;
@@ -344,7 +344,7 @@ bool test_structured_logger_rotates_and_caps_generations() {
 
     const std::uint64_t maxBytes = 100;  // 故意小于单条记录 ⇒ 首条之后每次写入都触发轮转
     const int maxRollFiles = 2;
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, maxBytes, maxRollFiles)) return false;
 
     const std::string marker(200, 'x');
@@ -400,7 +400,7 @@ bool test_structured_logger_no_rotation_when_max_bytes_zero() {
     const std::filesystem::path dir = tmp.path();
     const std::filesystem::path jsonl = dir / "recognition.jsonl";
 
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 0, 5)) return false;
 
     const std::string marker(200, 'x');
@@ -446,7 +446,7 @@ bool test_structured_logger_write_handle_follows_current() {
 
     const std::uint64_t maxBytes = 100;  // 小于单条 ⇒ 每次写入都触发轮转
     const int maxRollFiles = 3;
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, maxBytes, maxRollFiles)) return false;
 
     const std::string pad(200, 'x');
@@ -510,7 +510,7 @@ bool test_structured_logger_open_rolls_oversized_cold_start() {
     if (!writeFile(csv, std::string(500, 'c'))) return false;
     if (!writeFile(jsonl, std::string(500, 'j'))) return false;
 
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 100, 2)) return false;  // 只 open，不 append
 
     const std::filesystem::path csv1 = dir / "recognition.csv.1";
@@ -550,7 +550,7 @@ bool test_structured_logger_open_rolls_oversized_cold_start() {
 bool test_structured_logger_open_is_idempotent() {
     TempLogDir tmp("structured_idempotent");
     const std::filesystem::path dir = tmp.path();
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 100, 2)) return false;
     if (!log.open(dir, 100, 2)) {
         std::cerr << "[structured_idempotent] 第二次 open(同一目录) 返回 false——旧句柄未断开"
@@ -586,10 +586,10 @@ bool test_structured_logger_header_preserved_across_open_rotation() {
     const std::filesystem::path csv = dir / "recognition.csv";
     if (!writeFile(csv, std::string(500, 'c'))) return false;  // 超限文件 ⇒ open 时冷启动轮转
 
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 100, 2)) return false;
 
-    rk_win::FrameLogEntry e = makeFrameEntry("cam", std::string(200, 'x'));
+    vf_service::FrameLogEntry e = makeFrameEntry("cam", std::string(200, 'x'));
     e.tsIso8601 = "TS_MARKER";  // 数据行首列；若表头丢了，首行会以它开头
     log.append(e);
 
@@ -616,7 +616,7 @@ bool test_structured_logger_header_preserved_across_append_rotation() {
     const std::filesystem::path dir = tmp.path();
     const std::filesystem::path csv = dir / "recognition.csv";
 
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 100, 2)) return false;  // 上限 100B ⇒ 第一条写入后必然超限
 
     // 第 1 条：open 后文件为空 ⇒ headerWritten_ 为 false ⇒ 本条写入时补表头。
@@ -631,7 +631,7 @@ bool test_structured_logger_header_preserved_across_append_rotation() {
     }
 
     // 第 2 条：进入 append 时已超限 ⇒ 触发轮转（当前文件改名走、重开成空文件）⇒ 必须重新补表头。
-    rk_win::FrameLogEntry e = makeFrameEntry("cam", std::string(200, 'x'));
+    vf_service::FrameLogEntry e = makeFrameEntry("cam", std::string(200, 'x'));
     e.tsIso8601 = "TS_MARKER";  // 数据行首列；若表头丢了，首行会以它开头
     log.append(e);
 
@@ -654,7 +654,7 @@ bool test_structured_logger_open_prunes_shrunk_generations() {
         writeFile(dir / ("recognition.jsonl." + std::to_string(i)), "g");
     }
 
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 1ULL << 30, 2)) return false;  // maxBytes 极大 ⇒ 本用例只观察代数收缩
 
     for (int i = 1; i <= 2; ++i) {
@@ -694,7 +694,7 @@ bool test_structured_logger_rename_failure_does_not_reset_header() {
     const std::filesystem::path csv = dir / "recognition.csv";
     const std::filesystem::path gen1 = dir / "recognition.csv.1";
 
-    rk_win::StructuredLogger log;
+    vf_service::StructuredLogger log;
     if (!log.open(dir, 100, 2)) return false;
 
     // ① 阶段 A：正常写一条 ⇒ 当前 CSV 含恰一个表头，且已超限（下一条进入时必触发轮转）。
@@ -715,7 +715,7 @@ bool test_structured_logger_rename_failure_does_not_reset_header() {
     }
 
     // ③ 阶段 C：再写一条 ⇒ 触发注定失败的轮转。
-    rk_win::FrameLogEntry e = makeFrameEntry("cam", pad);
+    vf_service::FrameLogEntry e = makeFrameEntry("cam", pad);
     e.tsIso8601 = "TS_MARKER";
     log.append(e);
     lock.close();
@@ -762,7 +762,7 @@ bool test_structured_logger_reopen_recovers_and_paths_independent() {
     std::error_code ec;
     if (!std::filesystem::create_directories(csvPath, ec)) return false;
 
-    rk_win::StructuredLogger logger;
+    vf_service::StructuredLogger logger;
     // open() 会因 csv 打不开而返回 false —— 那是**预期状态**，不是用例失败；jsonl 应当已打开。
     (void)logger.open(dir, /*maxBytes=*/0, /*maxRollFiles=*/0);  // 关闭轮转，聚焦「重开」语义
     if (!pathExists(dir / "recognition.jsonl")) return false;    // 前置锚：jsonl 那一路必须已建立
@@ -828,7 +828,7 @@ bool test_structured_logger_reopen_windows_are_per_path() {
     if (!std::filesystem::create_directories(csvPath, ec)) return false;    // 占位：csv 必打不开
     if (!std::filesystem::create_directories(jsonlPath, ec)) return false;  // 占位：jsonl 必打不开
     {
-        rk_win::StructuredLogger logger;
+        vf_service::StructuredLogger logger;
         // 前提锚：两路都打不开 ⇒ open 返回 false ⇒ 两流均关闭、两窗口均空（open 不设窗口）。
         if (logger.open(dir, /*maxBytes=*/0, /*maxRollFiles=*/0)) {
             std::cerr << "[reopen_windows_per_path] 段①前提不成立：两路同名目录占位下 open() 竟返回 true"
@@ -853,7 +853,7 @@ bool test_structured_logger_reopen_windows_are_per_path() {
     // ── 段②：jsonl 失败不得挡住 csv（反向）──
     if (!std::filesystem::create_directories(jsonlPath, ec)) return false;  // 只占位 jsonl
     {
-        rk_win::StructuredLogger logger;
+        vf_service::StructuredLogger logger;
         // csv 可打开、jsonl 打不开（jsonl 窗口仍空）。
         (void)logger.open(dir, /*maxBytes=*/0, /*maxRollFiles=*/0);
         logger.append(makeFrameEntry("REV1", "x"));  // jsonl 尝试→失败（设 jsonl 窗口）；csv 正常写
@@ -897,14 +897,14 @@ bool test_structured_logger_reopen_windows_are_per_path() {
 bool test_structured_logger_masks_person_id() {
     TempLogDir tmp("mask_person_id");
     const std::filesystem::path dir = tmp.path();
-    rk_win::StructuredLogger lg;
+    vf_service::StructuredLogger lg;
     if (!lg.open(dir, 0, 0)) return false;  // 关闭轮转，专注掩码
 
-    rk_win::FrameLogEntry e = makeFrameEntry("cam", "ok");
-    rk_win::FaceLogEntry f1; f1.personId = "test_person_001"; f1.confidence = 0.9; f1.distance = 0.2;
-    rk_win::FaceLogEntry f2; f2.personId = "test_person_002"; f2.confidence = 0.8; f2.distance = 0.3;
-    rk_win::FaceLogEntry f3; f3.personId = "Unknown";        f3.confidence = 0.5;
-    rk_win::FaceLogEntry f4; f4.personId = "";               // 空身份
+    vf_service::FrameLogEntry e = makeFrameEntry("cam", "ok");
+    vf_service::FaceLogEntry f1; f1.personId = "test_person_001"; f1.confidence = 0.9; f1.distance = 0.2;
+    vf_service::FaceLogEntry f2; f2.personId = "test_person_002"; f2.confidence = 0.8; f2.distance = 0.3;
+    vf_service::FaceLogEntry f3; f3.personId = "Unknown";        f3.confidence = 0.5;
+    vf_service::FaceLogEntry f4; f4.personId = "";               // 空身份
     e.faces = {f1, f2, f3, f4};
     lg.append(e);
     lg.close();

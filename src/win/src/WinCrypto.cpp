@@ -20,7 +20,7 @@
 #include <openssl/rand.h>
 #endif
 
-namespace rk_win {
+namespace vf_service {
 
 #if defined(RK_ENABLE_TEST_SEAMS)
 namespace {
@@ -514,5 +514,5 @@ void aes256gcmClearNonceForTesting() {
 }
 #endif
 
-}  // namespace rk_win
+}  // namespace vf_service
 

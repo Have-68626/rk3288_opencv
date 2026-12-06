@@ -1,8 +1,10 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include <string>
 #include "JsonLite.h"
 
-namespace rk_win {
+namespace vf_service {
 
 // JSON Schema 校验器 — 提取自 WinJsonConfig
 //
@@ -21,4 +23,4 @@ public:
     static JsonValue buildEncryptedStringSchema();
 };
 
-} // namespace rk_win
+} // namespace vf_service

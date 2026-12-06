@@ -10,7 +10,7 @@ using namespace rk_core;
 #include <cmath>
 #include <limits>
 
-namespace rk_win {
+namespace vf_service {
 
 bool ArcFaceWinRecognizer::initialize(const std::string& cascadePath, const std::filesystem::path& dbPath,
                                        const std::string& arcFaceModelPath, int minFaceSizePx, double identifyThreshold) {
@@ -269,4 +269,4 @@ std::vector<std::string> ArcFaceWinRecognizer::personIds() const {
     return db_.listPersonIds();
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

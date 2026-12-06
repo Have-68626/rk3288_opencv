@@ -8,7 +8,7 @@ bool test_config_put_bumps_generation() {
     const auto dir = makeTempDir("put_gen");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -25,7 +25,7 @@ bool test_config_external_write_bumps_generation_once() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -75,7 +75,7 @@ bool test_config_reload_retries_after_read_failure_without_mtime_change() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -122,7 +122,7 @@ bool test_config_put_and_external_each_consumed_once() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -157,17 +157,17 @@ bool test_config_default_serialization_passes_schema() {
     const auto dir = makeTempDir("default_schema");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
     const std::string json = store.currentRedactedJsonPretty();
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(json, doc, perr)) return false;
+    if (!vf_service::parseJson(json, doc, perr)) return false;
     std::string schemaErr;
-    return rk_win::JsonSchemaValidator::validate(
-        rk_win::JsonSchemaValidator::buildSettingsDocSchema(), doc, &schemaErr);
+    return vf_service::JsonSchemaValidator::validate(
+        vf_service::JsonSchemaValidator::buildSettingsDocSchema(), doc, &schemaErr);
 }
 
 // 每个单字段 PUT（各对象一个代表性字段）应通过自身 schema（updateFromJsonBody 内校验）。
@@ -176,7 +176,7 @@ bool test_config_each_single_field_put_passes_schema() {
     const auto dir = makeTempDir("single_field_schema");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -219,7 +219,7 @@ bool test_config_roundtrip_and_schema_alignment() {
     const auto dir = makeTempDir("roundtrip_alignment");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -233,11 +233,11 @@ bool test_config_roundtrip_and_schema_alignment() {
     if (json1 != json2) return false;
 
     // 2) 逐字段对拍：序列化输出字段树与运行时 schema 的段集/字段集双向一致
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(json2, doc, perr) || !doc.isObject()) return false;
-    const rk_win::JsonValue schema = rk_win::JsonSchemaValidator::buildSettingsDocSchema();
-    const rk_win::JsonValue* schemaProps = schema.find("properties");
+    if (!vf_service::parseJson(json2, doc, perr) || !doc.isObject()) return false;
+    const vf_service::JsonValue schema = vf_service::JsonSchemaValidator::buildSettingsDocSchema();
+    const vf_service::JsonValue* schemaProps = schema.find("properties");
     if (!schemaProps || !schemaProps->isObject()) return false;
 
     // 段集一致：doc 顶层键集合 == schema.properties 键集合
@@ -250,7 +250,7 @@ bool test_config_roundtrip_and_schema_alignment() {
     // 每段字段集一致：schema 声明为 object 且带 properties 的段，doc 段字段集必须相同
     for (const auto& [k, v] : schemaProps->o) {
         if (!v.isObject()) continue;
-        const rk_win::JsonValue* sp = v.find("properties");
+        const vf_service::JsonValue* sp = v.find("properties");
         if (!sp || !sp->isObject()) continue;  // schemaVersion 等标量段跳过
         const auto it = doc.o.find(k);
         if (it == doc.o.end() || !it->second.isObject()) return false;  // schema 段必须被序列化
@@ -283,7 +283,7 @@ bool test_config_masked_echo_preserves_real_value() {
     const auto dir = makeTempDir("masked_echo");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -335,7 +335,7 @@ bool test_config_empty_post_url_round_trips_and_survives_reload() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -358,7 +358,7 @@ bool test_config_empty_post_url_round_trips_and_survives_reload() {
 
     // ② + ④：**新实例**读同一份落盘 config.json ⇒ 完整覆盖「空明文加密 → base64Encode(空) → 解密还原」
     // 与「键存在且为空串 ⇒ 保留空串」。
-    rk_win::WinJsonConfigStore reloaded;
+    vf_service::WinJsonConfigStore reloaded;
     std::string warn2;
     reloaded.initialize(warn2);
     if (!reloaded.current().poster.postUrl.empty()) {
@@ -396,7 +396,7 @@ bool test_config_disk_write_excludes_env_overrides() {
     ConfigEnvGuard env(dir / "config.json");
     const auto cfgPath = dir / "config.json";
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 
@@ -418,12 +418,12 @@ bool test_config_disk_write_excludes_env_overrides() {
 
     std::string disk;  // ② 磁盘为 env-free（= 用户哨兵 12345，非 env 值、也非默认值）
     if (!readAllText(cfgPath, disk)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(disk, doc, perr) || !doc.isObject()) return false;
-    const rk_win::JsonValue* http = doc.find("http");
+    if (!vf_service::parseJson(disk, doc, perr) || !doc.isObject()) return false;
+    const vf_service::JsonValue* http = doc.find("http");
     if (!http || !http->isObject()) return false;
-    const rk_win::JsonValue* pv = http->find("port");
+    const vf_service::JsonValue* pv = http->find("port");
     if (!pv || !pv->isNumber()) return false;
     const int diskPort = static_cast<int>(pv->n);
 
@@ -448,7 +448,7 @@ bool test_config_rollback_write_excludes_env_overrides() {
     ConfigEnvGuard env(dir / "config.json");
     const auto cfgPath = dir / "config.json";
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 
@@ -468,13 +468,13 @@ bool test_config_rollback_write_excludes_env_overrides() {
     // 触发回滚：把 config.json 改成「JSON 可解析但被 schema 拒」的内容。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["minFaceSizePx"] = rk_win::JsonValue::makeString("80");  // 期望 number ⇒ schema 拒
-    if (!writeAllText(cfgPath, rk_win::toJsonString(doc, true))) return false;
+    rec->o["minFaceSizePx"] = vf_service::JsonValue::makeString("80");  // 期望 number ⇒ schema 拒
+    if (!writeAllText(cfgPath, vf_service::toJsonString(doc, true))) return false;
     if (!bumpMtimePlus2s(cfgPath)) return false;
 
     bool applied = true;
@@ -486,12 +486,12 @@ bool test_config_rollback_write_excludes_env_overrides() {
     // 回滚写回的 config.json 必须为 env-free（http.port == 12345，而非 env 值 39999、也非默认值）。
     std::string back;
     if (!readAllText(cfgPath, back)) return false;
-    rk_win::JsonValue backDoc;
+    vf_service::JsonValue backDoc;
     std::string berr;
-    if (!rk_win::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
-    const rk_win::JsonValue* http = backDoc.find("http");
+    if (!vf_service::parseJson(back, backDoc, berr) || !backDoc.isObject()) return false;
+    const vf_service::JsonValue* http = backDoc.find("http");
     if (!http || !http->isObject()) return false;
-    const rk_win::JsonValue* pv = http->find("port");
+    const vf_service::JsonValue* pv = http->find("port");
     if (!pv || !pv->isNumber()) return false;
     return static_cast<int>(pv->n) == kUserPort;  // 修复前 == 39999（env 被写回）⇒ 红
 }
@@ -514,7 +514,7 @@ bool test_config_rotate_write_excludes_env_overrides() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
 
@@ -540,12 +540,12 @@ bool test_config_rotate_write_excludes_env_overrides() {
 
     std::string disk;
     if (!readAllText(cfgPath, disk)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(disk, doc, perr) || !doc.isObject()) return false;
-    const rk_win::JsonValue* http = doc.find("http");
+    if (!vf_service::parseJson(disk, doc, perr) || !doc.isObject()) return false;
+    const vf_service::JsonValue* http = doc.find("http");
     if (!http || !http->isObject()) return false;
-    const rk_win::JsonValue* pv = http->find("port");
+    const vf_service::JsonValue* pv = http->find("port");
     if (!pv || !pv->isNumber()) return false;
     return static_cast<int>(pv->n) == kUserPort;  // rotate 落盘若用 cfg_ ⇒ 39999 ⇒ 红
 }
@@ -568,7 +568,7 @@ bool test_config_migration_write_excludes_env_overrides() {
     ConfigEnvGuard env(cfgPath);
 
     // seed：落默认配置，再经 PUT 指到旧 cascade 路径 + 非默认 port。
-    rk_win::WinJsonConfigStore seed;
+    vf_service::WinJsonConfigStore seed;
     std::string w;
     if (!seed.initialize(w)) return false;
     if (!seed.updateFromJsonBody(
@@ -580,12 +580,12 @@ bool test_config_migration_write_excludes_env_overrides() {
     {
         std::string txt;
         if (!readAllText(cfgPath, txt)) return false;
-        rk_win::JsonValue doc;
+        vf_service::JsonValue doc;
         std::string perr;
-        if (!rk_win::parseJson(txt, doc, perr) || !doc.isObject()) return false;
-        const rk_win::JsonValue* rec = doc.find("recognition");
+        if (!vf_service::parseJson(txt, doc, perr) || !doc.isObject()) return false;
+        const vf_service::JsonValue* rec = doc.find("recognition");
         if (!rec || !rec->isObject()) return false;
-        const rk_win::JsonValue* cp = rec->find("cascadePath");
+        const vf_service::JsonValue* cp = rec->find("cascadePath");
         if (!cp || !cp->isString() || cp->s.empty()) return false;
         if (std::filesystem::exists(cp->s)) return false;  // 场景前提：旧文件确实不存在
     }
@@ -593,7 +593,7 @@ bool test_config_migration_write_excludes_env_overrides() {
     constexpr int kEnvPort = 39999;
     if (kEnvPort == 12345) return false;
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", L"39999");
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", nullptr);
@@ -604,12 +604,12 @@ bool test_config_migration_write_excludes_env_overrides() {
 
     std::string disk;
     if (!readAllText(cfgPath, disk)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(disk, doc, perr) || !doc.isObject()) return false;
-    const rk_win::JsonValue* http = doc.find("http");
+    if (!vf_service::parseJson(disk, doc, perr) || !doc.isObject()) return false;
+    const vf_service::JsonValue* http = doc.find("http");
     if (!http || !http->isObject()) return false;
-    const rk_win::JsonValue* pv = http->find("port");
+    const vf_service::JsonValue* pv = http->find("port");
     if (!pv || !pv->isNumber()) return false;
 
     // FACE-CONFIG-017 判别锚：迁移落盘取自 **envFree 快照**（buildSettingsJson(envFree, ...)）。
@@ -617,9 +617,9 @@ bool test_config_migration_write_excludes_env_overrides() {
     //   **未迁移的旧路径**（tests/data/…，该文件不存在）⇒ 磁盘写回旧路径；而 cfg 在迁移分支已改指
     //   assets 路径、经 store.current() 可见 ⇒ 二者不一致 ⇒ 红。
     //   断言「磁盘 cascadePath == 内存迁移后 cascadePath」——取内存真值比对，不复抄常量。
-    const rk_win::JsonValue* rec = doc.find("recognition");
+    const vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    const rk_win::JsonValue* dv = rec->find("cascadePath");
+    const vf_service::JsonValue* dv = rec->find("cascadePath");
     if (!dv || !dv->isString()) return false;
     if (dv->s != store.current().recognition.cascadePath.string()) return false;  // envFree 未同步 ⇒ 磁盘旧路径 ⇒ 红
 
@@ -643,14 +643,14 @@ bool test_config_initialize_lastgood_excludes_env_overrides() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore seed;
+    vf_service::WinJsonConfigStore seed;
     std::string w;
     if (!seed.initialize(w)) return false;
     if (!seed.updateFromJsonBody("{\"http\":{\"port\":12345}}").ok) return false;
 
     constexpr int kEnvPort = 39999;
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", L"39999");
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", nullptr);
@@ -662,12 +662,12 @@ bool test_config_initialize_lastgood_excludes_env_overrides() {
 
     std::string disk;
     if (!readAllText(cfgPath, disk)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(disk, doc, perr) || !doc.isObject()) return false;
-    const rk_win::JsonValue* http = doc.find("http");
+    if (!vf_service::parseJson(disk, doc, perr) || !doc.isObject()) return false;
+    const vf_service::JsonValue* http = doc.find("http");
     if (!http || !http->isObject()) return false;
-    const rk_win::JsonValue* pv = http->find("port");
+    const vf_service::JsonValue* pv = http->find("port");
     if (!pv || !pv->isNumber()) return false;
     return static_cast<int>(pv->n) == 12345;  // lastGood 若为 env-applied ⇒ 磁盘 39999 ⇒ 红
 }
@@ -689,7 +689,7 @@ bool test_config_reload_lastgood_excludes_env_overrides() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
     if (!store.updateFromJsonBody("{\"http\":{\"port\":12345}}").ok) return false;
@@ -699,13 +699,13 @@ bool test_config_reload_lastgood_excludes_env_overrides() {
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", L"39999");
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* cam = doc.find("camera");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* cam = doc.find("camera");
     if (!cam || !cam->isObject()) return false;
-    cam->o["width"] = rk_win::JsonValue::makeNumber(800);
-    if (!writeAllText(cfgPath, rk_win::toJsonString(doc, true))) return false;
+    cam->o["width"] = vf_service::JsonValue::makeNumber(800);
+    if (!writeAllText(cfgPath, vf_service::toJsonString(doc, true))) return false;
     if (!bumpMtimePlus2s(cfgPath)) return false;
 
     bool applied = false;
@@ -720,12 +720,12 @@ bool test_config_reload_lastgood_excludes_env_overrides() {
 
     std::string disk;
     if (!readAllText(cfgPath, disk)) return false;
-    rk_win::JsonValue ddoc;
+    vf_service::JsonValue ddoc;
     std::string derr;
-    if (!rk_win::parseJson(disk, ddoc, derr) || !ddoc.isObject()) return false;
-    const rk_win::JsonValue* http = ddoc.find("http");
+    if (!vf_service::parseJson(disk, ddoc, derr) || !ddoc.isObject()) return false;
+    const vf_service::JsonValue* http = ddoc.find("http");
     if (!http || !http->isObject()) return false;
-    const rk_win::JsonValue* pv = http->find("port");
+    const vf_service::JsonValue* pv = http->find("port");
     if (!pv || !pv->isNumber()) return false;
     return static_cast<int>(pv->n) == 12345;  // lastGood 若为 env-applied ⇒ 磁盘 39999 ⇒ 红
 }
@@ -742,7 +742,7 @@ bool test_config_second_initialize_resets_diagnostics() {
     const std::string bad = "{\"camera\": { \"fps\": 30 ";
     if (!writeAllText(cfgPath, bad)) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (!store.configRejectedOnLoad()) return false;
@@ -768,7 +768,7 @@ bool test_config_unknown_key_rejected() {
     const auto dir = makeTempDir("unknown_key_reject");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -779,13 +779,13 @@ bool test_config_unknown_key_rejected() {
 
     // (2) 直接对运行时 schema 喂合法默认文档 + 未知键。
     const std::string json = store.currentRedactedJsonPretty();
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(json, doc, perr) || !doc.isObject()) return false;
-    doc.o["bogusUnknownKey"] = rk_win::JsonValue::makeNumber(1);
+    if (!vf_service::parseJson(json, doc, perr) || !doc.isObject()) return false;
+    doc.o["bogusUnknownKey"] = vf_service::JsonValue::makeNumber(1);
     std::string schemaErr;
-    if (rk_win::JsonSchemaValidator::validate(
-            rk_win::JsonSchemaValidator::buildSettingsDocSchema(), doc, &schemaErr)) {
+    if (vf_service::JsonSchemaValidator::validate(
+            vf_service::JsonSchemaValidator::buildSettingsDocSchema(), doc, &schemaErr)) {
         return false;  // 未知键被接受 ⇒ 收束未生效
     }
     return !schemaErr.empty();  // 失败须可见
@@ -803,7 +803,7 @@ bool test_config_load_failure_writes_stderr() {
     const std::string bad = "{\"camera\": ";
     if (!writeAllText(cfgPath, bad)) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     std::string captured;
     {
@@ -832,13 +832,13 @@ bool test_config_healthy_load_silent_stderr() {
 
     // 先生成一份合法 config.json（首次 initialize 走默认值落盘；该次不在捕获区间内）。
     {
-        rk_win::WinJsonConfigStore seed;
+        vf_service::WinJsonConfigStore seed;
         std::string w;
         seed.initialize(w);
     }
     if (!std::filesystem::exists(cfgPath)) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     std::string captured;
     {
@@ -867,7 +867,7 @@ bool test_config_initialize_cleans_stale_rollback_tmp() {
 
     // 1) 先落盘一份合法配置（负对照载体之一）。
     {
-        rk_win::WinJsonConfigStore seed;
+        vf_service::WinJsonConfigStore seed;
         std::string w;
         seed.initialize(w);
     }
@@ -890,7 +890,7 @@ bool test_config_initialize_cleans_stale_rollback_tmp() {
     if (!std::filesystem::exists(rbTmp)) return false;  // 场景已构造（否则后续断言退化）
 
     // 3) initialize 必须清扫残留。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (std::filesystem::exists(rbTmp)) return false;   // ★ 残留未清 ⇒ 红
@@ -902,7 +902,7 @@ bool test_config_initialize_cleans_stale_rollback_tmp() {
     if (!std::filesystem::exists(bakFile)) return false;
     if (!std::filesystem::exists(corruptSample)) return false;
     if (!std::filesystem::exists(cfgTmp)) return false;
-    rk_win::WinJsonConfigStore store2;
+    vf_service::WinJsonConfigStore store2;
     std::string warn2;
     store2.initialize(warn2);
     if (!warn2.empty()) return false;
@@ -937,8 +937,8 @@ bool test_load_config_ini_env_free_snapshot() {
     SetEnvironmentVariableW(L"RK_WCFR_DNN_CONFIG", L"storage/models/env_only.pbtxt");
     SetEnvironmentVariableW(L"RK_WCFR_POST_URL", L"https://example.invalid/face-event-env");
 
-    rk_win::AppConfig envFree;
-    const rk_win::AppConfig applied = rk_win::loadConfigFromIniOrDefault(&envFree);
+    vf_service::AppConfig envFree;
+    const vf_service::AppConfig applied = vf_service::loadConfigFromIniOrDefault(&envFree);
     // 立即清理 env，避免断言失败时污染后续用例。
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", nullptr);
     SetEnvironmentVariableW(L"RK_WCFR_DNN_MODEL", nullptr);
@@ -947,18 +947,18 @@ bool test_load_config_ini_env_free_snapshot() {
 
     // 返回值 = env-applied。
     if (applied.http.port != 39999) return false;
-    if (applied.dnn.modelPath != rk_win::resolvePathFromExeDir(L"storage/models/env_only.pb")) return false;
-    if (applied.dnn.configPath != rk_win::resolvePathFromExeDir(L"storage/models/env_only.pbtxt")) return false;
+    if (applied.dnn.modelPath != vf_service::resolvePathFromExeDir(L"storage/models/env_only.pb")) return false;
+    if (applied.dnn.configPath != vf_service::resolvePathFromExeDir(L"storage/models/env_only.pbtxt")) return false;
     if (applied.poster.postUrl != "https://example.invalid/face-event-env") return false;
 
     // 快照 = INI 值（未受 env 影响，且路径经 resolvePathFromExeDir 解析）。
     if (envFree.http.port != 12345) return false;
-    if (envFree.dnn.modelPath != rk_win::resolvePathFromExeDir(L"storage/models/ini_only.pb")) return false;
-    if (envFree.dnn.configPath != rk_win::resolvePathFromExeDir(L"storage/models/ini_only.pbtxt")) return false;
+    if (envFree.dnn.modelPath != vf_service::resolvePathFromExeDir(L"storage/models/ini_only.pb")) return false;
+    if (envFree.dnn.configPath != vf_service::resolvePathFromExeDir(L"storage/models/ini_only.pbtxt")) return false;
     if (envFree.poster.postUrl != "https://example.invalid/face-event-ini") return false;
 
     // 向后兼容：无参调用仍可用（默认 nullptr）；env 已清 ⇒ 取 INI 值（RK_WCFR_CONFIG 仍在作用域内）。
-    const rk_win::AppConfig noArg = rk_win::loadConfigFromIniOrDefault();
+    const vf_service::AppConfig noArg = vf_service::loadConfigFromIniOrDefault();
     if (noArg.http.port != 12345) return false;
     return true;
 }
@@ -986,7 +986,7 @@ bool test_initialize_ini_branch_writes_env_free() {
     SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", L"39999");
     SetEnvironmentVariableW(L"RK_WCFR_POST_URL", L"https://example.invalid/face-event-env");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     if (!store.initialize(warn)) return false;
     SetEnvironmentVariableW(L"RK_WCFR_DNN_MODEL", nullptr);
@@ -996,29 +996,29 @@ bool test_initialize_ini_branch_writes_env_free() {
     if (store.configRejectedOnLoad()) return false;
     // 内存 = env-applied。
     if (store.current().http.port != 39999) return false;
-    if (store.current().dnn.modelPath != rk_win::resolvePathFromExeDir(envModel)) return false;
+    if (store.current().dnn.modelPath != vf_service::resolvePathFromExeDir(envModel)) return false;
 
     // 磁盘 = env-free：dnn.modelPath 为非空默认解析路径（判别锚见函数头注释）。
     const std::string expectedFree =
-        rk_win::resolvePathFromExeDir(L"storage/models/opencv_face_detector_uint8.pb").string();
+        vf_service::resolvePathFromExeDir(L"storage/models/opencv_face_detector_uint8.pb").string();
     {
         std::string disk;
         if (!readAllText(cfgPath, disk)) return false;
-        rk_win::JsonValue doc;
+        vf_service::JsonValue doc;
         std::string perr;
-        if (!rk_win::parseJson(disk, doc, perr) || !doc.isObject()) return false;
-        const rk_win::JsonValue* dnn = doc.find("dnn");
+        if (!vf_service::parseJson(disk, doc, perr) || !doc.isObject()) return false;
+        const vf_service::JsonValue* dnn = doc.find("dnn");
         if (!dnn || !dnn->isObject()) return false;
-        const rk_win::JsonValue* mp = dnn->find("modelPath");
+        const vf_service::JsonValue* mp = dnn->find("modelPath");
         if (!mp || !mp->isString()) return false;
         if (mp->s != expectedFree) {
             std::cerr << "[ini_branch_env_free] 磁盘 dnn.modelPath 非 env-free 默认路径（env 覆盖被烤进磁盘？）"
                       << std::endl;
             return false;
         }
-        const rk_win::JsonValue* http = doc.find("http");
+        const vf_service::JsonValue* http = doc.find("http");
         if (!http || !http->isObject()) return false;
-        const rk_win::JsonValue* pv = http->find("port");
+        const vf_service::JsonValue* pv = http->find("port");
         if (!pv || !pv->isNumber() || static_cast<int>(pv->n) != 8080) return false;
     }
 
@@ -1027,15 +1027,112 @@ bool test_initialize_ini_branch_writes_env_free() {
     if (!rr.ok) return false;
 
     // 「撤环境后重载」：新 store（无 env）读磁盘 ⇒ 必须看到 env-free 值（env 未被烤进磁盘）。
-    rk_win::WinJsonConfigStore reloaded;
+    vf_service::WinJsonConfigStore reloaded;
     std::string w2;
     if (!reloaded.initialize(w2)) return false;
     if (reloaded.current().http.port != 8080) return false;
     if (!reloaded.current().poster.postUrl.empty()) return false;
-    if (reloaded.current().dnn.modelPath != rk_win::resolvePathFromExeDir(L"storage/models/opencv_face_detector_uint8.pb")) {
+    if (reloaded.current().dnn.modelPath != vf_service::resolvePathFromExeDir(L"storage/models/opencv_face_detector_uint8.pb")) {
         return false;
     }
     return true;
 }
 
 // ── A6：POST URL 独立校验（后端）─────────────────────────────────────
+
+// ── M2-2b：默认配置目录 vf_service 与旧 rk_wcfr 原地回退 ─────────────
+// 设计约束（docs/specs/2026-12-05-vision-core-service-evolution-design.md §5）：
+//   1) 无显式环境变量时优先 %APPDATA%/vf_service/config.json；
+//   2) 新路径不存在而旧 %APPDATA%/rk_wcfr/config.json 存在 ⇒ 原地继续读写（记一次 INFO），
+//      绝不自动迁移/删除旧密钥与模板数据库；
+//   3) 环境变量显式路径 VF_SERVICE_CONFIG > RK_WCFR_CONFIG；
+//   4) 两者皆无 ⇒ 首装创建并写盘到新路径 vf_service/config.json。
+
+// 场景 1：新旧目录同时存在 ⇒ 必须选新路径（旧目录仅作回退，不得抢占）。
+bool test_config_default_dir_prefers_vf_service() {
+    const auto dir = makeTempDir("dir_prefers_vf_service");
+    EnvVarGuard cfgs(L"VF_SERVICE_CONFIG", nullptr);
+    EnvVarGuard cfgl(L"RK_WCFR_CONFIG", nullptr);
+    EnvVarGuard appdata(L"APPDATA", dir.wstring().c_str());
+
+    std::error_code ec;
+    std::filesystem::create_directories(dir / "vf_service", ec);
+    std::filesystem::create_directories(dir / "rk_wcfr", ec);
+    if (!writeAllText(dir / "vf_service" / "config.json", "{\"schemaVersion\":1}")) return false;
+    if (!writeAllText(dir / "rk_wcfr" / "config.json", "{\"schemaVersion\":1}")) return false;
+
+    vf_service::WinJsonConfigStore store;
+    return store.configPath() == dir / "vf_service" / "config.json";
+}
+
+// 场景 2：新路径不存在、旧路径存在 ⇒ 原地读取并写入旧路径；不得创建新目录、不得迁移密钥。
+bool test_config_default_dir_legacy_in_place_fallback() {
+    const auto dir = makeTempDir("dir_legacy_fallback");
+    EnvVarGuard cfgs(L"VF_SERVICE_CONFIG", nullptr);
+    EnvVarGuard cfgl(L"RK_WCFR_CONFIG", nullptr);
+    EnvVarGuard appdata(L"APPDATA", dir.wstring().c_str());
+
+    const auto oldDir = dir / "rk_wcfr";
+    const auto oldPath = oldDir / "config.json";
+    const auto newPath = dir / "vf_service" / "config.json";
+    std::error_code ec;
+    std::filesystem::create_directories(oldDir, ec);
+
+    // 用旧 env 指向旧路径生成一份合法配置（密钥就地生成在旧目录）。
+    {
+        EnvVarGuard seedEnv(L"RK_WCFR_CONFIG", oldPath.wstring().c_str());
+        vf_service::WinJsonConfigStore seed;
+        std::string w;
+        if (!seed.initialize(w)) return false;
+    }
+    if (!std::filesystem::exists(oldPath)) return false;
+
+    vf_service::WinJsonConfigStore store;
+    std::string warn;
+    if (!store.initialize(warn)) return false;
+    if (store.configPath() != oldPath) return false;  // 原地读取旧路径
+    if (std::filesystem::exists(newPath)) return false;
+
+    // 写入仍落旧路径；新目录不得被创建。
+    if (!store.updateFromJsonBody("{\"http\":{\"port\":12345}}").ok) return false;
+    if (!std::filesystem::exists(oldPath)) return false;
+    if (std::filesystem::exists(newPath)) return false;
+    if (std::filesystem::exists(dir / "vf_service")) return false;
+    return std::filesystem::exists(oldDir / "config.key.dpapi");  // 旧密钥仍在旧目录
+}
+
+// 场景 3：VF_SERVICE_CONFIG 优先于 RK_WCFR_CONFIG；主变量未设时回退旧名。
+bool test_config_env_config_service_priority() {
+    const auto dir = makeTempDir("env_config_priority");
+    const auto primary = dir / "primary.json";
+    const auto legacy = dir / "legacy.json";
+    EnvVarGuard cfgl(L"RK_WCFR_CONFIG", legacy.wstring().c_str());
+    EnvVarGuard cfgs(L"VF_SERVICE_CONFIG", primary.wstring().c_str());
+    {
+        vf_service::WinJsonConfigStore store;
+        if (store.configPath() != primary) return false;  // 主变量优先
+    }
+    {
+        EnvVarGuard clearPrimary(L"VF_SERVICE_CONFIG", nullptr);
+        vf_service::WinJsonConfigStore store;
+        if (store.configPath() != legacy) return false;  // 主变量未设 ⇒ 回退旧名
+    }
+    return true;
+}
+
+// 场景 4：新旧目录皆无 ⇒ 默认路径为新目录，且首装写盘创建该文件。
+bool test_config_default_dir_creates_vf_service() {
+    const auto dir = makeTempDir("dir_creates_vf_service");
+    EnvVarGuard cfgs(L"VF_SERVICE_CONFIG", nullptr);
+    EnvVarGuard cfgl(L"RK_WCFR_CONFIG", nullptr);
+    EnvVarGuard appdata(L"APPDATA", dir.wstring().c_str());
+
+    vf_service::WinJsonConfigStore store;
+    const auto expected = dir / "vf_service" / "config.json";
+    if (store.configPath() != expected) return false;
+    if (std::filesystem::exists(expected)) return false;  // 场景前提：尚未创建
+    std::string warn;
+    if (!store.initialize(warn)) return false;
+    if (!std::filesystem::exists(expected)) return false;  // 首装写盘至新路径
+    return !std::filesystem::exists(dir / "rk_wcfr");
+}

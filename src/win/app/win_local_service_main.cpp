@@ -15,14 +15,14 @@
 #endif
 
 // OpenCL 守卫：本 TU 未无条件直接 include ocl.hpp（下方为条件 include），
-// HAVE_OPENCL 依赖 rk_win 头传递包含；守卫保证无 OpenCL 构建下不引用 cv::ocl 符号。
+// HAVE_OPENCL 依赖 vf_service 头传递包含；守卫保证无 OpenCL 构建下不引用 cv::ocl 符号。
 #if defined(HAVE_OPENCL) && defined(__has_include)
 #  if __has_include(<opencv2/core/ocl.hpp>)
 #    include <opencv2/core/ocl.hpp>
 #  endif
 #endif
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 std::atomic<bool> g_running{true};
@@ -94,19 +94,19 @@ ChangeKind classifyChange(const AppConfig& prev, const AppConfig& next) {
 }
 
 }  // namespace
-}  // namespace rk_win
+}  // namespace vf_service
 
 int main() {
-    rk_win::platform::installTerminationHandler(&rk_win::onTermination);
+    vf_service::platform::installTerminationHandler(&vf_service::onTermination);
 
-    rk_win::WinJsonConfigStore settings;
+    vf_service::WinJsonConfigStore settings;
     std::string warn;
     settings.initialize(warn);
     settings.startWatching();
 
-    rk_win::AppConfig cfg = settings.current();
+    vf_service::AppConfig cfg = settings.current();
 
-    rk_win::EventLogger events;
+    vf_service::EventLogger events;
     // 轮转参数取自配置（与 StructuredLogger 的接线同口径，见 FramePipeline.cpp 的 metrics.open）。
     events.open(cfg.log.logDir, cfg.log.maxFileBytes, cfg.log.maxRollFiles);
 
@@ -117,7 +117,7 @@ int main() {
 
     if (!warn.empty()) events.append("config_init_warn", warn);
 
-    rk_win::FramePipeline pipe;
+    vf_service::FramePipeline pipe;
     pipe.setEventLogger(&events);
 #if defined(HAVE_OPENCL) && defined(__has_include)
 #  if __has_include(<opencv2/core/ocl.hpp>)
@@ -126,20 +126,20 @@ int main() {
 #endif
     pipe.initialize(cfg);
     pipe.setPreviewLayout(1280, 720, cfg.ui.previewScaleMode);
-    rk_win::ensureCameraRunning(pipe, cfg, events);
+    vf_service::ensureCameraRunning(pipe, cfg, events);
 
-    rk_win::HttpFacesServer http;
+    vf_service::HttpFacesServer http;
     if (cfg.http.enable) {
         http.start(&pipe, &events, cfg.http.port, &settings);
     }
 
-    rk_win::HttpFacesPoster poster;
+    vf_service::HttpFacesPoster poster;
     if (cfg.poster.enable) {
         poster.start(&pipe, &events, cfg.poster.postUrl, cfg.poster.throttleMs, cfg.poster.backoffMinMs, cfg.poster.backoffMaxMs);
     }
 
     std::uint64_t lastAppliedGen = 0;  // 已消费的配置代数（PUT 或外部写入，恰好消费一次）
-    while (rk_win::g_running) {
+    while (vf_service::g_running) {
         bool applied = false;
         std::string err;
         // 驱动外部写入热重载（含校验/回滚）；PUT 落盘会自更新 lastWriteTime_，
@@ -149,7 +149,7 @@ int main() {
 
         if (curGen != lastAppliedGen) {
             lastAppliedGen = curGen;
-            rk_win::AppConfig next = settings.current();
+            vf_service::AppConfig next = settings.current();
 
             if (next.http.enable != cfg.http.enable || next.http.port != cfg.http.port) {
                 http.stop();
@@ -170,17 +170,17 @@ int main() {
             }
 
             // ── ReloadPolicy：按变更类型局部热更新 ──
-            auto kind = rk_win::classifyChange(cfg, next);
+            auto kind = vf_service::classifyChange(cfg, next);
             switch (kind) {
-            case rk_win::ChangeKind::Camera:
-            case rk_win::ChangeKind::Model:
+            case vf_service::ChangeKind::Camera:
+            case vf_service::ChangeKind::Model:
                 pipe.applyModelAndCameraChanges(cfg, next);
                 break;
-            case rk_win::ChangeKind::Preview:
+            case vf_service::ChangeKind::Preview:
                 pipe.updatePreviewLayout(next.ui.windowWidth, next.ui.windowHeight,
                     std::to_string(next.ui.previewScaleMode));
                 break;
-            case rk_win::ChangeKind::FullRestart:
+            case vf_service::ChangeKind::FullRestart:
 #if defined(HAVE_OPENCL) && defined(__has_include)
 #  if __has_include(<opencv2/core/ocl.hpp>)
                 cv::ocl::setUseOpenCL(next.acceleration.enableOpenCL);
@@ -189,9 +189,9 @@ int main() {
                 pipe.shutdown();
                 pipe.initialize(next);
                 pipe.setPreviewLayout(1280, 720, next.ui.previewScaleMode);
-                rk_win::ensureCameraRunning(pipe, next, events);
+                vf_service::ensureCameraRunning(pipe, next, events);
                 break;
-            case rk_win::ChangeKind::None:
+            case vf_service::ChangeKind::None:
             default:
                 break;
             }

@@ -27,7 +27,7 @@ bool test_config_missing_arcface_threshold_key_migrates() {
 
     // 1) 先让 store 落盘一份默认配置（含新键），作为「既有配置」的基底。
     {
-        rk_win::WinJsonConfigStore store;
+        vf_service::WinJsonConfigStore store;
         std::string warn;
         store.initialize(warn);
     }
@@ -39,22 +39,22 @@ bool test_config_missing_arcface_threshold_key_migrates() {
         if (!in.is_open()) return false;
         txt.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(txt, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(txt, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
     // 守卫：默认序列化必须含该键，否则本用例根本没在测「缺键」（防静默通过，同 roundtrip 的防呆思路）。
     if (rec->o.erase("identifyThresholdArcFace") != 1) return false;
     {
         std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) return false;
-        out << rk_win::toJsonString(doc, true);
+        out << vf_service::toJsonString(doc, true);
         if (!out) return false;
     }
 
     // 3) 启动加载该缺键配置：规范化在校验前补齐该键 ⇒ 必须被接受（warn 为空）且取默认 0.45。
-    rk_win::WinJsonConfigStore store2;
+    vf_service::WinJsonConfigStore store2;
     std::string warn;
     store2.initialize(warn);
     if (!warn.empty()) return false;  // 缺键配置被拒（规范化缺失/误删）即为迁移破坏
@@ -69,12 +69,12 @@ bool test_config_missing_arcface_threshold_key_migrates() {
         if (!in.is_open()) return false;
         after.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
-    rk_win::JsonValue docAfter;
+    vf_service::JsonValue docAfter;
     std::string aerr;
-    if (!rk_win::parseJson(after, docAfter, aerr) || !docAfter.isObject()) return false;
-    const rk_win::JsonValue* recAfter = docAfter.find("recognition");
+    if (!vf_service::parseJson(after, docAfter, aerr) || !docAfter.isObject()) return false;
+    const vf_service::JsonValue* recAfter = docAfter.find("recognition");
     if (!recAfter || !recAfter->isObject()) return false;
-    const rk_win::JsonValue* vAfter = recAfter->find("identifyThresholdArcFace");
+    const vf_service::JsonValue* vAfter = recAfter->find("identifyThresholdArcFace");
     return vAfter && vAfter->isNumber() && vAfter->n == 0.45;
 }
 
@@ -87,7 +87,7 @@ bool test_config_arcface_threshold_out_of_range_rejected() {
     const auto dir = makeTempDir("arcface_threshold_range");
     ConfigEnvGuard env(dir / "config.json");
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
@@ -116,12 +116,12 @@ bool test_config_arcface_threshold_out_of_range_rejected() {
 bool test_config_lbph_threshold_over_physical_max_clamped() {
     // 纯函数边界（与三方 schema 的 1/64 同值）：clamp 输出**恒**落在 schema 合法区间内，
     // 这正是「钳完仍不合法 ⇒ 启动被拒」死角被消灭的判据。
-    if (rk_win::clampIdentifyThreshold(-5.0) != 1.0) return false;
-    if (rk_win::clampIdentifyThreshold(0.0) != 1.0) return false;
-    if (rk_win::clampIdentifyThreshold(1.0) != 1.0) return false;
-    if (rk_win::clampIdentifyThreshold(55.0) != 55.0) return false;  // 默认值必须原样通过（健康装载零告警）
-    if (rk_win::clampIdentifyThreshold(64.0) != 64.0) return false;
-    if (rk_win::clampIdentifyThreshold(99999.0) != 64.0) return false;
+    if (vf_service::clampIdentifyThreshold(-5.0) != 1.0) return false;
+    if (vf_service::clampIdentifyThreshold(0.0) != 1.0) return false;
+    if (vf_service::clampIdentifyThreshold(1.0) != 1.0) return false;
+    if (vf_service::clampIdentifyThreshold(55.0) != 55.0) return false;  // 默认值必须原样通过（健康装载零告警）
+    if (vf_service::clampIdentifyThreshold(64.0) != 64.0) return false;
+    if (vf_service::clampIdentifyThreshold(99999.0) != 64.0) return false;
 
     const auto dir = makeTempDir("lbph_threshold_clamp");
     const auto cfgPath = dir / "config.json";
@@ -129,24 +129,24 @@ bool test_config_lbph_threshold_over_physical_max_clamped() {
 
     // 1) 落地一份默认（合法）配置作为「既有配置」基底。
     {
-        rk_win::WinJsonConfigStore seed;
+        vf_service::WinJsonConfigStore seed;
         std::string w;
         seed.initialize(w);
     }
     // 2) 改成「越界阈值 + 一个非默认可判别标记」，模拟既有用户的 config.json。
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* rec = doc.find("recognition");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["identifyThreshold"] = rk_win::JsonValue::makeNumber(99999.0);
-    rec->o["enrollSamples"] = rk_win::JsonValue::makeNumber(37);  // 「配置未被清空」的可判别标记
-    if (!writeAllText(cfgPath, rk_win::toJsonString(doc, true))) return false;
+    rec->o["identifyThreshold"] = vf_service::JsonValue::makeNumber(99999.0);
+    rec->o["enrollSamples"] = vf_service::JsonValue::makeNumber(37);  // 「配置未被清空」的可判别标记
+    if (!writeAllText(cfgPath, vf_service::toJsonString(doc, true))) return false;
 
     // 3) 启动装载：必须**成功**（非 rejected、无隔离产物），阈值被钳为 64，用户其余字段完好。
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
     if (store.configRejectedOnLoad()) return false;  // ★ 红线：绝不能被判为「无法装载」
@@ -164,21 +164,21 @@ bool test_config_lbph_threshold_over_physical_max_clamped() {
     //    tests/scripts/config-contract.test.js 对拍）。64.5 必须被拒、边界 64 必须被接受。
     {
         const std::string json = store.currentRedactedJsonPretty();
-        rk_win::JsonValue d;
+        vf_service::JsonValue d;
         std::string e;
-        if (!rk_win::parseJson(json, d, e) || !d.isObject()) return false;
-        rk_win::JsonValue* r2 = d.find("recognition");
+        if (!vf_service::parseJson(json, d, e) || !d.isObject()) return false;
+        vf_service::JsonValue* r2 = d.find("recognition");
         if (!r2 || !r2->isObject()) return false;
-        r2->o["identifyThreshold"] = rk_win::JsonValue::makeNumber(64.5);
+        r2->o["identifyThreshold"] = vf_service::JsonValue::makeNumber(64.5);
         std::string serr;
-        if (rk_win::JsonSchemaValidator::validate(
-                rk_win::JsonSchemaValidator::buildSettingsDocSchema(), d, &serr)) {
+        if (vf_service::JsonSchemaValidator::validate(
+                vf_service::JsonSchemaValidator::buildSettingsDocSchema(), d, &serr)) {
             return false;  // 64.5 被接受 ⇒ schema 上界未收收到 64
         }
-        r2->o["identifyThreshold"] = rk_win::JsonValue::makeNumber(64.0);
+        r2->o["identifyThreshold"] = vf_service::JsonValue::makeNumber(64.0);
         serr.clear();
-        if (!rk_win::JsonSchemaValidator::validate(
-                rk_win::JsonSchemaValidator::buildSettingsDocSchema(), d, &serr)) {
+        if (!vf_service::JsonSchemaValidator::validate(
+                vf_service::JsonSchemaValidator::buildSettingsDocSchema(), d, &serr)) {
             return false;  // 边界值 64 必须合法（它正是钳制的落点）
         }
     }
@@ -201,56 +201,56 @@ bool test_config_log_budget_clamped_to_total_budget() {
     constexpr std::uint64_t kTenMiB = 10ULL * 1024ULL * 1024ULL;
     constexpr std::uint64_t kOneGiB = 1024ULL * 1024ULL * 1024ULL;
     // 默认值必须**原样通过**（健康装载零告警的前提）。
-    if (rk_win::clampLogMaxFileBytes(kTenMiB) != kTenMiB) return false;
-    if (rk_win::clampLogMaxRollFiles(kTenMiB, 5) != 5) return false;
+    if (vf_service::clampLogMaxFileBytes(kTenMiB) != kTenMiB) return false;
+    if (vf_service::clampLogMaxRollFiles(kTenMiB, 5) != 5) return false;
     // 越界值被压到**单份均分额**内：单文件上界 = 均分额 / 2；轮转档数按均分额反推
     // （1 GiB 时下界撞 schema 的最小值 1）。
-    if (rk_win::clampLogMaxFileBytes(kOneGiB) != rk_win::kLogMaxFileBytesCap) return false;
-    if (rk_win::clampLogMaxRollFiles(kOneGiB, 1000) != 1) return false;
+    if (vf_service::clampLogMaxFileBytes(kOneGiB) != vf_service::kLogMaxFileBytesCap) return false;
+    if (vf_service::clampLogMaxRollFiles(kOneGiB, 1000) != 1) return false;
     // 10 MiB：均分额 / 10 MiB = 134217728 / 10485760 = 12（无符号除法即下取整）⇒ 上界 = 12 − 1 = 11。
-    if (rk_win::clampLogMaxRollFiles(kTenMiB, 1000) != 11) return false;
+    if (vf_service::clampLogMaxRollFiles(kTenMiB, 1000) != 11) return false;
     // 只压上界、不抬下界（下界属既有 schema 契约，放宽会改变「既有非法配置被拒」的语义）：
-    if (rk_win::clampLogMaxFileBytes(0) != 0) return false;
-    if (rk_win::clampLogMaxRollFiles(kTenMiB, 0) != 0) return false;
+    if (vf_service::clampLogMaxFileBytes(0) != 0) return false;
+    if (vf_service::clampLogMaxRollFiles(kTenMiB, 0) != 0) return false;
 
     const auto dir = makeTempDir("log_budget_clamp");
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
     {
-        rk_win::WinJsonConfigStore seed;
+        vf_service::WinJsonConfigStore seed;
         std::string w;
         seed.initialize(w);
     }
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* lg = doc.find("log");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* lg = doc.find("log");
     if (!lg || !lg->isObject()) return false;
     // schema **恰好允许**的最大组合 ⇒ 只能靠运行时钳制收敛（schema 上下界按本批约束不动）。
-    lg->o["maxFileBytes"] = rk_win::JsonValue::makeNumber(static_cast<double>(kOneGiB));
-    lg->o["maxRollFiles"] = rk_win::JsonValue::makeNumber(1000);
-    rk_win::JsonValue* rec = doc.find("recognition");
+    lg->o["maxFileBytes"] = vf_service::JsonValue::makeNumber(static_cast<double>(kOneGiB));
+    lg->o["maxRollFiles"] = vf_service::JsonValue::makeNumber(1000);
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["enrollSamples"] = rk_win::JsonValue::makeNumber(37);  // 「配置未被清空」的可判别标记
-    if (!writeAllText(cfgPath, rk_win::toJsonString(doc, true))) return false;
+    rec->o["enrollSamples"] = vf_service::JsonValue::makeNumber(37);  // 「配置未被清空」的可判别标记
+    if (!writeAllText(cfgPath, vf_service::toJsonString(doc, true))) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 
     if (store.configRejectedOnLoad()) return false;  // ★ 只钳不拒：绝不因预算超限判配置不可装载
     if (!listCorruptConfigs(dir).empty()) return false;
-    const rk_win::AppConfig cfg = store.current();
-    if (cfg.log.maxFileBytes != rk_win::kLogMaxFileBytesCap) return false;
+    const vf_service::AppConfig cfg = store.current();
+    if (cfg.log.maxFileBytes != vf_service::kLogMaxFileBytesCap) return false;
     if (cfg.log.maxRollFiles != 1) return false;
     // ★ 单份均分额判据（口径与钳制函数一致：maxFileBytes × (maxRollFiles + 1) ≤ **单份均分额**）。
     //   注意**不要**与 kLogBudgetBytes 比较——那是四份**合计**的总预算，拿单份乘积去比虽然仍会通过，
     //   但会放过「单份超均分额、四份合计恰好未超」的实现漂移（口径失准）。
     if (cfg.log.maxFileBytes * (static_cast<std::uint64_t>(cfg.log.maxRollFiles) + 1) >
-        rk_win::kLogPerSetBudgetBytes) {
+        vf_service::kLogPerSetBudgetBytes) {
         return false;
     }
     if (cfg.recognition.enrollSamples != 37) return false;  // 配置未被默认值替换
@@ -276,10 +276,10 @@ bool test_config_write_path_parent_ref_put_rejected() {
     const auto cfgPath = dir / "config.json";
     ConfigEnvGuard env(cfgPath);
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
-    const rk_win::AppConfig before = store.current();
+    const vf_service::AppConfig before = store.current();
     const std::uint64_t gen0 = store.generation();
 
     // (1) 写型字段 log.logDir 含 `..` 段 ⇒ 400，且内存/磁盘配置**都**不受影响。
@@ -318,24 +318,24 @@ bool test_config_write_path_startup_warns_not_rejected() {
     ConfigEnvGuard env(cfgPath);
 
     {
-        rk_win::WinJsonConfigStore seed;
+        vf_service::WinJsonConfigStore seed;
         std::string w;
         seed.initialize(w);
     }
     std::string base;
     if (!readAllText(cfgPath, base)) return false;
-    rk_win::JsonValue doc;
+    vf_service::JsonValue doc;
     std::string perr;
-    if (!rk_win::parseJson(base, doc, perr) || !doc.isObject()) return false;
-    rk_win::JsonValue* lg = doc.find("log");
+    if (!vf_service::parseJson(base, doc, perr) || !doc.isObject()) return false;
+    vf_service::JsonValue* lg = doc.find("log");
     if (!lg || !lg->isObject()) return false;
-    lg->o["logDir"] = rk_win::JsonValue::makeString("..\\escaped_logs");  // 写型字段 + 含 `..` 段
-    rk_win::JsonValue* rec = doc.find("recognition");
+    lg->o["logDir"] = vf_service::JsonValue::makeString("..\\escaped_logs");  // 写型字段 + 含 `..` 段
+    vf_service::JsonValue* rec = doc.find("recognition");
     if (!rec || !rec->isObject()) return false;
-    rec->o["enrollSamples"] = rk_win::JsonValue::makeNumber(37);  // 「配置未被清空」的可判别标记
-    if (!writeAllText(cfgPath, rk_win::toJsonString(doc, true))) return false;
+    rec->o["enrollSamples"] = vf_service::JsonValue::makeNumber(37);  // 「配置未被清空」的可判别标记
+    if (!writeAllText(cfgPath, vf_service::toJsonString(doc, true))) return false;
 
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warn;
     store.initialize(warn);
 

@@ -11,12 +11,12 @@
 
 #include "rk_win/PlatformNet.h"
 
-#if RK_WIN_HAS_OPENCV
+#if VF_SERVICE_HAS_OPENCV
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #endif
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 constexpr std::size_t kSendChunkSize = 1u << 20;   // 1 MiB
@@ -53,11 +53,11 @@ bool StreamSessionRunner::writeRaw(std::uintptr_t sock, const void* data, std::s
         if (bytesWritten_ >= maxBytes || n > maxBytes - bytesWritten_) return false;
         bytesWritten_ += n;
     }
-    const auto s = static_cast<rk_win::net::Socket>(sock);
+    const auto s = static_cast<vf_service::net::Socket>(sock);
     const char* p = static_cast<const char*>(data);
     std::size_t left = n;
     while (left > 0) {
-        const auto w = rk_win::net::sendSome(s, p, std::min<std::size_t>(left, kSendChunkSize));
+        const auto w = vf_service::net::sendSome(s, p, std::min<std::size_t>(left, kSendChunkSize));
         if (w <= 0) return false;
         p += w;
         left -= static_cast<std::size_t>(w);
@@ -117,7 +117,7 @@ void StreamSessionRunner::runSse(std::uintptr_t sock) {
 }
 
 void StreamSessionRunner::runMjpeg(std::uintptr_t sock) {
-#if RK_WIN_HAS_OPENCV
+#if VF_SERVICE_HAS_OPENCV
     const char* header =
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: multipart/x-mixed-replace; boundary=rk_boundary\r\n"
@@ -171,4 +171,4 @@ void StreamSessionRunner::runMjpeg(std::uintptr_t sock) {
 #endif
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

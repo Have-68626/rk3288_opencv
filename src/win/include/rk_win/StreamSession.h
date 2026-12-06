@@ -1,9 +1,11 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include "rk_win/StreamSessionRunner.h"
 
 #include <string>
 
-namespace rk_win {
+namespace vf_service {
 
 class FramePipeline;
 
@@ -17,4 +19,4 @@ StreamSessionRunner::FrameProvider makeFrameProvider(FramePipeline** ppPipe);
 bool isStreamRequest(const std::string& path, const std::string& method);
 
 }  // namespace stream
-}  // namespace rk_win
+}  // namespace vf_service

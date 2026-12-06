@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 // 最小平台层：路径、环境、宽窄字符串、原子替换、终止信号。
 // 目的：让 Windows 服务代码在进一步移植时不再直接依赖 Win32 API；本层不改变 Windows 行为。
@@ -9,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace rk_win::platform {
+namespace vf_service::platform {
 
 // 可执行文件所在目录。Windows: GetModuleFileNameW；POSIX: /proc/self/exe。
 // 解析失败时回落 std::filesystem::current_path()（与既有 Windows 回落一致）。
@@ -38,4 +40,4 @@ bool installTerminationHandler(TerminationCallback callback);
 std::wstring wideFromUtf8(std::string_view utf8);
 std::string utf8FromWide(std::wstring_view wide);
 
-}  // namespace rk_win::platform
+}  // namespace vf_service::platform

@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "FaceDatabase.h"
 #include "FaceDetector.h"
@@ -10,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 
 using rk_core::ArcFaceEmbedder;
 using rk_core::ArcFaceEmbedderConfig;
@@ -60,4 +62,4 @@ private:
     double identifyThreshold_ = 0.45;  // 余弦相似度阈值（小于此值拒绝）
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

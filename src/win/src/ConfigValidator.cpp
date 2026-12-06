@@ -5,7 +5,7 @@
 
 #include <cctype>
 
-namespace rk_win {
+namespace vf_service {
 namespace detail {
 // ── FACE-ARCWIN-010 / FACE-CONFIG-017 / FACE-CONFIG-018 的规范化告警回传通道 ──
 // 为什么用 thread_local 而不是出参：本批允许改动的文件**不含** src/win/include/rk_win/WinJsonConfig.h，
@@ -262,4 +262,4 @@ bool isValidPostUrlScheme(const std::string& raw) {
 }
 
 }  // namespace detail
-}  // namespace rk_win
+}  // namespace vf_service

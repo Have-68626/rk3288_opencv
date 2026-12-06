@@ -21,7 +21,7 @@
 #include "ScopedFd.h"
 #endif
 
-namespace rk_win {
+namespace vf_service {
 
 namespace {
 
@@ -408,4 +408,4 @@ bool readFileWithinRoot(const StaticFileRoot& docRoot,
 #endif
 }
 
-} // namespace rk_win
+} // namespace vf_service

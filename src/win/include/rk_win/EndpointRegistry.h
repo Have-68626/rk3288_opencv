@@ -1,11 +1,13 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include "rk_win/HttpFacesServer.h"
 
 #include <functional>
 #include <string>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 
 class FramePipeline;
 class WinJsonConfigStore;
@@ -40,4 +42,4 @@ namespace ResponseFactory {
     HttpFacesServer::HttpResponse err(int code, const std::string& msg, const std::string& details = "");
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

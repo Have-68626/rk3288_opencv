@@ -7,7 +7,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace detail {
 constexpr std::uintmax_t kMaxConfigFileBytes = 10 * 1024 * 1024;      // 10MB max config file
 
@@ -121,4 +121,4 @@ bool quarantineConfigFile(const std::filesystem::path& p, std::filesystem::path&
 }
 
 }  // namespace detail
-}  // namespace rk_win
+}  // namespace vf_service

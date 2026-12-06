@@ -9,7 +9,7 @@
 
 #include <filesystem>
 
-namespace rk_win {
+namespace vf_service {
 
 // 模型文件 SHA256 计算：calculateSHA256 在文件缺失或读取失败时返回空串，
 // 若原样写入快照 hash，会让模型变更检测被静默绕过（空值既不匹配也无人感知）。
@@ -245,4 +245,4 @@ BootstrapResult RuntimeBootstrap::buildInternal(const AppConfig& cfg, const rk_c
     return result;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

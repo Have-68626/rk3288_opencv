@@ -179,20 +179,39 @@ inline bool buildEncryptedPostUrlObject(const std::filesystem::path& keyPath, co
     std::string b64;
     if (!readAllText(keyPath, b64)) return false;
     std::vector<std::uint8_t> prot, key;
-    if (!rk_win::base64Decode(b64, prot)) return false;
+    if (!vf_service::base64Decode(b64, prot)) return false;
     std::string err;
-    if (!rk_win::dpapiUnprotect(prot, key, err)) return false;
+    if (!vf_service::dpapiUnprotect(prot, key, err)) return false;
     if (key.size() != 32) return false;
     std::vector<std::uint8_t> plain(plaintext.begin(), plaintext.end());
-    rk_win::AesGcmCiphertext ct;
-    if (!rk_win::aes256gcmEncrypt(key, plain, ct, err, aad)) return false;
+    vf_service::AesGcmCiphertext ct;
+    if (!vf_service::aes256gcmEncrypt(key, plain, ct, err, aad)) return false;
     std::string n, c, t;
-    if (!rk_win::base64Encode(ct.nonce, n)) return false;
-    if (!rk_win::base64Encode(ct.ciphertext, c)) return false;
-    if (!rk_win::base64Encode(ct.tag, t)) return false;
+    if (!vf_service::base64Encode(ct.nonce, n)) return false;
+    if (!vf_service::base64Encode(ct.ciphertext, c)) return false;
+    if (!vf_service::base64Encode(ct.tag, t)) return false;
     outJsonFragment = "{\"v\":1,\"alg\":\"AES-256-GCM\",\"nonce\":\"" + n +
                       "\",\"ciphertext\":\"" + c + "\",\"tag\":\"" + t + "\"}";
     return true;
 }
+
+// M2-2b：通用环境变量守卫——构造时保存旧值并写入新值（value==nullptr 表示清空），
+// 析构时还原。用于把 APPDATA 指向临时目录、或隔离 VF_SERVICE_CONFIG/RK_WCFR_CONFIG。
+struct EnvVarGuard {
+    std::wstring name_;
+    std::wstring saved_;
+    bool had_ = false;
+    EnvVarGuard(const wchar_t* name, const wchar_t* value) : name_(name) {
+        const DWORD n = GetEnvironmentVariableW(name, nullptr, 0);
+        if (n > 0) {
+            saved_.resize(n);
+            const DWORD got = GetEnvironmentVariableW(name, saved_.data(), n);
+            saved_.resize(got);
+            had_ = true;
+        }
+        SetEnvironmentVariableW(name, value);
+    }
+    ~EnvVarGuard() { SetEnvironmentVariableW(name_.c_str(), had_ ? saved_.c_str() : nullptr); }
+};
 
 }  // namespace cfgtest

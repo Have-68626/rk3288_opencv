@@ -22,7 +22,7 @@
 #include "rk_win/CameraFormatEnumeration.h"
 #endif
 
-namespace rk_win {
+namespace vf_service {
 
 #ifdef _WIN32
 
@@ -158,7 +158,7 @@ void appendFormats(int fd, std::vector<CameraFormat>& out) {
                std::make_move_iterator(formats.end()));
 }
 
-#if RK_WIN_HAS_OPENCV
+#if VF_SERVICE_HAS_OPENCV
 // Linux/Android：OpenCV VideoCapture 的 V4L2 后端。只实现 ICameraSource 的最小语义。
 class OpenCvV4l2Camera : public ICameraSource {
 public:
@@ -233,12 +233,12 @@ private:
     CameraFormat fmt_;
     bool open_ = false;
 };
-#endif  // RK_WIN_HAS_OPENCV
+#endif  // VF_SERVICE_HAS_OPENCV
 
 }  // namespace
 
 std::unique_ptr<ICameraSource> createCameraSource() {
-#if RK_WIN_HAS_OPENCV
+#if VF_SERVICE_HAS_OPENCV
     return std::make_unique<OpenCvV4l2Camera>();
 #else
     // 无 OpenCV 构建：返回显式失败的桩，避免 FramePipeline 解引用空指针。
@@ -316,4 +316,4 @@ std::vector<CameraDevice> enumerateCameraDevices() {
 
 #endif  // _WIN32
 
-}  // namespace rk_win
+}  // namespace vf_service

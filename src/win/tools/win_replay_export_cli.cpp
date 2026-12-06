@@ -3,7 +3,7 @@
 //
 // 链路：VideoCapture 解码 → 逐帧检测（可选：在图库中识别身份）→ pipeline::writeReplayScript 落盘。
 //
-// 装配沿用 src/win/tools/win_face_eval_cli.cpp：rk_win::FaceRecognizer（Cascade 检测 +
+// 装配沿用 src/win/tools/win_face_eval_cli.cpp：vf_service::FaceRecognizer（Cascade 检测 +
 // LBPH 嵌入 + FaceDatabase），图库按 <gallery>/<personId>/*.jpg 目录结构登记。
 //
 // 降级契约（缺模型/缺图库**不得崩溃**）：
@@ -134,7 +134,7 @@ void ensureParentDir(const std::filesystem::path& p) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    using namespace rk_win;
+    using namespace vf_service;
 
     Args args;
     std::string parseErr;

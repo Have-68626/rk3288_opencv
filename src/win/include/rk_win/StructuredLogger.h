@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <chrono>
 #include <cstddef>
@@ -18,7 +20,7 @@ class optional;
 #include <string>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 
 enum class ErrorCategory {
     None = 0,
@@ -156,5 +158,5 @@ private:
 std::string nowIso8601Local();
 std::string toString(ErrorCategory c);
 
-}  // namespace rk_win
+}  // namespace vf_service
 

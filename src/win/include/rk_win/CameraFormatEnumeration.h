@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 // V4L2 格式枚举的纯逻辑层（Task 5a 复审）：把「ioctl 返回什么」与「枚举结果如何组装」
 // 分开，使离散/步进/连续与失败回退可以在无摄像头环境下单测。
@@ -14,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace rk_win {
+namespace vf_service {
 namespace detail {
 
 enum class FrameSizeType { Discrete, Stepwise, Continuous };
@@ -204,4 +206,4 @@ inline std::vector<CameraFormat> buildCameraFormats(const std::wstring& subtype,
 }
 
 }  // namespace detail
-}  // namespace rk_win
+}  // namespace vf_service

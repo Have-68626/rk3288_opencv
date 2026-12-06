@@ -1,9 +1,11 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <atomic>
 #include <optional>
 
-namespace rk_win {
+namespace vf_service {
 
 class ConnectionQuota {
 public:
@@ -71,5 +73,5 @@ private:
     std::atomic<int> active_{0};
 };
 
-}  // namespace rk_win
+}  // namespace vf_service
 

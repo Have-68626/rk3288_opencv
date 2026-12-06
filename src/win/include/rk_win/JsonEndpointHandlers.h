@@ -1,7 +1,9 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 #include "rk_win/EndpointRegistry.h"
 
-namespace rk_win {
+namespace vf_service {
 namespace handlers {
 
 // models 端点
@@ -48,4 +50,4 @@ HttpFacesServer::HttpResponse handleGetFaces(
 void registerAllHttpApi(EndpointRegistry& reg);
 
 }  // namespace handlers
-}  // namespace rk_win
+}  // namespace vf_service

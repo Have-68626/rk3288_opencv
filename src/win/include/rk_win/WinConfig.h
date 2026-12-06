@@ -1,11 +1,13 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "Compat.h"
 
 #include <cstdint>
 #include <string>
 
-namespace rk_win {
+namespace vf_service {
 
 struct CameraConfig {
     std::wstring preferredDeviceId;
@@ -184,6 +186,8 @@ std::filesystem::path getExeDir();
 
 // 环境变量读取（Windows wide-char 版本）
 std::wstring getEnvW(const wchar_t* name);
+// M2-2b：VF_SERVICE_*（主）优先、RK_WCFR_*（旧）回退；旧名命中时最多告警一次。
+std::wstring getEnvWFallback(const wchar_t* primary, const wchar_t* legacy);
 std::string utf8FromWide(const std::wstring& ws);
 std::wstring wideFromUtf8(const std::string& s);
 
@@ -262,5 +266,5 @@ int clampLogMaxRollFiles(std::uint64_t maxFileBytes, int v);
 enum class PathPolicy { Strict, Warn };
 bool checkConfigPath(const std::filesystem::path& p, PathPolicy pol, std::string& reasonOut);
 
-}  // namespace rk_win
+}  // namespace vf_service
 

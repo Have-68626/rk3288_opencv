@@ -64,9 +64,9 @@ void writeLegacyYaml(const std::filesystem::path& path, const std::string& id,
 bool writeKeyFile(const std::filesystem::path& keyPath, const std::vector<std::uint8_t>& key) {
     std::vector<std::uint8_t> protectedBin, plainOut;
     std::string err;
-    if (!rk_win::dpapiProtect(key, protectedBin, err)) return false;
+    if (!vf_service::dpapiProtect(key, protectedBin, err)) return false;
     std::string b64;
-    if (!rk_win::base64Encode(protectedBin, b64)) return false;
+    if (!vf_service::base64Encode(protectedBin, b64)) return false;
     std::ofstream ofs(keyPath, std::ios::binary | std::ios::trunc);
     if (!ofs) return false;
     ofs << b64;
@@ -94,7 +94,7 @@ bool test_face_db_plaintext_vuln_documented() {
     const auto dir = makeTempDir("plain_vuln");
     const auto dbPath = dir / "db.yml";
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     db.updateMean("eve-005", {0.1f, 0.2f, 0.3f});
     if (!db.save(dbPath)) return false;
 
@@ -111,7 +111,7 @@ bool test_face_db_encrypted_no_plaintext() {
     const auto dir = makeTempDir("enc_no_plain");
     const auto dbPath = dir / "db.yml";
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     db.updateMean("frank-006", {0.7f, 0.8f, 0.9f, 1.0f});
     if (!db.save(dbPath)) return false;
 
@@ -127,16 +127,16 @@ bool test_face_db_wrong_key_controlled_failure() {
     const auto dir = makeTempDir("wrong_key");
     const auto dbPath = dir / "db.yml";
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     db.updateMean("bob-002", {0.5f, 0.6f, 0.7f});
     if (!db.save(dbPath)) return false;
 
     // 用另一把随机密钥覆盖密钥文件（DPAPI 保护 base64）→ 之后解密必然失败。
-    const auto keyPath = rk_win::FaceDatabase::keyPathFor(dbPath);
+    const auto keyPath = vf_service::FaceDatabase::keyPathFor(dbPath);
     std::vector<std::uint8_t> wrongKey(32, 0xAB);
     if (!writeKeyFile(keyPath, wrongKey)) return false;
 
-    rk_win::FaceDatabase db2;
+    vf_service::FaceDatabase db2;
     const bool ok = db2.load(dbPath);
     if (ok) return false;                          // 修复前：load 无视密钥、返回 true（RED 失败点）
     if (!db2.persons().empty()) return false;      // 错误密钥下数据必须不可读
@@ -151,7 +151,7 @@ bool test_face_db_migration_encrypts_legacy() {
     const auto dbPath = dir / "db.yml";
     writeLegacyYaml(dbPath, "carol-003", {0.1f, -0.2f, 0.3f, 0.4f}, 2);
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     if (!db.load(dbPath)) return false;                 // 明文库可读
     if (!db.hasPerson("carol-003")) return false;       // 数据完整
 
@@ -166,13 +166,13 @@ bool test_face_db_migration_encrypts_legacy() {
         std::cerr << "[migrate] 迁移成功后本次 .pre-encrypt 副本仍在（应验证通过后删除）" << std::endl;
         return false;
     }
-    if (db.lastMigrationOutcome() != rk_win::MigrationOutcome::Success) {
+    if (db.lastMigrationOutcome() != vf_service::MigrationOutcome::Success) {
         std::cerr << "[migrate] lastMigrationOutcome 非 Success" << std::endl;
         return false;
     }
 
     // 密文自足：删除副本后重新装载同一文件仍能读回同一人员（证明验证删副本未损数据）。
-    rk_win::FaceDatabase re;
+    vf_service::FaceDatabase re;
     if (!re.load(dbPath)) return false;
     if (!re.hasPerson("carol-003")) return false;
     const auto persons = re.persons();
@@ -208,7 +208,7 @@ bool test_face_db_migration_historical_backup_aborts() {
         ofs << sentinel;
     }
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     if (!db.load(dbPath)) return false;               // 明文仍可读
     if (!db.hasPerson("ivan-009")) return false;
 
@@ -224,7 +224,7 @@ bool test_face_db_migration_historical_backup_aborts() {
         std::cerr << "[migrate_hist_backup] 历史 .pre-encrypt 副本被改动" << std::endl;
         return false;
     }
-    if (db.lastMigrationOutcome() != rk_win::MigrationOutcome::HistoricalBackupPresent) {
+    if (db.lastMigrationOutcome() != vf_service::MigrationOutcome::HistoricalBackupPresent) {
         std::cerr << "[migrate_hist_backup] lastMigrationOutcome 非 HistoricalBackupPresent" << std::endl;
         return false;
     }
@@ -240,14 +240,14 @@ bool test_face_db_migration_failure_emits_sanitized_warning() {
         const auto original = readFileBytes(path);
         {
             std::ofstream blocker(historical ? path.string() + ".pre-encrypt"
-                                             : rk_win::FaceDatabase::keyPathFor(path).string());
+                                             : vf_service::FaceDatabase::keyPathFor(path).string());
             blocker << (historical ? "HISTORICAL-RECOVERY-EVIDENCE" : "%%%INVALID%%%");
         }
         LogCapture capture;
-        rk_win::FaceDatabase db;
+        vf_service::FaceDatabase db;
         if (!db.load(path) || readFileBytes(path) != original) return false;
-        const auto expected = historical ? rk_win::MigrationOutcome::HistoricalBackupPresent
-                                         : rk_win::MigrationOutcome::Aborted;
+        const auto expected = historical ? vf_service::MigrationOutcome::HistoricalBackupPresent
+                                         : vf_service::MigrationOutcome::Aborted;
         const auto code = historical ? "HistoricalBackupPresent" : "Aborted";
         if (db.lastMigrationOutcome() != expected) return false;
         const std::string warning = capture.lines.str();
@@ -270,11 +270,11 @@ bool test_face_db_migration_resumes_matching_pending_copy() {
     std::filesystem::copy_file(path, pending);
     { std::ofstream interrupted(scratch); interrupted << "INTERRUPTED-CIPHER-SCRATCH"; }
 
-    rk_win::FaceDatabase db;
-    if (!db.load(path) || db.lastMigrationOutcome() != rk_win::MigrationOutcome::Success) return false;
+    vf_service::FaceDatabase db;
+    if (!db.load(path) || db.lastMigrationOutcome() != vf_service::MigrationOutcome::Success) return false;
     if (readFileBytes(path).rfind("RKFDBCRY", 0) != 0 || std::filesystem::exists(pending) ||
         std::filesystem::exists(scratch)) return false;
-    rk_win::FaceDatabase reloaded;
+    vf_service::FaceDatabase reloaded;
     if (!reloaded.load(path)) return false;
     const auto persons = reloaded.persons();
     const auto found = persons.find("pending_fixture");
@@ -291,8 +291,8 @@ bool test_face_db_migration_rejects_mismatched_pending_copy() {
     const auto scratch = path.string() + ".enc.tmp";
     { std::ofstream copy(pending); copy << "UNRELATED-RECOVERY-EVIDENCE"; }
     { std::ofstream copy(scratch); copy << "EXISTING-SCRATCH-EVIDENCE"; }
-    rk_win::FaceDatabase db;
-    if (!db.load(path) || db.lastMigrationOutcome() != rk_win::MigrationOutcome::Aborted) return false;
+    vf_service::FaceDatabase db;
+    if (!db.load(path) || db.lastMigrationOutcome() != vf_service::MigrationOutcome::Aborted) return false;
     return readFileBytes(path) == original && readFileBytes(pending) == "UNRELATED-RECOVERY-EVIDENCE" &&
            readFileBytes(scratch) == "EXISTING-SCRATCH-EVIDENCE";
 }
@@ -302,7 +302,7 @@ bool test_face_db_migration_retained_pending_is_visible_on_encrypted_load() {
     const auto path = dir / "db.yml";
     writeLegacyYaml(path, "pending_fixture", {0.1f, 0.2f}, 1);
     const auto plain = readFileBytes(path);
-    rk_win::FaceDatabase migrated;
+    vf_service::FaceDatabase migrated;
     if (!migrated.load(path)) return false;
     const auto encrypted = readFileBytes(path);
     const auto pending = path.string() + ".pre-encrypt.pending";
@@ -310,8 +310,8 @@ bool test_face_db_migration_retained_pending_is_visible_on_encrypted_load() {
 
     // 替换后未完成校验/清理的副本不能被静默删除，重启读取须发出可见清理告警。
     LogCapture capture;
-    rk_win::FaceDatabase db;
-    if (!db.load(path) || db.lastMigrationOutcome() != rk_win::MigrationOutcome::CleanupFailed) return false;
+    vf_service::FaceDatabase db;
+    if (!db.load(path) || db.lastMigrationOutcome() != vf_service::MigrationOutcome::CleanupFailed) return false;
     return readFileBytes(path) == encrypted && readFileBytes(pending) == plain &&
            capture.lines.str().find("face_database_migration") != std::string::npos &&
            capture.lines.str().find("CleanupFailed") != std::string::npos &&
@@ -325,13 +325,13 @@ bool test_face_db_migration_failure_preserves_legacy() {
     writeLegacyYaml(dbPath, "dave-004", {0.2f, 0.3f, 0.4f, 0.5f}, 1);
 
     // 非法密钥文件 → ensureOrLoadKey 失败 → 迁移中止
-    const auto keyPath = rk_win::FaceDatabase::keyPathFor(dbPath);
+    const auto keyPath = vf_service::FaceDatabase::keyPathFor(dbPath);
     {
         std::ofstream ofs(keyPath, std::ios::binary | std::ios::trunc);
         ofs << "%%%INVALID%%%";
     }
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     if (!db.load(dbPath)) return false;
     if (!db.hasPerson("dave-004")) return false;
 
@@ -339,7 +339,7 @@ bool test_face_db_migration_failure_preserves_legacy() {
     if (file.find("dave-004") == std::string::npos) return false;   // 旧明文未被破坏
     if (file.rfind("RKFDBCRY", 0) == 0) return false;               // 未错误迁移成加密
     // A11：密钥不可用 ⇒ 迁移中止（Aborted），而非任何「成功/清理」态。
-    if (db.lastMigrationOutcome() != rk_win::MigrationOutcome::Aborted) return false;
+    if (db.lastMigrationOutcome() != vf_service::MigrationOutcome::Aborted) return false;
     return true;
 }
 
@@ -348,12 +348,12 @@ bool test_face_db_encrypted_roundtrip() {
     const auto dir = makeTempDir("roundtrip");
     const auto dbPath = dir / "db.yml";
 
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     const std::vector<float> v = {0.5f, -0.25f, 3.14159f, 1.0f};
     db.updateMean("grace-007", v);
     if (!db.save(dbPath)) return false;
 
-    rk_win::FaceDatabase db2;
+    vf_service::FaceDatabase db2;
     if (!db2.load(dbPath)) return false;
     if (!db2.hasPerson("grace-007")) return false;
     // 注意：persons() 按值返回副本，须先存具名变量再取引用，避免临时对象悬垂引用。
@@ -380,11 +380,11 @@ bool test_face_db_save_refuses_when_key_missing() {
     // 建一个正常的加密库（同时生成密钥文件）。
     const auto dbPath = dir / "db.yml";
     {
-        rk_win::FaceDatabase db;
+        vf_service::FaceDatabase db;
         db.updateMean("guard-person", v);
         if (!db.save(dbPath)) { std::cerr << "[face_db_key_missing] first save failed\n"; return false; }
     }
-    const auto keyPath = rk_win::FaceDatabase::keyPathFor(dbPath);
+    const auto keyPath = vf_service::FaceDatabase::keyPathFor(dbPath);
     if (!std::filesystem::exists(keyPath)) { std::cerr << "[face_db_key_missing] key not created\n"; return false; }
     const std::string before = readFileBytes(dbPath);
     if (before.empty()) { std::cerr << "[face_db_key_missing] db empty\n"; return false; }
@@ -395,7 +395,7 @@ bool test_face_db_save_refuses_when_key_missing() {
     if (ec) { std::cerr << "[face_db_key_missing] remove key ec=" << ec.message() << "\n"; return false; }
     if (std::filesystem::exists(keyPath)) { std::cerr << "[face_db_key_missing] key still exists\n"; return false; }
 
-    rk_win::FaceDatabase db2;
+    vf_service::FaceDatabase db2;
     db2.updateMean("guard-person", v);
     if (db2.save(dbPath)) { std::cerr << "[face_db_key_missing] guard did not trigger\n"; return false; }
     if (readFileBytes(dbPath) != before) { std::cerr << "[face_db_key_missing] db changed\n"; return false; }
@@ -403,11 +403,11 @@ bool test_face_db_save_refuses_when_key_missing() {
 
     // 正对照：全新路径（无库、无密钥）仍可首次落盘并新建密钥。
     const auto freshPath = dir / "fresh.yml";
-    rk_win::FaceDatabase db3;
+    vf_service::FaceDatabase db3;
     db3.updateMean("fresh-person", v);
     if (!db3.save(freshPath)) { std::cerr << "[face_db_key_missing] fresh save failed\n"; return false; }
     if (!std::filesystem::exists(freshPath)) { std::cerr << "[face_db_key_missing] fresh db missing\n"; return false; }
-    if (!std::filesystem::exists(rk_win::FaceDatabase::keyPathFor(freshPath))) {
+    if (!std::filesystem::exists(vf_service::FaceDatabase::keyPathFor(freshPath))) {
         std::cerr << "[face_db_key_missing] fresh key missing\n";
         return false;
     }
@@ -427,21 +427,21 @@ bool test_face_db_load_nonexistent_path_is_intentionally_ok() {
     // ① 首次运行形态：目标路径连父目录都不存在 ⇒ 必须 true + 空库。
     const auto missing = dir / "not_created_yet" / "db.yml";
     if (std::filesystem::exists(missing)) return false;   // 前置：确认它真的不存在
-    rk_win::FaceDatabase db;
+    vf_service::FaceDatabase db;
     if (!db.load(missing)) return false;                  // 不得因「库文件尚未创建」而失败
     if (!db.listPersonIds().empty()) return false;        // 且必须是**空**库，不是残留状态
 
     // ② 判别对照（本用例的判别力所在）：**存在**但打不开的路径必须返回 false
     //    ⇒ 证明 ① 的 true 来自 `!exists` 分支，而非「load 恒返回 true」。
     //    （同一条对照也是 test_runtime_bootstrap 里「传 "." 会失败」那句注释的机器化版本。）
-    rk_win::FaceDatabase db2;
+    vf_service::FaceDatabase db2;
     if (db2.load(dir)) return false;
     if (!db2.listPersonIds().empty()) return false;       // 失败后不得留下半截状态
 
     // ③ 该语义的**用途**仍成立：空库 load 成功后，save 应能自建父目录并真正落盘
     //    （这正是「父目录缺失不需在 load 期拦」的依据）。
     const auto created = dir / "later_created" / "db.yml";
-    rk_win::FaceDatabase db3;
+    vf_service::FaceDatabase db3;
     if (!db3.load(created)) return false;
     db3.updateMean("henry-008", {0.1f, 0.2f});
     if (!db3.save(created)) return false;
@@ -514,7 +514,7 @@ bool test_face_db_malformed_legacy_is_controlled_failure() {
     for (const auto& c : cases) {
         if (!std::filesystem::exists(c.path)) return false;
 
-        rk_win::FaceDatabase db;
+        vf_service::FaceDatabase db;
         bool threw = false;
         bool ok = true;
         try {

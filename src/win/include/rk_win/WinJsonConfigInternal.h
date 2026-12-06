@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 // Task 4b（P-WIN-01）：WinJsonConfig 拆分后的内部契约。
 // 仅供 src/win 内部实现文件使用；**不是**公开 API，WinJsonConfig.h 的类接口不变。
@@ -11,7 +13,7 @@
 #include "rk_win/WinConfig.h"
 #include "rk_win/WinCrypto.h"
 
-namespace rk_win {
+namespace vf_service {
 namespace detail {
 
 // 脱敏输出占位哨兵：GET 输出对敏感字段（poster.postUrl）写该字面量；回写语义 = "不修改该字段"。
@@ -47,4 +49,4 @@ bool serializedDocIsWritable(const std::string& pretty, std::string& whyNot);
 bool isValidPostUrlScheme(const std::string& raw);
 
 }  // namespace detail
-}  // namespace rk_win
+}  // namespace vf_service

@@ -34,13 +34,13 @@ TEST(HttpFacesServer, PathValidation) {
 
     auto check = [&](const std::string& urlPath, bool expected) {
         std::filesystem::path out;
-        bool ok = rk_win::isSafeRelativePath(docRoot, urlPath, out);
+        bool ok = vf_service::isSafeRelativePath(docRoot, urlPath, out);
         EXPECT_EQ(ok, expected) << "urlPath=" << urlPath;
     };
 
     auto checkResolved = [&](const std::string& urlPath, const std::filesystem::path& expectedSuffix) {
         std::filesystem::path out;
-        bool ok = rk_win::isSafeRelativePath(docRoot, urlPath, out);
+        bool ok = vf_service::isSafeRelativePath(docRoot, urlPath, out);
         ASSERT_TRUE(ok) << "urlPath=" << urlPath;
         // isSafeRelativePath 内部用 weakly_canonical 把 8.3 短名（如 RUNNER~1）
         // 解析为长名（runneradmin）。期望值也必须先 canonical 再比较，否则在
@@ -83,7 +83,7 @@ TEST(HttpFacesServer, PathValidation) {
     std::filesystem::path fakeRoot = docRoot.parent_path() / "rk_http_faces_server_path_missing_root";
     std::filesystem::remove_all(fakeRoot, ec);
     std::filesystem::path out;
-    bool ok = rk_win::isSafeRelativePath(fakeRoot, "/index.html", out);
+    bool ok = vf_service::isSafeRelativePath(fakeRoot, "/index.html", out);
     EXPECT_FALSE(ok) << "Expected false for non-existent base directory.";
 
     // Symlink escape: skip if current environment cannot create the symlink.
@@ -156,9 +156,9 @@ TEST(StaticFileToctouIntegration, OpensRelativeToPinnedRootWithoutReparsePoints)
 #include <windows.h>
 
 TEST(HttpFacesPoster, RequiresAnExplicitHttpDestination) {
-    rk_win::FramePipeline pipe;
-    rk_win::HttpFacesPoster poster;
-    EXPECT_TRUE(rk_win::AppConfig{}.poster.postUrl.empty());
+    vf_service::FramePipeline pipe;
+    vf_service::HttpFacesPoster poster;
+    EXPECT_TRUE(vf_service::AppConfig{}.poster.postUrl.empty());
     const char* invalid[] = {"", "file:///tmp/result", "ftp://localhost/result", "http:///result",
                              "https://", "http://localhost/has space", "http://localhost/\r\n"};
     for (const char* url : invalid) {
@@ -173,8 +173,8 @@ TEST(HttpFacesPoster, RequiresAnExplicitHttpDestination) {
 }
 
 TEST(HttpFacesPoster, RejectsControlBytesMalformedIpv6AndZeroPort) {
-    rk_win::FramePipeline pipe;
-    rk_win::HttpFacesPoster poster;
+    vf_service::FramePipeline pipe;
+    vf_service::HttpFacesPoster poster;
     for (int byte = 0; byte <= 0x20; ++byte) {
         const std::string url = "http://localhost/path" + std::string(1, static_cast<char>(byte));
         EXPECT_FALSE(poster.start(&pipe, nullptr, url, 0, 50, 50)) << "byte=" << byte;
@@ -194,10 +194,10 @@ TEST(HttpFacesPoster, RejectsControlBytesMalformedIpv6AndZeroPort) {
 TEST(HttpFacesPoster, LifecycleLogsNeverContainDestinationCredentials) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("rk_poster_privacy_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    rk_win::EventLogger events;
+    vf_service::EventLogger events;
     ASSERT_TRUE(events.open(dir));
-    rk_win::FramePipeline pipe;
-    rk_win::HttpFacesPoster poster;
+    vf_service::FramePipeline pipe;
+    vf_service::HttpFacesPoster poster;
     // 仅使用合成标记；没有输入帧，工作线程不会发送任何 HTTP 请求。
     const std::string url = "https://fixture-user:fixture-pass@localhost/result?token=fixture-secret";
     ASSERT_TRUE(poster.start(&pipe, &events, url, 0, 50, 50));
@@ -214,7 +214,7 @@ TEST(HttpFacesPoster, LifecycleLogsNeverContainDestinationCredentials) {
 }
 
 TEST(ClientThreadPool, ReclaimsFinishedThreads) {
-    rk_win::HttpFacesServer::ClientThreadPool pool;
+    vf_service::HttpFacesServer::ClientThreadPool pool;
     constexpr int kCount = 200;
     for (int i = 0; i < kCount; ++i) {
         auto done = std::make_shared<std::atomic<bool>>(false);
@@ -235,7 +235,7 @@ TEST(ClientThreadPool, ReclaimsFinishedThreads) {
 }
 
 TEST(ClientThreadPool, RunningThreadNotReclaimedUntilFinished) {
-    rk_win::HttpFacesServer::ClientThreadPool pool;
+    vf_service::HttpFacesServer::ClientThreadPool pool;
     auto done = std::make_shared<std::atomic<bool>>(false);
     std::thread t([done]() {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -259,7 +259,7 @@ TEST(ClientThreadPool, RunningThreadNotReclaimedUntilFinished) {
 TEST(ClientThreadPool, BoundedUnderChurn) {
     // 模拟 acceptLoop 节奏：每轮加入并发上限数量的短连接线程，完成后回收。
     // 总量远超并发上限（10 轮 × 32 = 320），但跟踪线程数峰值不应随总量线性增长。
-    rk_win::HttpFacesServer::ClientThreadPool pool;
+    vf_service::HttpFacesServer::ClientThreadPool pool;
     constexpr int kConcurrent = 32;
     constexpr int kRounds = 10;
     std::size_t maxSeen = 0;
@@ -310,7 +310,7 @@ TEST(HttpFacesServer, ClientThreadsBoundedAfterConnectionFlood) {
     const int port = ntohs(probeAddr.sin_port);
     closesocket(probe);
 
-    rk_win::HttpFacesServer server;
+    vf_service::HttpFacesServer server;
     ASSERT_TRUE(server.start(nullptr, nullptr, port, nullptr))
         << "HttpFacesServer 启动失败 port=" << port;
 
@@ -433,7 +433,7 @@ RawHttpResult rawHttpExchange(int port, const std::string& request, bool headers
 // 设置 token 环境变量 → 启动真实服务端 → 执行一次 HTTP 请求 → 停止。
 // tokenValue==nullptr 表示"未配置 token"（兼容模式）。
 RawHttpResult runHttpRequest(const wchar_t* tokenValue, const std::string& request,
-                             rk_win::WinJsonConfigStore* store, bool headersOnly = false) {
+                             vf_service::WinJsonConfigStore* store, bool headersOnly = false) {
     AuthEnvGuard tokenGuard(L"RK_WCFR_HTTP_AUTH_TOKEN", tokenValue);
     // findFreePort 使用 socket()，须先 WSAStartup（与洪泛用例一致；HttpFacesServer 内部
     // 的静态 WsaGuard 也会再调用一次，Winsock 引用计数递增，进程内无害）。
@@ -442,7 +442,7 @@ RawHttpResult runHttpRequest(const wchar_t* tokenValue, const std::string& reque
         return RawHttpResult{};
     }
     const int port = findFreePort();
-    rk_win::HttpFacesServer server;
+    vf_service::HttpFacesServer server;
     if (port == 0 || !server.start(nullptr, nullptr, port, store)) {
         return RawHttpResult{};
     }
@@ -451,15 +451,35 @@ RawHttpResult runHttpRequest(const wchar_t* tokenValue, const std::string& reque
     return r;
 }
 
+// M2-2b：同时控制主/旧两套 token 环境变量后发起一次请求，
+// 验证 VF_SERVICE_HTTP_AUTH_TOKEN 优先与 RK_WCFR_HTTP_AUTH_TOKEN 回退。
+RawHttpResult runHttpRequestWithTokenEnv(const wchar_t* primaryToken, const wchar_t* legacyToken,
+                                         const std::string& request) {
+    AuthEnvGuard primaryGuard(L"VF_SERVICE_HTTP_AUTH_TOKEN", primaryToken);
+    AuthEnvGuard legacyGuard(L"RK_WCFR_HTTP_AUTH_TOKEN", legacyToken);
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        return RawHttpResult{};
+    }
+    const int port = findFreePort();
+    vf_service::HttpFacesServer server;
+    if (port == 0 || !server.start(nullptr, nullptr, port, nullptr)) {
+        return RawHttpResult{};
+    }
+    RawHttpResult r = rawHttpExchange(port, request, false);
+    server.stop();
+    return r;
+}
+
 // 构造临时 config.json 的 WinJsonConfigStore（PUT settings 用例需要真实存储）。
-std::unique_ptr<rk_win::WinJsonConfigStore> makeAuthConfigStore(const std::wstring& name) {
+std::unique_ptr<vf_service::WinJsonConfigStore> makeAuthConfigStore(const std::wstring& name) {
     const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" / name;
     std::error_code ec;
     std::filesystem::remove_all(base, ec);
     std::filesystem::create_directories(base, ec);
     const auto cfgPath = base / L"config.json";
     AuthEnvGuard cfgGuard(L"RK_WCFR_CONFIG", cfgPath.c_str());
-    auto store = std::make_unique<rk_win::WinJsonConfigStore>();
+    auto store = std::make_unique<vf_service::WinJsonConfigStore>();
     std::string warn;
     (void)store->initialize(warn);
     return store;
@@ -468,7 +488,7 @@ std::unique_ptr<rk_win::WinJsonConfigStore> makeAuthConfigStore(const std::wstri
 // FACE-CONFIG-011：先写入一份无法装载的 config.json（截断的非法 JSON），再初始化 store，
 // 复现「既有 config.json 存在但无法装载 ⇒ 改名另存证据 + 以默认值启动」的被拒路径。
 // 用于验证 health 的独立可见通道在被拒启动时确实暴露诊断（configStatus=rejected）。
-std::unique_ptr<rk_win::WinJsonConfigStore> makeRejectedConfigStore(const std::wstring& name) {
+std::unique_ptr<vf_service::WinJsonConfigStore> makeRejectedConfigStore(const std::wstring& name) {
     const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" / name;
     std::error_code ec;
     std::filesystem::remove_all(base, ec);
@@ -479,7 +499,7 @@ std::unique_ptr<rk_win::WinJsonConfigStore> makeRejectedConfigStore(const std::w
         ofs << "{ \"http\": { \"port\": 8090 ";  // 截断：非良构 JSON ⇒ 无法装载
     }
     AuthEnvGuard cfgGuard(L"RK_WCFR_CONFIG", cfgPath.c_str());
-    auto store = std::make_unique<rk_win::WinJsonConfigStore>();
+    auto store = std::make_unique<vf_service::WinJsonConfigStore>();
     std::string warn;
     (void)store->initialize(warn);
     return store;
@@ -489,7 +509,7 @@ std::unique_ptr<rk_win::WinJsonConfigStore> makeRejectedConfigStore(const std::w
 // （**不写** config.json），使默认配置序列化得到 {"_error":...} stub 而被落盘前闸门拒写 ⇒ initWarning 非空
 // 且 configRejectedOnLoad=false。用于验证 health 暴露 configStatus:"degraded"
 // （修复前会错误地报 "ok"：装载成功 ≠ 无告警）。
-std::unique_ptr<rk_win::WinJsonConfigStore> makeDegradedConfigStore(const std::wstring& name) {
+std::unique_ptr<vf_service::WinJsonConfigStore> makeDegradedConfigStore(const std::wstring& name) {
     const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" / name;
     std::error_code ec;
     std::filesystem::remove_all(base, ec);
@@ -501,7 +521,7 @@ std::unique_ptr<rk_win::WinJsonConfigStore> makeDegradedConfigStore(const std::w
         ofs << "!!!not-base64!!!";
     }
     AuthEnvGuard cfgGuard(L"RK_WCFR_CONFIG", cfgPath.c_str());
-    auto store = std::make_unique<rk_win::WinJsonConfigStore>();
+    auto store = std::make_unique<vf_service::WinJsonConfigStore>();
     std::string warn;
     (void)store->initialize(warn);
     return store;
@@ -548,6 +568,31 @@ TEST(HttpFacesOpenApi, AliasRequiresAuthenticationLikeCanonicalRoute) {
         "GET /openapi.json HTTP/1.1\r\nHost: 127.0.0.1\r\n"
         "Authorization: Bearer test-secret-token\r\n\r\n", nullptr);
     EXPECT_EQ(authenticated.status, 200);
+}
+
+// M2-2b：VF_SERVICE_HTTP_AUTH_TOKEN 优先于 RK_WCFR_HTTP_AUTH_TOKEN。
+// 主变量已设置时，旧变量里的 token 不得再被接受（优先级而非并集）。
+TEST(HttpFacesAuth, ServiceTokenPreferredOverLegacyToken) {
+    const auto withPrimary = runHttpRequestWithTokenEnv(L"vf-token", L"rk-token",
+        "GET /api/v1/openapi HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer vf-token\r\n\r\n");
+    ASSERT_TRUE(withPrimary.connected);
+    EXPECT_EQ(withPrimary.status, 200) << withPrimary.response;
+
+    const auto withLegacy = runHttpRequestWithTokenEnv(L"vf-token", L"rk-token",
+        "GET /api/v1/openapi HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer rk-token\r\n\r\n");
+    ASSERT_TRUE(withLegacy.connected);
+    EXPECT_EQ(withLegacy.status, 401) << withLegacy.response;
+}
+
+// M2-2b：主变量未设置时，旧 RK_WCFR_HTTP_AUTH_TOKEN 仍被接受（存量部署兼容）。
+TEST(HttpFacesAuth, LegacyTokenFallbackWhenServiceTokenUnset) {
+    const auto r = runHttpRequestWithTokenEnv(nullptr, L"rk-token",
+        "GET /api/v1/openapi HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer rk-token\r\n\r\n");
+    ASSERT_TRUE(r.connected);
+    EXPECT_EQ(r.status, 200) << r.response;
 }
 
 TEST(HttpFacesAuth, AnonymousWriteReachableWithoutToken) {
@@ -1034,13 +1079,13 @@ TEST(HttpFacesStreamQuota, MjpegFpsThrottle) {
 
     cv::Mat frame(48, 64, CV_8UC3, cv::Scalar(90, 60, 30));
     std::atomic<bool> running{true};
-    rk_win::StreamLimits limits;
+    vf_service::StreamLimits limits;
     limits.mjpegMaxFps = 10;  // 帧间最小间隔 100ms（生产默认 20fps，测试注入小预算加速判别）
-    rk_win::StreamSessionRunner runner(
+    vf_service::StreamSessionRunner runner(
         running, [&](cv::Mat& out) { out = frame; return true; }, limits);
 
     std::thread th([&]() {
-        runner.run(static_cast<std::uintptr_t>(serverSock), rk_win::StreamType::Mjpeg);
+        runner.run(static_cast<std::uintptr_t>(serverSock), vf_service::StreamType::Mjpeg);
     });
 
     const std::string data = recvUntilDeadline(clientSock, std::chrono::milliseconds(1500));
@@ -1086,13 +1131,13 @@ TEST(HttpFacesStreamQuota, MjpegByteQuotaTerminatesSession) {
     cv::Mat frame(48, 64, CV_8UC3, cv::Scalar(90, 60, 30));
     std::atomic<bool> running{true};
     std::atomic<bool> runnerDone{false};
-    rk_win::StreamLimits limits;
+    vf_service::StreamLimits limits;
     limits.maxBytesPerSession = 4096;  // 极小配额：数百字节后即耗尽（生产默认 8GiB）
-    rk_win::StreamSessionRunner runner(
+    vf_service::StreamSessionRunner runner(
         running, [&](cv::Mat& out) { out = frame; return true; }, limits);
 
     std::thread th([&]() {
-        runner.run(static_cast<std::uintptr_t>(serverSock), rk_win::StreamType::Mjpeg);
+        runner.run(static_cast<std::uintptr_t>(serverSock), vf_service::StreamType::Mjpeg);
         runnerDone = true;
     });
 
@@ -1140,16 +1185,16 @@ TEST(HttpFacesStreamQuota, SseDurationTerminatesSession) {
 
     std::atomic<bool> running{true};
     std::atomic<bool> runnerDone{false};
-    rk_win::StreamLimits limits;
+    vf_service::StreamLimits limits;
     limits.maxSessionDuration = std::chrono::milliseconds(250);  // 生产默认 30min
-    rk_win::StreamSessionRunner runner(
+    vf_service::StreamSessionRunner runner(
         running, [](cv::Mat&) { return false; }, limits);
 
-    rk_win::FramePipeline pipe;  // 默认构造（无相机/识别）：facesSeq 恒 0 → keepalive 路径
+    vf_service::FramePipeline pipe;  // 默认构造（无相机/识别）：facesSeq 恒 0 → keepalive 路径
     runner.setPipe(&pipe);
 
     std::thread th([&]() {
-        runner.run(static_cast<std::uintptr_t>(serverSock), rk_win::StreamType::Sse);
+        runner.run(static_cast<std::uintptr_t>(serverSock), vf_service::StreamType::Sse);
         runnerDone = true;
     });
 
@@ -1224,13 +1269,13 @@ TEST(HttpFacesStreamQuota, RunnerExitsWhenReaderStopsAndPeerCloses) {
 
     std::atomic<bool> running{true};
     std::atomic<bool> runnerExited{false};
-    rk_win::StreamLimits limits;
+    vf_service::StreamLimits limits;
     limits.mjpegMaxFps = 0;  // 不限速（0 ⇒ 帧间最小间隔 0），确保迅速填满发送缓冲
-    rk_win::StreamSessionRunner runner(
+    vf_service::StreamSessionRunner runner(
         running, [&](cv::Mat& out) { out = frame; return true; }, limits);
 
     std::thread th([&]() {
-        runner.run(static_cast<std::uintptr_t>(serverSock), rk_win::StreamType::Mjpeg);
+        runner.run(static_cast<std::uintptr_t>(serverSock), vf_service::StreamType::Mjpeg);
         runnerExited = true;
     });
 
@@ -1347,7 +1392,7 @@ TEST(StaticFileToctou, StaticFileRootRejectsReparsePointInConfiguredRoot) {
         GTEST_SKIP() << "无法创建目录 symlink（GetLastError=" << symlinkError << "，需开发者模式或管理员权限）";
     }
 
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     EXPECT_FALSE(root.open(rootLink));
 }
 
@@ -1360,7 +1405,7 @@ TEST(StaticFileToctou, StaticFileRootRejectsReparsePointInRootAncestors) {
         GTEST_SKIP() << "无法创建目录 symlink（GetLastError=" << symlinkError << "，需开发者模式或管理员权限）";
     }
 
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     EXPECT_FALSE(root.open(parentLink / L"webroot"));
 }
 
@@ -1375,7 +1420,7 @@ TEST(StaticFileToctou, ValidatedPathSwappedOutsideIsReadableByRawOpen) {
 
     // 1) 校验阶段：link 尚不存在 → isSafeRelativePath 对词法路径放行。
     std::filesystem::path resolved;
-    ASSERT_TRUE(rk_win::isSafeRelativePath(f.webroot, "/sub/link.txt", resolved));
+    ASSERT_TRUE(vf_service::isSafeRelativePath(f.webroot, "/sub/link.txt", resolved));
 
     // 2) open 前 swap：在已校验路径处创建指向 webroot 外的 symlink。
     DWORD symlinkError = ERROR_SUCCESS;
@@ -1398,11 +1443,11 @@ TEST(StaticFileToctou, ValidatedPathSwappedOutsideIsReadableByRawOpen) {
 TEST(StaticFileToctou, ReadFileWithinRootRejectsDirectOutsidePath) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
 
     std::string out;
-    EXPECT_FALSE(rk_win::readFileWithinRoot(root, f.secret, out));
+    EXPECT_FALSE(vf_service::readFileWithinRoot(root, f.secret, out));
     EXPECT_EQ(out.find("TOCTOU_SECRET_MARKER"), std::string::npos);
 }
 
@@ -1411,7 +1456,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsDirectOutsidePath) {
 TEST(StaticFileToctou, ReadFileWithinRootRejectsRootSwapToOutside) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
 
     std::filesystem::path resolved;
@@ -1439,7 +1484,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsRootSwapToOutside) {
     }
 
     std::string out;
-    EXPECT_FALSE(rk_win::readFileWithinRoot(root, resolved, out));
+    EXPECT_FALSE(vf_service::readFileWithinRoot(root, resolved, out));
     EXPECT_EQ(out.find("TOCTOU_SECRET_MARKER"), std::string::npos);
 }
 
@@ -1449,7 +1494,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsRootSwapToOutside) {
 TEST(StaticFileToctou, ReadFileWithinRootRejectsOutsideSymlink) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
     const std::filesystem::path link = f.webroot / L"sub" / L"link.txt";
     DWORD symlinkError = ERROR_SUCCESS;
@@ -1457,7 +1502,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsOutsideSymlink) {
         GTEST_SKIP() << "无法创建 symlink（GetLastError=" << symlinkError << "，需开发者模式或管理员权限）";
     }
     std::string out;
-    const bool ok = rk_win::readFileWithinRoot(root, std::filesystem::path(L"sub") / L"link.txt", out);
+    const bool ok = vf_service::readFileWithinRoot(root, std::filesystem::path(L"sub") / L"link.txt", out);
     EXPECT_FALSE(ok) << "指向 webroot 外的 symlink 必须在逐层句柄打开时被拒绝";
     EXPECT_EQ(out.find("TOCTOU_SECRET_MARKER"), std::string::npos) << "越界内容不得被读出";
 }
@@ -1466,7 +1511,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsOutsideSymlink) {
 TEST(StaticFileToctou, ReadFileWithinRootRejectsOutsideDirectorySymlink) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
     const std::filesystem::path link = f.webroot / L"sub" / L"linked-outside";
     DWORD symlinkError = ERROR_SUCCESS;
@@ -1475,7 +1520,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsOutsideDirectorySymlink) {
     }
 
     std::string out;
-    const bool ok = rk_win::readFileWithinRoot(
+    const bool ok = vf_service::readFileWithinRoot(
         root, std::filesystem::path(L"sub") / L"linked-outside" / L"secret.txt", out);
     EXPECT_FALSE(ok) << "中间目录重解析点必须被拒绝";
     EXPECT_EQ(out.find("TOCTOU_SECRET_MARKER"), std::string::npos) << "越界内容不得被读出";
@@ -1485,7 +1530,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsOutsideDirectorySymlink) {
 TEST(StaticFileToctou, ReadFileWithinRootAllowsInsideFiles) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
     const std::filesystem::path inside = f.webroot / L"sub" / L"app.js";
     {
@@ -1493,7 +1538,7 @@ TEST(StaticFileToctou, ReadFileWithinRootAllowsInsideFiles) {
         ofs << "window.hello=1;";
     }
     std::string out;
-    ASSERT_TRUE(rk_win::readFileWithinRoot(root, std::filesystem::path(L"sub") / L"app.js", out));
+    ASSERT_TRUE(vf_service::readFileWithinRoot(root, std::filesystem::path(L"sub") / L"app.js", out));
     EXPECT_NE(out.find("window.hello"), std::string::npos) << "webroot 内正常文件读取失败";
 }
 
@@ -1501,7 +1546,7 @@ TEST(StaticFileToctou, ReadFileWithinRootAllowsInsideFiles) {
 TEST(StaticFileToctou, ReadFileWithinRootRejectsInsideSymlink) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
     const std::filesystem::path real = f.webroot / L"real.js";
     {
@@ -1514,7 +1559,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsInsideSymlink) {
         GTEST_SKIP() << "无法创建 symlink（GetLastError=" << symlinkError << "，需开发者模式或管理员权限）";
     }
     std::string out;
-    EXPECT_FALSE(rk_win::readFileWithinRoot(root, std::filesystem::path(L"alias.js"), out));
+    EXPECT_FALSE(vf_service::readFileWithinRoot(root, std::filesystem::path(L"alias.js"), out));
     EXPECT_EQ(out.find("window.inside"), std::string::npos) << "重解析点不得被读取";
 }
 
@@ -1522,10 +1567,10 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsInsideSymlink) {
 TEST(StaticFileToctou, ReadFileWithinRootMissingFileReturnsFalse) {
     ToctouFixture f;
     ASSERT_TRUE(makeToctouFixture(f));
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(f.webroot));
     std::string out;
-    EXPECT_FALSE(rk_win::readFileWithinRoot(root, std::filesystem::path(L"no-such.txt"), out));
+    EXPECT_FALSE(vf_service::readFileWithinRoot(root, std::filesystem::path(L"no-such.txt"), out));
 }
 
 // ── FACE-ARCWIN-003：运行时**装配**状态的可观测性（health / reload）────────────────
@@ -1549,7 +1594,7 @@ namespace {
 // 选 LBPH 而非 ArcFace 是为了不引入「节点名/识别模型文件」等额外前置条件，令失败判定确定。
 // 用 reloadRuntime 而非 initialize 注入：reloadRuntime 不建线程、不开相机、不写日志文件，
 // 且同样会建立 runtime_ 快照（⟺ runtimeReady() 为真），语义等价而副作用面最小。
-bool makeDegradedPipeline(rk_win::FramePipeline& pipe, std::filesystem::path& cascadePathOut) {
+bool makeDegradedPipeline(vf_service::FramePipeline& pipe, std::filesystem::path& cascadePathOut) {
     const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_runtime_status_tests";
     std::error_code ec;
     std::filesystem::remove_all(base, ec);
@@ -1558,7 +1603,7 @@ bool makeDegradedPipeline(rk_win::FramePipeline& pipe, std::filesystem::path& ca
     const auto cascade = base / L"no-such-cascade.xml";
     if (std::filesystem::exists(cascade)) return false;  // 前置：该路径必须不存在，否则判据失效
 
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";  // 固定走已验证失败路径的分支（见上方注释）
     cfg.recognition.cascadePath = cascade;
     cfg.dnn.enable = false;          // DNN 与判据无关，关掉以免引入额外告警文本；这**同时**是本用例
@@ -1569,8 +1614,8 @@ bool makeDegradedPipeline(rk_win::FramePipeline& pipe, std::filesystem::path& ca
     return true;
 }
 
-rk_win::HttpFacesServer::HttpRequest makeGetHealthReq() {
-    rk_win::HttpFacesServer::HttpRequest req;
+vf_service::HttpFacesServer::HttpRequest makeGetHealthReq() {
+    vf_service::HttpFacesServer::HttpRequest req;
     req.method = "GET";
     req.path = "/api/v1/health";
     req.httpVersion = "HTTP/1.1";
@@ -1582,7 +1627,7 @@ rk_win::HttpFacesServer::HttpRequest makeGetHealthReq() {
 // ① 降级态发布：装配失败时 health 必须报 status:"degraded" + reasonCode + warning + degradedSince。
 // 判别力：把新增字段块删掉（回到修复前）⇒ 本用例红。
 TEST(HttpFacesRuntimeStatus, HealthReportsDegradedWithReasonCode) {
-    rk_win::FramePipeline pipe;
+    vf_service::FramePipeline pipe;
     std::filesystem::path cascade;
     ASSERT_TRUE(makeDegradedPipeline(pipe, cascade));
     const auto deg = pipe.degraded();
@@ -1597,11 +1642,11 @@ TEST(HttpFacesRuntimeStatus, HealthReportsDegradedWithReasonCode) {
     //   是 makeDegradedPipeline 显式把 dnn.enable 关掉所致 ⇒ 勿把「识别器失败 ⇒ availableFeatures
     //   必空」当作一般规律（这正是旧注释的失真处）。
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &pipe;
     ctx.settings = nullptr;  // 配置侧状态未知；用于验证两字段并存而非互相覆盖
     ctx.port = 8080;
-    const auto resp = rk_win::handlers::handleGetHealth(makeGetHealthReq(), ctx);
+    const auto resp = vf_service::handlers::handleGetHealth(makeGetHealthReq(), ctx);
     // 红线：degraded **不得**改变 HTTP 语义（仍是 200，仍匿名可读）。
     ASSERT_EQ(resp.status, 200) << resp.body;
     EXPECT_NE(resp.body.find("\"status\":\"degraded\""), std::string::npos) << resp.body;
@@ -1616,16 +1661,16 @@ TEST(HttpFacesRuntimeStatus, HealthReportsDegradedWithReasonCode) {
 // —— 这正是只看 configStatus 会静默漏报的场景。判别力：把 status 实现成 configStatus 的副本
 // （或反之覆盖）⇒ 两者不可能同时取到 ok 与 degraded ⇒ 本用例红。
 TEST(HttpFacesRuntimeStatus, HealthKeepsConfigStatusAlongsideRuntimeStatus) {
-    rk_win::FramePipeline pipe;
+    vf_service::FramePipeline pipe;
     std::filesystem::path cascade;
     ASSERT_TRUE(makeDegradedPipeline(pipe, cascade));
     auto store = makeAuthConfigStore(L"health_runtime_status_coexist");
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &pipe;
     ctx.settings = store.get();
     ctx.port = 8080;
-    const auto resp = rk_win::handlers::handleGetHealth(makeGetHealthReq(), ctx);
+    const auto resp = vf_service::handlers::handleGetHealth(makeGetHealthReq(), ctx);
     ASSERT_EQ(resp.status, 200) << resp.body;
     EXPECT_NE(resp.body.find("\"configStatus\":\"ok\""), std::string::npos) << resp.body;
     EXPECT_NE(resp.body.find("\"status\":\"degraded\""), std::string::npos) << resp.body;
@@ -1635,14 +1680,14 @@ TEST(HttpFacesRuntimeStatus, HealthKeepsConfigStatusAlongsideRuntimeStatus) {
 // 且按需字段不得出现（避免把「未知」当「降级」）。同时覆盖 ctx.pipe==nullptr 的判空兜底
 // （空指针解引用会砸掉整个服务）。
 TEST(HttpFacesRuntimeStatus, HealthReportsStartingWhenNotAssembled) {
-    rk_win::FramePipeline pipe;  // 从未 initialize / reloadRuntime
+    vf_service::FramePipeline pipe;  // 从未 initialize / reloadRuntime
     ASSERT_FALSE(pipe.runtimeReady());
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &pipe;
     ctx.settings = nullptr;
     ctx.port = 8080;
-    const auto resp = rk_win::handlers::handleGetHealth(makeGetHealthReq(), ctx);
+    const auto resp = vf_service::handlers::handleGetHealth(makeGetHealthReq(), ctx);
     ASSERT_EQ(resp.status, 200) << resp.body;
     EXPECT_NE(resp.body.find("\"status\":\"starting\""), std::string::npos) << resp.body;
     // 恒出现字段仍在（未装配 ≠ 缺字段）。
@@ -1651,10 +1696,10 @@ TEST(HttpFacesRuntimeStatus, HealthReportsStartingWhenNotAssembled) {
     EXPECT_EQ(resp.body.find("\"degradedSince\""), std::string::npos) << resp.body;
 
     // pipeline 未挂载（测试 / 降级挂载路径）：同样 starting，且不得崩。
-    rk_win::EndpointContext nullCtx;
+    vf_service::EndpointContext nullCtx;
     nullCtx.pipe = nullptr;
     nullCtx.port = 0;
-    const auto nullResp = rk_win::handlers::handleGetHealth(makeGetHealthReq(), nullCtx);
+    const auto nullResp = vf_service::handlers::handleGetHealth(makeGetHealthReq(), nullCtx);
     EXPECT_EQ(nullResp.status, 200) << nullResp.body;
     EXPECT_NE(nullResp.body.find("\"status\":\"starting\""), std::string::npos) << nullResp.body;
 }
@@ -1670,24 +1715,24 @@ TEST(HttpFacesRuntimeStatus, FailedReloadReportsFailureWhileOldRuntimeStaysHealt
         "app/src/main/assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = std::filesystem::temp_directory_path() / "reload_old_runtime_fixture.yml";
     cfg.dnn.enable = false;
-    rk_win::FramePipeline pipe;
+    vf_service::FramePipeline pipe;
     ASSERT_TRUE(pipe.initialize(cfg));
     ASSERT_FALSE(pipe.degraded().active);
     const auto updated = store->updateFromJsonBody(
         "{\"recognition\":{\"cascadePath\":\"missing/reload_fixture.xml\"},\"dnn\":{\"enable\":false}}");
     ASSERT_TRUE(updated.ok);
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &pipe;
     ctx.settings = store.get();
-    rk_win::HttpFacesServer::HttpRequest request;
+    vf_service::HttpFacesServer::HttpRequest request;
     request.method = "POST";
     request.path = "/api/v1/models/reload";
     request.body = "{\"id\":\"cascade_frontalface\"}";
-    const auto response = rk_win::handlers::handleReloadModel(request, ctx);
+    const auto response = vf_service::handlers::handleReloadModel(request, ctx);
     ASSERT_EQ(response.status, 200);
-    rk_win::JsonValue envelope;
+    vf_service::JsonValue envelope;
     std::string error;
-    ASSERT_TRUE(rk_win::parseJson(response.body, envelope, error));
+    ASSERT_TRUE(vf_service::parseJson(response.body, envelope, error));
     const auto* data = envelope.find("data");
     ASSERT_NE(data, nullptr);
     const auto* ok = data->find("ok");
@@ -1699,38 +1744,38 @@ TEST(HttpFacesRuntimeStatus, FailedReloadReportsFailureWhileOldRuntimeStaysHealt
 }
 
 TEST(HttpFacesRuntimeStatus, FacesWithoutFrameUsesFrameUnavailable) {
-    rk_win::FramePipeline pipe;
-    rk_win::EndpointContext ctx;
+    vf_service::FramePipeline pipe;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &pipe;
-    rk_win::HttpFacesServer::HttpRequest request;
+    vf_service::HttpFacesServer::HttpRequest request;
     request.method = "GET";
     request.path = "/api/faces";
-    const auto response = rk_win::handlers::handleGetFaces(request, ctx);
+    const auto response = vf_service::handlers::handleGetFaces(request, ctx);
     EXPECT_EQ(response.status, 503);
     EXPECT_NE(response.body.find("\"frame_unavailable\""), std::string::npos);
     ctx.pipe = nullptr;
-    const auto absent = rk_win::handlers::handleGetFaces(request, ctx);
+    const auto absent = vf_service::handlers::handleGetFaces(request, ctx);
     EXPECT_NE(absent.body.find("\"pipeline_unavailable\""), std::string::npos);
 }
 
 TEST(HttpFacesRuntimeStatus, ReloadResponseKeepsReloadedStatusAndAddsOutcome) {
-    rk_win::FramePipeline pipe;
+    vf_service::FramePipeline pipe;
     std::filesystem::path cascade;
     ASSERT_TRUE(makeDegradedPipeline(pipe, cascade));
     auto store = makeAuthConfigStore(L"reload_response_shape");
 
-    rk_win::HttpFacesServer::HttpRequest req;
+    vf_service::HttpFacesServer::HttpRequest req;
     req.method = "POST";
     req.path = "/api/v1/models/reload";
     req.httpVersion = "HTTP/1.1";
     // 该 id 由 RuntimeBootstrap 恒写入 activeModels_ ⇒ 恒通过 reload 端点的存在性门槛。
     req.body = "{\"id\":\"cascade_frontalface\"}";
 
-    rk_win::EndpointContext ctx;
+    vf_service::EndpointContext ctx;
     ctx.pipe = &pipe;
     ctx.settings = store.get();  // reload 端点要求 settings 非空（否则 503）
     ctx.port = 8080;
-    const auto resp = rk_win::handlers::handleReloadModel(req, ctx);
+    const auto resp = vf_service::handlers::handleReloadModel(req, ctx);
     ASSERT_EQ(resp.status, 200) << resp.body;
 
     // status 取值域不得被改动；generation 仍随响应返回。
@@ -1751,15 +1796,15 @@ TEST(HttpFacesRuntimeStatus, ReloadResponseKeepsReloadedStatusAndAddsOutcome) {
     //       即同一用例在两环境下命中的分支**不同**，判别力也不同。
     //   故下方补一条**存在性断言**（解析响应体、要求顶层 `data.ok` 存在且为布尔）——它与降级与否
     //   无关，是两环境下都成立的那一半；取值一致性一条保留（它只在降级环境下具备判别力）。
-    rk_win::JsonValue reloadDoc;
+    vf_service::JsonValue reloadDoc;
     std::string reloadParseErr;
-    ASSERT_TRUE(rk_win::parseJson(resp.body, reloadDoc, reloadParseErr))
+    ASSERT_TRUE(vf_service::parseJson(resp.body, reloadDoc, reloadParseErr))
         << "reload 响应体不是良构 JSON: " << reloadParseErr << " body=" << resp.body;
     ASSERT_TRUE(reloadDoc.isObject()) << resp.body;
-    const rk_win::JsonValue* reloadData = reloadDoc.find("data");
+    const vf_service::JsonValue* reloadData = reloadDoc.find("data");
     ASSERT_NE(reloadData, nullptr) << "reload 响应缺 data 层（Envelope 形状被改？）: " << resp.body;
     ASSERT_TRUE(reloadData->isObject()) << resp.body;
-    const rk_win::JsonValue* dataOk = reloadData->find("ok");
+    const vf_service::JsonValue* dataOk = reloadData->find("ok");
     ASSERT_NE(dataOk, nullptr)
         << "reload 的 data 必须**恒含** ok 键（与是否降级无关）: " << resp.body;
     ASSERT_TRUE(dataOk->isBool()) << resp.body;
@@ -1780,12 +1825,12 @@ int run_http_contract_host() {
         config.parent_path() != std::filesystem::current_path() ||
         !std::filesystem::is_regular_file(config)) return 2;
     const auto directory = config.parent_path();
-    rk_win::WinJsonConfigStore store;
+    vf_service::WinJsonConfigStore store;
     std::string warning;
     if (!store.initialize(warning)) return 2;
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 2;
-    rk_win::HttpFacesServer server;
+    vf_service::HttpFacesServer server;
     const int port = findFreePort();
     if (port == 0 || !server.start(nullptr, nullptr, port, &store)) {
         WSACleanup();
@@ -1916,10 +1961,10 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsDirectOutsidePath) {
         ofs << "TOCTOU_SECRET_MARKER";
     }
 
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(webroot));
     std::string out;
-    EXPECT_FALSE(rk_win::readFileWithinRoot(root, secret, out));
+    EXPECT_FALSE(vf_service::readFileWithinRoot(root, secret, out));
     EXPECT_EQ(out.find("TOCTOU_SECRET_MARKER"), std::string::npos);
 
     root.close();
@@ -1934,7 +1979,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsRootSwapToOutside) {
     std::filesystem::create_directories(webroot, ec);
     ASSERT_FALSE(ec) << "无法创建 TOCTOU 临时目录: " << ec.message();
 
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(webroot));
     std::filesystem::path resolved;
     ASSERT_TRUE(root.resolve("/secret.txt", resolved));
@@ -1960,7 +2005,7 @@ TEST(StaticFileToctou, ReadFileWithinRootRejectsRootSwapToOutside) {
     }
 
     std::string out;
-    EXPECT_FALSE(rk_win::readFileWithinRoot(root, resolved, out));
+    EXPECT_FALSE(vf_service::readFileWithinRoot(root, resolved, out));
     EXPECT_EQ(out.find("TOCTOU_SECRET_MARKER"), std::string::npos);
 
     root.close();
@@ -1980,10 +2025,10 @@ TEST(StaticFileToctou, ReadFileWithinRootAllowsInsideFiles) {
         ofs << "window.hello=1;";
     }
 
-    rk_win::StaticFileRoot root;
+    vf_service::StaticFileRoot root;
     ASSERT_TRUE(root.open(webroot));
     std::string out;
-    ASSERT_TRUE(rk_win::readFileWithinRoot(root, std::filesystem::path(L"sub") / L"app.js", out));
+    ASSERT_TRUE(vf_service::readFileWithinRoot(root, std::filesystem::path(L"sub") / L"app.js", out));
     EXPECT_NE(out.find("window.hello"), std::string::npos);
 
     root.close();

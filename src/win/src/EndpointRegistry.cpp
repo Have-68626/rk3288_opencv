@@ -1,6 +1,6 @@
 #include "rk_win/EndpointRegistry.h"
 
-namespace rk_win {
+namespace vf_service {
 
 void EndpointRegistry::add(EndpointDef def) {
     routes_.push_back(std::move(def));
@@ -46,4 +46,4 @@ HttpFacesServer::HttpResponse err(int code, const std::string& msg, const std::s
 }
 
 }  // namespace ResponseFactory
-}  // namespace rk_win
+}  // namespace vf_service

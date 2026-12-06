@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "Compat.h"
 #include <mutex>
@@ -8,7 +10,7 @@
 
 #include <cstdint>
 
-namespace rk_win {
+namespace vf_service {
 
 struct PersonEntry {
     std::string id;
@@ -100,4 +102,4 @@ private:
     std::string migrationDetail_;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

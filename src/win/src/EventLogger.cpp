@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <sstream>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 // 与 StructuredLogger.cpp 中的同名辅助「各一份」：WinStringUtil.h 目前只把 escapeJson 统一了实现
@@ -120,4 +120,4 @@ void EventLogger::append(const std::string& eventType, const std::string& messag
     out_.flush();
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

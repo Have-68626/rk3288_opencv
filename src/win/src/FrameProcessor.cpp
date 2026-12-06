@@ -6,7 +6,7 @@
 #include <chrono>
 #include <utility>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 // E3-2：框首帧即可输出（保持现有每帧可见性）；身份仍由 TrackCoordinator 的
@@ -144,4 +144,4 @@ FrameResult FrameProcessor::run(cv::Mat bgr, ControlCommand& cmd) {
     return result;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

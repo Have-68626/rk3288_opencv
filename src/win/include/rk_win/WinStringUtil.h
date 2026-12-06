@@ -1,9 +1,11 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include <cstdio>
 #include <string>
 
-namespace rk_win {
+namespace vf_service {
 
 // JSON 字符串转义（处理常见控制字符 + \uXXXX 编码）
 // 统一实现，替代 EventLogger/StructuredLogger/RenderMetricsLogger/HttpFacesServer 中的副本
@@ -33,4 +35,4 @@ inline std::string escapeJson(const std::string& s) {
     return out;
 }
 
-}  // namespace rk_win
+}  // namespace vf_service

@@ -66,7 +66,7 @@ bool test_event_logger_rotates_keeps_generations_capped() {
 
     const std::uint64_t maxBytes = 100;  // 故意小于单条记录 ⇒ 首条之后每次写入都触发轮转
     const int maxRollFiles = 2;
-    rk_win::EventLogger log;
+    vf_service::EventLogger log;
     if (!log.open(dir, maxBytes, maxRollFiles)) return false;
 
     const std::string message(200, 'x');  // 单行约 255 字节
@@ -123,7 +123,7 @@ bool test_event_logger_rotation_disabled_when_max_bytes_zero() {
     const std::filesystem::path cur = dir / "event_log.jsonl";
     const std::filesystem::path gen1 = dir / "event_log.jsonl.1";
 
-    rk_win::EventLogger log;
+    vf_service::EventLogger log;
     if (!log.open(dir, 0, 5)) return false;
 
     const std::string message(200, 'x');
@@ -165,7 +165,7 @@ bool test_event_logger_prunes_shrunk_generations() {
         f << "g" << i;  // 预置既有档位；直接写文件、不经日志器
     }
 
-    rk_win::EventLogger log;
+    vf_service::EventLogger log;
     if (!log.open(dir, 10ULL * 1024ULL * 1024ULL, 2)) return false;  // maxBytes 极大 ⇒ 只观察代数收缩
 
     for (int i = 1; i <= 2; ++i) {

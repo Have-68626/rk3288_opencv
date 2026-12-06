@@ -1,4 +1,6 @@
 #pragma once
+#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
+
 
 #include "Compat.h"
 #include <cstdint>
@@ -6,7 +8,7 @@
 #include <mutex>
 #include <string>
 
-namespace rk_win {
+namespace vf_service {
 
 // Windows 事件日志：JSONL（一行一事件，append-only）。当前**无生产读取端**（无 HTTP 端点消费它；
 // 全仓 `event_log` 字面量只出现在本类与 tests/win/test_event_logger.cpp），消费方是运维/排查时的文本工具。
@@ -57,4 +59,4 @@ private:
     std::ofstream out_;
 };
 
-}  // namespace rk_win
+}  // namespace vf_service

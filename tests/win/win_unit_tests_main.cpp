@@ -5,7 +5,7 @@
 #include "rk_win/RuntimeBootstrap.h"
 #include "rk_win/WinConfig.h"
 
-namespace rk_win_test {
+namespace vf_service_test {
 
 using TestFn = bool (*)();
 
@@ -31,7 +31,7 @@ bool runAll(const TestCase* cases, int n) {
     return fail == 0;
 }
 
-}  // namespace rk_win_test
+}  // namespace vf_service_test
 
 bool test_registry_dispatch_returns_200_for_matching_route();
 bool test_registry_returns_405_for_method_mismatch();
@@ -106,6 +106,11 @@ bool test_pipeline_initialize_rejects_live_threads();
 bool test_pipeline_profile_reload_preserves_inflight_enrollment();
 bool test_pipeline_profile_reload_does_not_restore_cleared_person();
 bool test_config_put_bumps_generation();
+// M2-2b：默认配置目录 vf_service 优先 + rk_wcfr 原地回退 + 环境变量优先级。
+bool test_config_default_dir_prefers_vf_service();
+bool test_config_default_dir_legacy_in_place_fallback();
+bool test_config_env_config_service_priority();
+bool test_config_default_dir_creates_vf_service();
 bool test_config_external_write_bumps_generation_once();
 // 读取失败（超上限）后**不**标记 mtime ⇒ 可读性恢复且 mtime 未变时仍会重试（2026-09-28 新增）。
 bool test_config_reload_retries_after_read_failure_without_mtime_change();
@@ -218,16 +223,16 @@ bool test_arcwin_selfcheck_rejects_unknown_input_blob();
 //   只写 warning），本用例只看 int8 相关产物，不断言 result.ok。
 bool test_bootstrap_consumes_int8_enabled_flag() {
     const auto buildWith = [](bool int8On) {
-        rk_win::AppConfig cfg;
+        vf_service::AppConfig cfg;
         cfg.model.recognition = "lbph";  // 避开对 arcface ONNX 权重的依赖（本机通常不在仓）
         cfg.model.int8Enabled = int8On;
         cfg.recognition.cascadePath = "nonexistent/cascade_for_int8_flag_test.xml";
         cfg.recognition.databasePath = ".";
         cfg.dnn.enable = false;  // 不构造/初始化 DNN ⇒ 无需 DNN 模型文件
-        return rk_win::RuntimeBootstrap::build(cfg);  // C++17 保证复制消除，BootstrapResult 未必可拷贝
+        return vf_service::RuntimeBootstrap::build(cfg);  // C++17 保证复制消除，BootstrapResult 未必可拷贝
     };
 
-    const auto hasInt8Snapshot = [](const rk_win::BootstrapResult& r) {
+    const auto hasInt8Snapshot = [](const vf_service::BootstrapResult& r) {
         for (const auto& m : r.models) {
             if (m.id == "int8_recognition") {
                 // status 只允许落在既有取值（disabled），不得新增枚举值——下游
@@ -237,7 +242,7 @@ bool test_bootstrap_consumes_int8_enabled_flag() {
         }
         return false;
     };
-    const auto mentionsInt8 = [](const rk_win::BootstrapResult& r) {
+    const auto mentionsInt8 = [](const vf_service::BootstrapResult& r) {
         return r.warning.find("int8Enabled") != std::string::npos;
     };
 
@@ -285,7 +290,7 @@ int run_http_contract_host();
 int main(int argc, char** argv) {
     // 契约宿主不执行bool套件或装配FramePipeline，避免真实服务测试打开相机。
     if (argc == 2 && std::string(argv[1]) == "--contract-host") return run_http_contract_host();
-    using namespace rk_win_test;
+    using namespace vf_service_test;
     const TestCase cases[] = {
         {"lbph_embedder_dim_and_distance", test_lbph_embedder_dim_and_distance},
         {"face_metrics_confusion_matrix", test_face_metrics_confusion_matrix},
@@ -361,6 +366,10 @@ int main(int argc, char** argv) {
         {"pipeline_profile_reload_does_not_restore_cleared_person",
          test_pipeline_profile_reload_does_not_restore_cleared_person},
         {"config_put_bumps_generation", test_config_put_bumps_generation},
+        {"config_default_dir_prefers_vf_service", test_config_default_dir_prefers_vf_service},
+        {"config_default_dir_legacy_in_place_fallback", test_config_default_dir_legacy_in_place_fallback},
+        {"config_env_config_service_priority", test_config_env_config_service_priority},
+        {"config_default_dir_creates_vf_service", test_config_default_dir_creates_vf_service},
         {"config_external_write_bumps_generation_once", test_config_external_write_bumps_generation_once},
         {"config_reload_retries_after_read_failure_without_mtime_change",
          test_config_reload_retries_after_read_failure_without_mtime_change},

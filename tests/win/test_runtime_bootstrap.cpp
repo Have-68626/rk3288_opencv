@@ -31,13 +31,13 @@ bool probeCascadePath(std::filesystem::path& out) {
 
 // 测试：合法配置至少返回 cascade + dnn 两个 ModelSnapshot
 bool test_bootstrap_returns_models_on_valid_config() {
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
     cfg.recognition.databasePath = ".";
     cfg.dnn.enable = false;  // 关闭 DNN 以避免依赖真实模型文件
 
-    auto result = rk_win::RuntimeBootstrap::build(cfg);
+    auto result = vf_service::RuntimeBootstrap::build(cfg);
 
     // 至少应返回 cascade + dnn（disabled）两个快照。
     // 注：本用例**不**断言 result.ok，故 cascadePath 沿用相对 "assets/..."（可能不存在）也不影响
@@ -59,13 +59,13 @@ bool test_bootstrap_returns_models_on_valid_config() {
 
 // 测试：无效 cascade 路径应返回 ok=false
 bool test_bootstrap_reports_failure_on_bad_cascade() {
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = "/nonexistent/path/to/cascade.xml";
     cfg.recognition.databasePath = ".";
     cfg.dnn.enable = false;
 
-    auto result = rk_win::RuntimeBootstrap::build(cfg);
+    auto result = vf_service::RuntimeBootstrap::build(cfg);
 
     // 关键组件应标记为失败
     if (result.ok) return false;
@@ -89,7 +89,7 @@ bool test_bootstrap_arcface_snapshot_hash_uses_cascade_path() {
     std::filesystem::path cascadePath;
     if (!probeCascadePath(cascadePath)) return false;
 
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "arcface";
     cfg.recognition.cascadePath = cascadePath;
     cfg.recognition.databasePath = ".";
@@ -98,7 +98,7 @@ bool test_bootstrap_arcface_snapshot_hash_uses_cascade_path() {
     cfg.recognition.arcFaceModelPath = "nonexistent/arcface.onnx";
     cfg.dnn.enable = false;
 
-    auto result = rk_win::RuntimeBootstrap::build(cfg);
+    auto result = vf_service::RuntimeBootstrap::build(cfg);
 
     for (const auto& m : result.models) {
         if (m.id != "cascade_frontalface") continue;
@@ -121,7 +121,7 @@ bool test_bootstrap_arcface_snapshot_hash_uses_cascade_path() {
 //   见 ArcFaceWinRecognizer.cpp），与 `ArcFaceAdapter::setNodeNames` 的「空串忽略、保留既有值」
 //   **语义不同**——勿把两者的空串语义混读（后者在 C++ 核心引擎侧，见 FaceInferStages.cpp）。
 bool test_recognition_config_node_names_default_empty() {
-    const rk_win::RecognitionConfig cfg{};
+    const vf_service::RecognitionConfig cfg{};
     return cfg.arcFaceInputName.empty() && cfg.arcFaceOutputName.empty();
 }
 
@@ -132,7 +132,7 @@ bool test_recognition_config_node_names_default_empty() {
 // 因远超上界 1.0 已被拒绝；不再额外拒绝恰好等于 1.0 者（那是 schema 允许的合法余弦阈值，拒绝属过度严格）。
 // 模型无关、无需 OpenCV 推理，CI 恒可跑。
 bool test_recognition_config_arcface_threshold_in_cosine_range() {
-    const rk_win::RecognitionConfig cfg{};
+    const vf_service::RecognitionConfig cfg{};
     return cfg.identifyThresholdArcFace >= -1.0 && cfg.identifyThresholdArcFace <= 1.0;
 }
 
@@ -143,7 +143,7 @@ bool test_recognition_config_arcface_threshold_in_cosine_range() {
 // 本用例钉住二者不相等，使上面那条装配断言（test_bootstrap_arcface_dir_injects_arcface_threshold）
 // 注入 0.37 时仍然有效。改默认值若把两者改成相等，本用例立即红。
 bool test_recognition_config_thresholds_are_distinguishable() {
-    const rk_win::RecognitionConfig cfg{};
+    const vf_service::RecognitionConfig cfg{};
     return cfg.identifyThresholdArcFace != cfg.identifyThreshold;
 }
 
@@ -162,7 +162,7 @@ bool test_bootstrap_arcface_dir_injects_arcface_threshold() {
         return false;
     }
 
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "arcface";
     cfg.recognition.cascadePath = cascadePath;
     // 两个路径都取**不存在**的值：arcFaceModelPath 缺失 ⇒ initialize() 停在 embedder 失败出口，
@@ -176,7 +176,7 @@ bool test_bootstrap_arcface_dir_injects_arcface_threshold() {
     cfg.recognition.identifyThreshold = 55.0;
     cfg.dnn.enable = false;
 
-    auto result = rk_win::RuntimeBootstrap::build(cfg);
+    auto result = vf_service::RuntimeBootstrap::build(cfg);
     if (!result.recognizer) {
         std::cerr << "[test_bootstrap_arcface_dir_injects_arcface_threshold] 未构造识别器（fail-open 契约破损）"
                   << std::endl;
@@ -208,14 +208,14 @@ bool test_bootstrap_lbph_dir_injects_lbph_threshold() {
         return false;
     }
 
-    rk_win::AppConfig cfg;
+    vf_service::AppConfig cfg;
     cfg.model.recognition = "lbph";
     cfg.recognition.cascadePath = cascadePath;
     cfg.recognition.databasePath = "nonexistent/lbph_db.yml";  // 不存在 ⇒ 空库、load 成功（见上方说明）
     cfg.recognition.identifyThreshold = 42.0;  // 注入值（≠ 默认 55.0）
     cfg.dnn.enable = false;
 
-    auto result = rk_win::RuntimeBootstrap::build(cfg);
+    auto result = vf_service::RuntimeBootstrap::build(cfg);
     if (!result.recognizer) {
         std::cerr << "[test_bootstrap_lbph_dir_injects_lbph_threshold] 未构造识别器" << std::endl;
         return false;

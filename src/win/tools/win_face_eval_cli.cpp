@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace rk_win {
+namespace vf_service {
 namespace {
 
 struct Args {
@@ -99,7 +99,7 @@ void ensureParentDir(const std::filesystem::path& p) {
 }
 
 }  // namespace
-}  // namespace rk_win
+}  // namespace vf_service
 
 int main(int argc, char** argv) {
 #ifndef BUILD_ID
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
 #endif
     std::cout << "EVAL_INFO build_id=" << BUILD_ID << std::endl;
 
-    using namespace rk_win;
+    using namespace vf_service;
     const auto args = parseArgs(argc, argv);
 
     const auto enrollDir = resolvePathFromExeDir(args.enrollDir);
