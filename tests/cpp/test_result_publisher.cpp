@@ -137,8 +137,7 @@ bool test_publisher_concurrent_set_and_publish() {
 
 // Task 1.2.3（P-CPP-08）：首帧必须发出（0 哨兵不得吞帧，开机/容器启动不足 2000ms 也成立），
 // 节流窗口按传入的单调时间戳计算。
-bool test_publisher_monotonic_first_frame_emits() {
-    pipeline::ResultPublisher pub;
+bool test_publisher_monotonic_first_frame_emits() {    pipeline::ResultPublisher pub;
     std::vector<std::string> msgs;
     pub.setCallback([&](const std::string& msg) { msgs.push_back(msg); });
     long long clockMs = 0;
@@ -154,6 +153,53 @@ bool test_publisher_monotonic_first_frame_emits() {
     publishAt(2300);  // 超过 2000ms：再次发出
     if (msgs.size() != 2 || msgs[0] != "NO_FACE" || msgs[1] != "NO_FACE") {
         std::cerr << "publisher: monotonic first frame expected 2 NO_FACE, got " << msgs.size() << std::endl;
+        return false;
+    }
+    return true;
+}
+
+// M1-2（契约 #2）：绘制命令由发布端惰性应用在 getRenderFrame 的副本上；
+// 同 seq 不重复返回；新一帧（无命令）不得继承上一帧的像素绘制。
+bool test_publisher_applies_draw_commands_on_get_render_frame() {
+    pipeline::ResultPublisher pub;
+    pipeline::FrameOutcome outcome;
+    outcome.renderFrame = cv::Mat(120, 480, CV_8UC3, cv::Scalar(10, 10, 10));
+    pipeline::DrawCommand rect;
+    rect.kind = pipeline::DrawCommand::Kind::Rect;
+    rect.rect = cv::Rect(100, 20, 100, 80);
+    rect.bgrColor = {{0, 255, 0}};
+    rect.thickness = 3;
+    outcome.drawCommands.push_back(rect);
+    pub.publish(std::move(outcome));
+
+    cv::Mat out;
+    uint64_t seq = 0;
+    if (!pub.getRenderFrame(out, seq)) {
+        std::cerr << "publisher: draw commands frame not returned" << std::endl;
+        return false;
+    }
+    const cv::Vec3b border = out.at<cv::Vec3b>(20, 150);
+    if (border[1] != 255 || border[0] != 0 || border[2] != 0) {
+        std::cerr << "publisher: draw command not applied on returned copy, pixel="
+                  << int(border[0]) << "," << int(border[1]) << "," << int(border[2]) << std::endl;
+        return false;
+    }
+    // 同 seq 再取必须返回 false（惰性合成不得改变帧序号语义）。
+    cv::Mat again;
+    const uint64_t sameSeq = seq;
+    if (pub.getRenderFrame(again, seq) || seq != sameSeq) {
+        std::cerr << "publisher: same seq must not be returned twice" << std::endl;
+        return false;
+    }
+    // 下一帧无命令：新帧不得继承上一帧的绘制。
+    pipeline::FrameOutcome clean;
+    clean.renderFrame = cv::Mat(120, 480, CV_8UC3, cv::Scalar(10, 10, 10));
+    pub.publish(std::move(clean));
+    cv::Mat next;
+    if (!pub.getRenderFrame(next, seq)) return false;
+    const cv::Vec3b cleanPixel = next.at<cv::Vec3b>(20, 150);
+    if (cleanPixel[0] != 10 || cleanPixel[1] != 10 || cleanPixel[2] != 10) {
+        std::cerr << "publisher: stale draw commands leaked into next frame" << std::endl;
         return false;
     }
     return true;

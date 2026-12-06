@@ -4,6 +4,7 @@
 #include <mutex>
 #include <vector>
 #include <opencv2/core.hpp>
+#include "pipeline/DrawCommand.h"
 #include "pipeline/TrackCoordinator.h"  // TrackView
 
 namespace pipeline {
@@ -28,6 +29,9 @@ struct FrameOutcome {
     std::vector<TrackView> tracks;
     std::vector<DomainEvent> events;
     PerfStats stats;
+    // M1-2（契约 #2）：本帧的绘制命令。renderFrame 只承载底图像素，
+    // 消费者经 getRenderFrame 取帧时在其副本上应用，发布路径不写像素。
+    std::vector<DrawCommand> drawCommands;
 };
 
 class ResultPublisher {
@@ -75,6 +79,7 @@ private:
 
     // 渲染帧
     cv::Mat renderFrame_;
+    std::vector<DrawCommand> drawCommands_;
     uint64_t renderSeq_ = 0;
     std::mutex renderMu_;
 

@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -764,6 +765,68 @@ TEST(EngineTest, DrawTracksDrawsFaceBoxes) {
     EXPECT_EQ(outside[0], 10);
     EXPECT_EQ(outside[1], 10);
     EXPECT_EQ(outside[2], 10);
+}
+
+// M1-2（契约 #2）：绘制先产出与像素无关的命令列表，纯函数不接触帧数据。
+TEST(EngineCompositePure, ReturnsDrawCommandsWithoutMutatingFrame) {
+    std::vector<pipeline::TrackView> tracks(2);
+    tracks[0].trackId = 1;
+    tracks[0].stableId = "alice";
+    tracks[0].stableConfidence = 0.5f;
+    tracks[0].bbox = cv::Rect(100, 80, 200, 240);
+    tracks[1].trackId = 2;
+    tracks[1].stableId = "Unknown";
+    tracks[1].bbox = cv::Rect(300, 80, 100, 120);
+
+    cv::Mat frame(120, 480, CV_8UC3, cv::Scalar(10, 10, 10));
+    const cv::Mat before = frame.clone();
+    const auto cmds = Engine::compositeFrame(tracks, false);
+    EXPECT_EQ(cv::norm(frame, before, cv::NORM_INF), 0.0) << "纯函数不得修改任何帧数据";
+
+    ASSERT_EQ(cmds.size(), 4u);
+    EXPECT_EQ(cmds[0].kind, pipeline::DrawCommand::Kind::Rect);
+    EXPECT_EQ(cmds[0].rect, cv::Rect(100, 80, 200, 240));
+    EXPECT_EQ(cmds[0].bgrColor, (std::array<std::uint8_t, 3>{{0, 255, 0}}));
+    EXPECT_EQ(cmds[0].thickness, 3);
+    EXPECT_EQ(cmds[1].kind, pipeline::DrawCommand::Kind::Text);
+    EXPECT_EQ(cmds[1].text, std::string("T1 alice 50%"));
+    EXPECT_EQ(cmds[1].origin, cv::Point(100, 72));
+    EXPECT_EQ(cmds[1].thickness, 2);
+    EXPECT_DOUBLE_EQ(cmds[1].fontScale, 0.6);
+    EXPECT_EQ(cmds[2].rect, cv::Rect(300, 80, 100, 120));
+    EXPECT_EQ(cmds[2].bgrColor, (std::array<std::uint8_t, 3>{{0, 0, 255}}));
+    EXPECT_EQ(cmds[2].thickness, 2);
+    EXPECT_EQ(cmds[3].text, std::string("T2 Unknown"));
+
+    const auto waiting = Engine::compositeFrame({}, true);
+    ASSERT_EQ(waiting.size(), 1u);
+    EXPECT_EQ(waiting[0].kind, pipeline::DrawCommand::Kind::Text);
+    EXPECT_EQ(waiting[0].text, std::string("WAITING"));
+    EXPECT_EQ(waiting[0].origin, cv::Point(20, 40));
+    EXPECT_EQ(waiting[0].bgrColor, (std::array<std::uint8_t, 3>{{0, 255, 0}}));
+    EXPECT_EQ(waiting[0].thickness, 2);
+    EXPECT_DOUBLE_EQ(waiting[0].fontScale, 1.0);
+    EXPECT_TRUE(Engine::compositeFrame({}, false).empty());
+}
+
+// 命令应用必须与旧 drawTracks 的像素输出逐字节等价（含绿/红框与标签）。
+TEST(EngineCompositePure, ApplyDrawCommandsMatchesDrawTracksPixels) {
+    std::vector<pipeline::TrackView> tracks(2);
+    tracks[0].trackId = 7;
+    tracks[0].stableId = "bob";
+    tracks[0].stableConfidence = 0.91f;
+    tracks[0].bbox = cv::Rect(40, 60, 120, 160);
+    tracks[1].trackId = 9;
+    tracks[1].stableId = "Unknown";
+    tracks[1].bbox = cv::Rect(220, 30, 90, 110);
+
+    cv::Mat legacy(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+                   CV_8UC3, cv::Scalar(10, 10, 10));
+    cv::Mat commandBased = legacy.clone();
+    Engine::drawTracks(legacy, tracks);
+    pipeline::applyDrawCommands(commandBased, Engine::compositeFrame(tracks, false));
+    EXPECT_EQ(cv::norm(legacy, commandBased, cv::NORM_INF), 0.0)
+        << "applyDrawCommands(compositeFrame(...)) 必须与 drawTracks 像素等价";
 }
 
 // ── 任务12 实时路径回归测试 ──

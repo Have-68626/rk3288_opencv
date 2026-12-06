@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 #include <algorithm>
+#include <array>
 #include <sstream>
 #include <limits>
 #if defined(_WIN32)
@@ -747,8 +748,8 @@ void Engine::run() {
                 !motionDetector_->detect(frame)) {
                 pipeline::FrameOutcome outcome;
                 outcome.renderFrame = frame.clone();
-                cv::putText(outcome.renderFrame, "WAITING", cv::Point(20, 40),
-                    cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 255, 0), 2);
+                // 契约 #2：等待态同样只产出绘制命令，像素合成在消费者边界完成。
+                outcome.drawCommands = compositeFrame({}, true);
                 publisher_->publish(std::move(outcome));
             } else {
                 // 3-7. 委托 processFrame 管线
@@ -1555,22 +1556,6 @@ void clearStableIdentities(std::vector<pipeline::TrackView>& tracks) {
 }
 }  // namespace
 
-namespace {
-// Task 1.3a（P-CPP-02）：渲染合成为纯函数——门内按最终（校验②之后）轨迹只绘制一次。
-// preClonedBuffer 非空时复用门外已克隆的底图（临界区内不再分配/拷贝），否则按需 clone。
-cv::Mat compositeFrame(const cv::Mat& baseFrame, const std::vector<pipeline::TrackView>& tracks,
-                       cv::Mat* preClonedBuffer = nullptr) {
-    if (tracks.empty()) return baseFrame;
-    if (preClonedBuffer && !preClonedBuffer->empty()) {
-        Engine::drawTracks(*preClonedBuffer, tracks);
-        return *preClonedBuffer;
-    }
-    cv::Mat out = baseFrame.clone();
-    Engine::drawTracks(out, tracks);
-    return out;
-}
-}  // namespace
-
 void Engine::renderResults() {
     pipeline::FrameOutcome outcome;
     uint64_t snapshotIdentityVer = 0;
@@ -1622,10 +1607,12 @@ void Engine::renderResults() {
         if (snapshotIdentityVer != identityVersion_.load(std::memory_order_acquire)) {
             clearStableIdentities(outcome.tracks);
         }
-        // Task 1.3a：门内按**最终**轨迹绘制一次。校验② 若已把身份清为 Unknown，则直接画红框，
-        // 不会像旧实现那样残留门外先画的 3px 绿框外圈。无脸路径不做任何绘制，renderFrame 仍与
-        // processedFrame_ 别名（零拷贝）；人脸路径复用门外克隆的 drawBuf（临界区内零分配）。
-        outcome.renderFrame = compositeFrame(processedFrame_, outcome.tracks, &drawBuf);
+        // Task 1.3a / M1-2（契约 #2）：门内只按**最终**轨迹产出绘制命令，不写像素。
+        // 校验② 若已把身份清为 Unknown，命令即为红框；待发布帧只承载底图（无脸时零拷贝别名，
+        // 人脸时复用门外克隆的 drawBuf），像素合成由 ResultPublisher::getRenderFrame 在消费者
+        // 副本上完成，旧实现「门外绿框 + 门内红框」的残留路径因此不存在。
+        outcome.renderFrame = outcome.tracks.empty() ? processedFrame_ : drawBuf;
+        outcome.drawCommands = compositeFrame(outcome.tracks, false);
         publisher_->publish(std::move(outcome));
     }
 }
@@ -1749,6 +1736,51 @@ void Engine::drawTracks(cv::Mat& frame, const std::vector<pipeline::TrackView>& 
         const cv::Point origin(std::max(0, t.bbox.x), std::max(0, t.bbox.y - 8));
         cv::putText(frame, label.str(), origin, cv::FONT_HERSHEY_SIMPLEX, 0.6, color, 2);
     }
+}
+
+std::vector<pipeline::DrawCommand> Engine::compositeFrame(
+    const std::vector<pipeline::TrackView>& tracks, bool isWaiting) {
+    std::vector<pipeline::DrawCommand> commands;
+    if (isWaiting) {
+        pipeline::DrawCommand waiting;
+        waiting.kind = pipeline::DrawCommand::Kind::Text;
+        waiting.origin = cv::Point(20, 40);
+        waiting.text = "WAITING";
+        waiting.bgrColor = {{0, 255, 0}};
+        waiting.thickness = 2;
+        waiting.fontScale = 1.0;
+        commands.push_back(std::move(waiting));
+        return commands;
+    }
+    commands.reserve(tracks.size() * 2);
+    for (const auto& t : tracks) {
+        const bool authed = (t.stableId != "Unknown");
+        const std::array<std::uint8_t, 3> color =
+            authed ? std::array<std::uint8_t, 3>{{0, 255, 0}}
+                   : std::array<std::uint8_t, 3>{{0, 0, 255}};
+
+        pipeline::DrawCommand rect;
+        rect.kind = pipeline::DrawCommand::Kind::Rect;
+        rect.rect = t.bbox;
+        rect.bgrColor = color;
+        rect.thickness = authed ? 3 : 2;
+        commands.push_back(std::move(rect));
+
+        std::ostringstream label;
+        label << "T" << t.trackId << " " << t.stableId;
+        if (authed) {
+            label << " " << static_cast<int>(t.stableConfidence * 100) << "%";
+        }
+        pipeline::DrawCommand text;
+        text.kind = pipeline::DrawCommand::Kind::Text;
+        text.text = label.str();
+        text.origin = cv::Point(std::max(0, t.bbox.x), std::max(0, t.bbox.y - 8));
+        text.bgrColor = color;
+        text.thickness = 2;
+        text.fontScale = 0.6;
+        commands.push_back(std::move(text));
+    }
+    return commands;
 }
 
 void Engine::setOnResultCallback(std::function<void(std::string)> callback) {
