@@ -689,7 +689,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
      *       仍旧**未暴露**的是 {@code requested/evidence/benchmarkP95Ms}，与嵌套
      *       {@code accelerators.<cap>.{compiled,installed,requested,effective,reason,evidence}}
      *       —— 后者由 {@link JsonText#capObject} 做前向兼容，现行数据下恒为 null。</li>
-     *   <li>Java 侧既有事实：能力开关与偏好（与 initEngine 的 RK_USE_* 一致）、
+     *   <li>Java 侧既有事实：能力开关与偏好（与 initEngine 的 VF_USE_* 与 RK_USE_* 一致）、
      *       {@link BuildConfig} 构建信息、{@link StatsRepository} 最近推理耗时。</li>
      * </ul>
      *
@@ -776,7 +776,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         }
         sb.append(" gallery=").append(galleryCount).append(" enroll=").append(enrollState);
 
-        // requested 一律取 UI/偏好，与 initEngine 写入的 RK_USE_* 环境变量保持一致。
+        // requested 一律取 UI/偏好，与 initEngine 写入的 VF_USE_*/RK_USE_* 环境变量保持一致。
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         boolean reqOpencl = switchAccelOpenCL != null
                 ? switchAccelOpenCL.isChecked() : prefs.getBoolean(PREF_ACCEL_OPENCL, false);
@@ -784,7 +784,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
                 ? switchAccelMpp.isChecked() : prefs.getBoolean(PREF_ACCEL_MPP, false);
         boolean reqQualcomm = switchAccelQualcomm != null
                 ? switchAccelQualcomm.isChecked() : prefs.getBoolean(PREF_ACCEL_QUALCOMM, false);
-        // libyuv 无 UI 开关，initEngine 默认按 true 传入 RK_USE_LIBYUV，但编译期已 OFF。
+        // libyuv 无 UI 开关，initEngine 默认按 true 传入 VF_USE_LIBYUV/RK_USE_LIBYUV，但编译期已 OFF。
         boolean reqLibyuv = prefs.getBoolean(PREF_ACCEL_LIBYUV, true);
 
         // ncnn：主推（首推）检测后端 —— 规则「ncnn 首推才 effective」：仅主推后端可标为生效，
@@ -2652,6 +2652,11 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         try {
+            // M2-2c：VF_USE_* 为主键；RK_USE_* 同步写入以兼容旧版核心（C++ 侧 VF 优先、RK 回退）。
+            android.system.Os.setenv("VF_USE_OPENCL", prefs.getBoolean(PREF_ACCEL_OPENCL, false) ? "1" : "0", true);
+            android.system.Os.setenv("VF_USE_LIBYUV", prefs.getBoolean(PREF_ACCEL_LIBYUV, true) ? "1" : "0", true);
+            android.system.Os.setenv("VF_USE_MPP", prefs.getBoolean(PREF_ACCEL_MPP, false) ? "1" : "0", true);
+            android.system.Os.setenv("VF_USE_QUALCOMM", prefs.getBoolean(PREF_ACCEL_QUALCOMM, false) ? "1" : "0", true);
             android.system.Os.setenv("RK_USE_OPENCL", prefs.getBoolean(PREF_ACCEL_OPENCL, false) ? "1" : "0", true);
             android.system.Os.setenv("RK_USE_LIBYUV", prefs.getBoolean(PREF_ACCEL_LIBYUV, true) ? "1" : "0", true);
             android.system.Os.setenv("RK_USE_MPP", prefs.getBoolean(PREF_ACCEL_MPP, false) ? "1" : "0", true);

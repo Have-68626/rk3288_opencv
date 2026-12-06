@@ -81,9 +81,9 @@ jboolean engine_nativeInitFile(
 
     // S-SEC-B07-002：mock 文件路径可能是含 userinfo 的 URL，logcat 输出前脱敏
     LOGI("Initializing Engine with Mock File: %s...",
-         rk_core::VideoManager::sanitizeUriForLog(pathStr).c_str());
+         vf_core::VideoManager::sanitizeUriForLog(pathStr).c_str());
     if (!g_engine) {
-        g_engine = std::make_unique<rk_core::Engine>();
+        g_engine = std::make_unique<vf_core::Engine>();
         // 若 NativeFaceBridge.activateRuntime 先于 Engine 创建被调用，此处补一次激活
         // （消费 FaceBridgeState 中暂存的 manifest/baseDir/abi/galleryDir）。
         applyPendingFaceRuntimeActivation();
@@ -170,7 +170,7 @@ jboolean engine_nativeInit(
     }
 
     if (!g_engine) {
-        g_engine = std::make_unique<rk_core::Engine>();
+        g_engine = std::make_unique<vf_core::Engine>();
         // 若 NativeFaceBridge.activateRuntime 先于 Engine 创建被调用，此处补一次激活
         // （消费 FaceBridgeState 中暂存的 manifest/baseDir/abi/galleryDir）。
         applyPendingFaceRuntimeActivation();
@@ -182,7 +182,7 @@ jboolean engine_nativeInit(
 
     if (useFilePathInit) {
         LOGI("Initializing Engine with file path: %s...",
-             rk_core::VideoManager::sanitizeUriForLog(camIdStr).c_str());
+             vf_core::VideoManager::sanitizeUriForLog(camIdStr).c_str());
         try {
             return g_engine->initialize(camIdStr, cascadeStr, storageStr);
         } catch (const std::exception& e) {

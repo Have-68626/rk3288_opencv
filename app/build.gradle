@@ -39,13 +39,15 @@ android {
     namespace 'com.example.rk3288_opencv'
     compileSdk intProp('rk.compileSdk', 34)
 
-    def skipOpencv = (project.hasProperty("RK_SKIP_OPENCV") ? project.property("RK_SKIP_OPENCV") : System.getenv("RK_SKIP_OPENCV"))?.toString()?.toBoolean() ?: false
+    // M2-2c：构建参数以 VF_* 为主，同时保留旧 RK_* 属性/环境变量兼容（外部脚本仍可传 RK_*）。
+    def envOrProp = { String name -> (project.hasProperty(name) ? project.property(name) : System.getenv(name))?.toString() }
+    def skipOpencv = ((envOrProp('VF_SKIP_OPENCV') ?: envOrProp('RK_SKIP_OPENCV'))?.toBoolean() ?: false)
     def opencvRoot = (project.findProperty("OPENCV_ROOT") ?: System.getenv("OPENCV_ROOT"))
     def opencvContribRoot = (project.findProperty("OPENCV_CONTRIB_ROOT") ?: System.getenv("OPENCV_CONTRIB_ROOT"))
 
     if (!skipOpencv) {
         if (opencvRoot && !file(opencvRoot).exists()) {
-            throw new GradleException("无效的 OPENCV_ROOT 路径: ${opencvRoot} 不存在。请修改环境变量，或通过 -PRK_SKIP_OPENCV=true 显式跳过 OpenCV。")
+            throw new GradleException("无效的 OPENCV_ROOT 路径: ${opencvRoot} 不存在。请修改环境变量，或通过 -PVF_SKIP_OPENCV=true 显式跳过 OpenCV。")
         }
 
         if (!opencvRoot) {
@@ -86,7 +88,7 @@ android {
                         "-DANDROID_STL=c++_shared"
                 ]
                 if (skipOpencv) {
-                    cmakeArgs.add("-DRK_SKIP_OPENCV=ON")
+                    cmakeArgs.add("-DVF_SKIP_OPENCV=ON")
                 } else {
                     cmakeArgs.add("-DOPENCV_ROOT=${opencvRoot}")
                     if (opencvContribRoot) {
@@ -95,25 +97,25 @@ android {
                 }
                 // 禁用 libyuv：该库从 chromium.googlesource.com 通过 FetchContent 下载，
                 // 但国内网络环境不稳定，容易超时失败。libyuv 为可选加速，不影响核心功能。
-                cmakeArgs.add("-DRK_ENABLE_LIBYUV=OFF")
+                cmakeArgs.add("-DVF_ENABLE_LIBYUV=OFF")
                 // ncnn 本地路径（避免 FetchContent 网络下载）
                 // 优先使用环境变量 NCNN_DIR，否则使用硬编码路径作为后备
                 def ncnnRoot = System.getenv("NCNN_DIR") ?: "D:/ProgramData/NCNN/ncnn-20260113-android-vulkan"
                 def ncnnArmv7 = new File("${ncnnRoot}/armeabi-v7a")
                 def ncnnArm64 = new File("${ncnnRoot}/arm64-v8a")
                 if (ncnnArmv7.exists() && ncnnArm64.exists()) {
-                    cmakeArgs.add("-DRK_ENABLE_NCNN=ON")
+                    cmakeArgs.add("-DVF_ENABLE_NCNN=ON")
                     cmakeArgs.add("-DNCNN_DIR_ARMv7=${ncnnRoot}/armeabi-v7a")
                     cmakeArgs.add("-DNCNN_DIR_ARM64=${ncnnRoot}/arm64-v8a")
                 } else {
-                    cmakeArgs.add("-DRK_ENABLE_NCNN=OFF")
+                    cmakeArgs.add("-DVF_ENABLE_NCNN=OFF")
                 }
                 arguments(*cmakeArgs)
             }
         }
         
         ndk {
-            def enableX86_64 = (project.findProperty("RK_ENABLE_X86_64") ?: System.getenv("RK_ENABLE_X86_64"))?.toString()?.toBoolean() ?: false
+            def enableX86_64 = ((envOrProp('VF_ENABLE_X86_64') ?: envOrProp('RK_ENABLE_X86_64'))?.toBoolean() ?: false)
             if (enableX86_64) {
                 abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
             } else {
@@ -136,7 +138,7 @@ android {
         abi {
             enable false
             reset()
-            def enableX86_64 = (project.findProperty("RK_ENABLE_X86_64") ?: System.getenv("RK_ENABLE_X86_64"))?.toString()?.toBoolean() ?: false
+            def enableX86_64 = ((envOrProp('VF_ENABLE_X86_64') ?: envOrProp('RK_ENABLE_X86_64'))?.toBoolean() ?: false)
             if (enableX86_64) {
                 include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
             } else {
@@ -163,7 +165,8 @@ android {
 }
 
 // 任务10：人脸模型本地校验与打包（模型二进制不提交 GitHub——仅本机/RK_BUNDLE_FACE_MODELS=true 时校验）
-def bundleFaceModels = (project.findProperty('RK_BUNDLE_FACE_MODELS')?.toString()?.toBoolean() ?: false)
+def bundleFaceModels = ((project.findProperty('VF_BUNDLE_FACE_MODELS') ?: System.getenv('VF_BUNDLE_FACE_MODELS')
+        ?: project.findProperty('RK_BUNDLE_FACE_MODELS') ?: System.getenv('RK_BUNDLE_FACE_MODELS'))?.toString()?.toBoolean() ?: false)
 
 // 模型打包数据源（单一来源，verify 与 stage 共用——防「加文件忘同步」时 verify 过但 assets 缺模型）。
 // 注意四处同步义务：本表（源路径 + manifest 相对路径） / models/android/*/manifest.json sha256 引脚 /

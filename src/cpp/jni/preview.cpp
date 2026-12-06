@@ -19,7 +19,7 @@
 #include "JniMethodRegistry.h"
 #include "jni_shared.h"
 #include "PreviewGeomCache.h"
-#include "rk_checked_arith.h"
+#include "vf_checked_arith.h"
 
 #define TAG "RK3288_JNI"
 
@@ -129,7 +129,7 @@ jboolean preview_nativeRenderFrameToSurface(JNIEnv* /* env */, jobject /* this *
     // 必须失效并重设，否则新 Surface 沿用旧 geometry，尺寸/格式守卫（stride、
     // format 校验）持续失败，预览卡黑。判定以代次为第一失效维度——即使帧尺寸
     // 与旧代次相同，重建后也必须重新下发，保证新 Surface 尺寸生效。
-    static rk_jni::PreviewGeomCache geomCache;
+    static vf_jni::PreviewGeomCache geomCache;
     if (geomCache.shouldSetGeometry(gen, w, h, WINDOW_FORMAT_RGBA_8888)) {
         if (ANativeWindow_setBuffersGeometry(win, w, h, WINDOW_FORMAT_RGBA_8888) != 0) {
             return JNI_FALSE;
@@ -147,14 +147,14 @@ jboolean preview_nativeRenderFrameToSurface(JNIEnv* /* env */, jobject /* this *
     // S-SEC-B09-003：32 位 checked 乘法——stride*4 溢出前拒绝，防止负偏移/
     // 回绕越界写；主路径与清空回退路径共用该乘积（cv::Mat step 亦需安全）
     int dstStrideBytes = 0;
-    if (!rk_jni::mulS32Checked(dstStridePixels, 4, dstStrideBytes)) {
+    if (!vf_jni::mulS32Checked(dstStridePixels, 4, dstStrideBytes)) {
         return JNI_FALSE;
     }
     if (dstStridePixels < w || buffer->bits == nullptr || buffer->format != WINDOW_FORMAT_RGBA_8888) {
         if (buffer->bits != nullptr && dstStrideBytes > 0) {
             for (int row = 0; row < h; row++) {
                 int rowOffset = 0;
-                if (!rk_jni::mulS32Checked(row, dstStrideBytes, rowOffset)) {
+                if (!vf_jni::mulS32Checked(row, dstStrideBytes, rowOffset)) {
                     // 偏移溢出：放弃清空，不写缓冲（受控失败）
                     return JNI_FALSE;
                 }
@@ -169,7 +169,7 @@ jboolean preview_nativeRenderFrameToSurface(JNIEnv* /* env */, jobject /* this *
     // S-SEC-B09-003：主路径 32 位 checked 尺寸乘法——stride*4 与 (stride*4)*h
     // 均须在 int32 内，否则 cv::Mat step/总字节在 32 位 size_t 回绕导致越界写
     int dstBufBytes = 0;
-    if (!rk_jni::mulS32Checked(dstStrideBytes, h, dstBufBytes)) {
+    if (!vf_jni::mulS32Checked(dstStrideBytes, h, dstBufBytes)) {
         return JNI_FALSE;
     }
 

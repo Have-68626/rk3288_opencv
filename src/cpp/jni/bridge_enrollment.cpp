@@ -29,7 +29,7 @@
 
 #define TAG "RK3288_JNI"
 
-namespace rk_facebridge {
+namespace vf_facebridge {
 
 namespace {
 // AttachCurrentThread 的 C++ 重载在 NDK（JNIEnv**）与桌面 JDK（void**）不同；
@@ -90,7 +90,7 @@ JNIEnv* acquireThreadEnv(JavaVM* vm) {
         if (attached != JNI_OK || env == nullptr) {
             if (!failureLogged) {
                 failureLogged = true;
-                rklog::logWarn(TAG, "acquireThreadEnv",
+                vflog::logWarn(TAG, "acquireThreadEnv",
                                "AttachCurrentThread failed status=" + std::to_string(static_cast<int>(attached)));
             }
             return nullptr;
@@ -99,7 +99,7 @@ JNIEnv* acquireThreadEnv(JavaVM* vm) {
     } else if (st != JNI_OK || env == nullptr) {
         if (!failureLogged) {
             failureLogged = true;
-            rklog::logWarn(TAG, "acquireThreadEnv",
+            vflog::logWarn(TAG, "acquireThreadEnv",
                            "GetEnv failed status=" + std::to_string(static_cast<int>(st)));
         }
         return nullptr;  // 非 EDETACHED 的其他错误码：env 未初始化，直接放弃本帧
@@ -146,7 +146,7 @@ jstring bridge_beginEnrollment(JNIEnv* env, jclass /* clazz */,
         s.enrollPersonId = id;
         s.enrollEmbedding = std::move(vec);
         // 仅记录状态，绝不记录 personId 或 embedding。
-        rklog::logInfo(TAG, __func__, "enrollment session begun");
+        vflog::logInfo(TAG, __func__, "enrollment session begun");
 
         return toJString(env, okJson("\"state\":\"ENROLLING\",\"staged\":true"));
     } catch (const std::exception& e) {
@@ -168,7 +168,7 @@ jstring bridge_cancelEnrollment(JNIEnv* env, jclass /* clazz */) {
             s.enrollPersonId.clear();
             secureClear(s.enrollEmbedding);
         }
-        rklog::logInfo(TAG, __func__, "enrollment session cancelled");
+        vflog::logInfo(TAG, __func__, "enrollment session cancelled");
         return toJString(env, okJson(
             std::string("\"state\":\"IDLE\",\"cleared\":") + boolJson(cleared)));
     } catch (const std::exception& e) {
@@ -240,20 +240,20 @@ jbyteArray bridge_takeEnrollmentTemplate(JNIEnv* env, jclass /* clazz */) {
         jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
         if (!out) {
             if (env->ExceptionCheck()) env->ExceptionClear();
-            rklog::logWarn(TAG, __func__, "NewByteArray failed; enrollment template dropped");
+            vflog::logWarn(TAG, __func__, "NewByteArray failed; enrollment template dropped");
             return nullptr;
         }
         env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
                                 reinterpret_cast<const jbyte*>(bytes.data()));
         // bytesGuard 于函数作用域退出时清零 bytes，覆盖上述提前 return 与异常路径。
         // 仅记录“模板已取走”，不记录字节数之外的内容。
-        rklog::logInfo(TAG, __func__, "enrollment template consumed");
+        vflog::logInfo(TAG, __func__, "enrollment template consumed");
         return out;
     } catch (const std::exception& e) {
-        rklog::logWarn(TAG, __func__, std::string("enrollment template serialize failed: ") + e.what());
+        vflog::logWarn(TAG, __func__, std::string("enrollment template serialize failed: ") + e.what());
         return nullptr;
     } catch (...) {
-        rklog::logWarn(TAG, __func__, "enrollment template serialize failed: unknown error");
+        vflog::logWarn(TAG, __func__, "enrollment template serialize failed: unknown error");
         return nullptr;
     }
 }
@@ -270,7 +270,7 @@ jbyteArray bridge_takeEnrollmentTemplate(JNIEnv* env, jclass /* clazz */) {
  * 线程：本函数运行在 native 引擎线程，非 JVM 线程。env 经 acquireThreadEnv 每线程只
  * Attach 一次并复用（不再逐脸 Attach/Detach），线程退出时由 ThreadEnvCache 统一 Detach。
  */
-void onEnrollmentCaptureSample(const rk_core::EnrollmentCaptureSample& s) {
+void onEnrollmentCaptureSample(const vf_core::EnrollmentCaptureSample& s) {
     // captureSlot 初始化后不再替换，引用稳定；不持 state().mutex 以免与激活路径争用。
     EnrollmentCaptureSlot& slot = *state().captureSlot;
 
@@ -334,7 +334,7 @@ void onEnrollmentCaptureSample(const rk_core::EnrollmentCaptureSample& s) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         static std::atomic<unsigned> allocFailures{0};
         if (allocFailures.fetch_add(1) % 100 == 0) {
-            rklog::logWarn(TAG, __func__, "metrics array allocation failed; sample dropped");
+            vflog::logWarn(TAG, __func__, "metrics array allocation failed; sample dropped");
         }
         return;
     }
@@ -451,7 +451,7 @@ jstring bridge_startEnrollmentCapture(JNIEnv* env, jclass /* clazz */, jobject e
             slot.active = true;
         }
         g_engine->setEnrollmentCapture(true);
-        rklog::logInfo(TAG, __func__, "enrollment capture started");
+        vflog::logInfo(TAG, __func__, "enrollment capture started");
         return toJString(env, okJson("\"capturing\":true"));
     } catch (const std::exception& e) {
         return toJString(env, errJson("FACE_ENROLL_CAPTURE_EXCEPTION", e.what()));
@@ -500,7 +500,7 @@ jstring bridge_stopEnrollmentCapture(JNIEnv* env, jclass /* clazz */) {
         }
         if (buf) env->DeleteGlobalRef(buf);
         if (cls) env->DeleteGlobalRef(cls);
-        rklog::logInfo(TAG, __func__, "enrollment capture stopped");
+        vflog::logInfo(TAG, __func__, "enrollment capture stopped");
         return toJString(env, okJson("\"capturing\":false"));
     } catch (const std::exception& e) {
         return toJString(env, errJson("FACE_ENROLL_CAPTURE_STOP_EXCEPTION", e.what()));
@@ -509,4 +509,4 @@ jstring bridge_stopEnrollmentCapture(JNIEnv* env, jclass /* clazz */) {
     }
 }
 
-}  // namespace rk_facebridge
+}  // namespace vf_facebridge

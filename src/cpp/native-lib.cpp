@@ -18,7 +18,7 @@
 #include "jni_shared.h" // registerAllNativeMethods 等共享声明（定义在 jni/registry.cpp）
 
 // ========== 共享全局变量（外部链接，供 jni/*.cpp 引用） ==========
-std::unique_ptr<rk_core::Engine> g_engine;
+std::unique_ptr<vf_core::Engine> g_engine;
 std::thread g_engineThread;
 std::mutex g_engineThreadMutex;
 JavaVM* g_vm = nullptr;
@@ -26,7 +26,7 @@ jobject g_activity = nullptr;
 std::mutex g_activityMutex;
 // 契约 #3：预览窗口唯一持有者。构造时注入 Android 原生引用计数函数，
 // 宿主测试则注入计数替身（tests/cpp/test_resource_cleanup.cpp）。
-rk_jni::PreviewWindowHolder g_previewHolder(ANativeWindow_acquire, ANativeWindow_release);
+vf_jni::PreviewWindowHolder g_previewHolder(ANativeWindow_acquire, ANativeWindow_release);
 std::atomic<bool> g_cancelInit{false};
 
 // ========== 共享辅助函数 ==========

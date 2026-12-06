@@ -69,8 +69,8 @@ void config_nativeConfigureLog(
     if (!readUtf(env, internalDir, inStr) || !readUtf(env, externalDir, exStr) ||
         !readUtf(env, filename, fnStr)) return;
 
-    rklog::setLogDirs(inStr, exStr, fnStr);
-    rklog::logInfo(TAG, __func__, "nativeConfigureLog configured: " + fnStr);
+    vflog::setLogDirs(inStr, exStr, fnStr);
+    vflog::logInfo(TAG, __func__, "nativeConfigureLog configured: " + fnStr);
 }
 
 // ========== nativeInferFaceFromImage ==========
@@ -79,7 +79,7 @@ jstring config_nativeInferFaceFromImage(
     jstring imagePath, jint topK) {
 
     try {
-        rk_core::FaceInferRequest req;
+        vf_core::FaceInferRequest req;
         if (!readUtf(env, imagePath, req.imagePath)) {
             return env->NewStringUTF("{\"ok\":false,\"message\":\"图像路径读取失败\"}");
         }
@@ -90,7 +90,7 @@ jstring config_nativeInferFaceFromImage(
             return env->NewStringUTF("{\"ok\":false,\"stage\":\"face_profile\",\"message\":\"请先激活模型\"}");
         }
 
-        const auto o = rk_core::runFaceInferOnce(req);
+        const auto o = vf_core::runFaceInferOnce(req);
         return env->NewStringUTF(o.json.c_str());
     } catch (const std::exception& e) {
         return env->NewStringUTF((
