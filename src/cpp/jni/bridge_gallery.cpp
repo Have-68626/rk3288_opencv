@@ -22,7 +22,7 @@
 #include "jni_shared.h"
 #include "native_face_bridge_internal.h"
 
-namespace rk_facebridge {
+namespace vf_facebridge {
 
 // 把当前图库快照注入 Engine 的图库覆盖接缝（Engine 未创建时为空操作）。
 //
@@ -62,7 +62,7 @@ jstring bridge_replaceGallery(JNIEnv* env, jclass /* clazz */,
         if (status == ReadStringStatus::Oom) {
             return toJString(env, errJson("FACE_GALLERY_SPACE_OOM", "读取图库空间失败（内存不足）"));
         }
-        if (!spaceId.empty() && !rk_core::FaceRuntimeManifest::isValidTemplateSpaceId(spaceId)) {
+        if (!spaceId.empty() && !vf_core::FaceRuntimeManifest::isValidTemplateSpaceId(spaceId)) {
             return toJString(env, errJson("FACE_GALLERY_SPACE_INVALID", "图库空间标识无效"));
         }
         if (!personIds || !embeddings) {
@@ -179,4 +179,4 @@ jstring bridge_replaceGallery(JNIEnv* env, jclass /* clazz */,
     }
 }
 
-}  // namespace rk_facebridge
+}  // namespace vf_facebridge

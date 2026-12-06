@@ -28,7 +28,7 @@
 #include "FaceRuntimeProfile.h"
 #include "FaceSearch.h"
 
-namespace rk_facebridge {
+namespace vf_facebridge {
 
 // 512 维 ArcFace/MobileFaceNet 模板；与 Java 侧 NativeFaceBridge.EMBEDDING_DIM 保持一致。
 inline constexpr std::size_t kEmbeddingDim = 512;
@@ -74,7 +74,7 @@ struct FaceBridgeState {
     // 激活与换库共用提交顺序，防止候选 reload 读完旧槽后覆盖刚提交的新图库。
     std::mutex runtimeMutex;
     std::mutex mutex;
-    rk_core::FaceRuntimeProfile profile;
+    vf_core::FaceRuntimeProfile profile;
     // 仅表示 manifest 已通过格式/ABI 校验并暂存，**不代表**推理管线已加载生效。
     // 真正的「已加载生效」由 Engine 实时快照的 effective/reason 表达（getRuntimeStatus）。
     bool profileValidated = false;
@@ -241,4 +241,7 @@ inline bool readDirectEmbedding(JNIEnv* env, jobject buffer, std::vector<float>&
 // Engine 未创建时返回 true（空操作），与拆出前语义一致。
 bool injectGalleryToEngine(const std::shared_ptr<GallerySlot>& slot, const std::string& spaceId);
 
-}  // namespace rk_facebridge
+}  // namespace vf_facebridge
+
+// M2-2c 兼容桥：tests/cpp 等本批范围外的消费者继续使用旧名 rk_facebridge（M2-3b 清理）。
+namespace rk_facebridge = vf_facebridge;

@@ -7,7 +7,7 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/cache/builds/core-ninja",
       "cacheVariables": {
-        "RK_SKIP_OPENCV": "ON"
+        "VF_SKIP_OPENCV": "ON"
       }
     },
     {

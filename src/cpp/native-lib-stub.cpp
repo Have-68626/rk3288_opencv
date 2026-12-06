@@ -5,14 +5,14 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 // ═══════════════════════════════════════════════════════════════════
-// Q-CQ-B07-008 边界声明：本文件是 RK_SKIP_OPENCV=ON 时的 native-lib 降级
+// Q-CQ-B07-008 边界声明：本文件是 VF_SKIP_OPENCV=ON 时的 native-lib 降级
 // stub，职责仅限「JNI 描述符可解析 + 最小占位」。它不实现任何真实算法逻辑
 // （检测/识别/推流等），不得被当作完整 native 使用。
 //   - 每个 Java native 声明必须有对应的导出符号（JNI mangled 名），
 //     保证运行时不会 UnsatisfiedLinkError；
 //   - 返回类型按 Java 声明返回默认值：void 空操作、jboolean 返回 JNI_FALSE、
 //     jstring 返回 stub 占位串；
-//   - 真实 JNI 实现见 native-lib.cpp + jni/*.cpp（RK_SKIP_OPENCV=OFF 启用）。
+//   - 真实 JNI 实现见 native-lib.cpp + jni/*.cpp（VF_SKIP_OPENCV=OFF 启用）。
 // ═══════════════════════════════════════════════════════════════════
 
 static void throwIllegalStateException(JNIEnv* env, const char* msg) {
@@ -24,14 +24,14 @@ static void throwIllegalStateException(JNIEnv* env, const char* msg) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_example_rk3288_1opencv_MainActivity_nativeInit(JNIEnv* env, jobject /* this */, jstring, jstring, jstring) {
-    LOGE("OpenCV disabled by RK_SKIP_OPENCV");
-    throwIllegalStateException(env, "nativeInit failed: OpenCV disabled by RK_SKIP_OPENCV");
+    LOGE("OpenCV disabled by VF_SKIP_OPENCV");
+    throwIllegalStateException(env, "nativeInit failed: OpenCV disabled by VF_SKIP_OPENCV");
     return JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_example_rk3288_1opencv_MainActivity_stringFromJNI(JNIEnv* env, jobject /* this */) {
-    return env->NewStringUTF("Hello from C++ (RK_SKIP_OPENCV=ON)");
+    return env->NewStringUTF("Hello from C++ (VF_SKIP_OPENCV=ON)");
 }
 
 extern "C" JNIEXPORT void JNICALL

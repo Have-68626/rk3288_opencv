@@ -63,7 +63,7 @@ jboolean camera_nativePushFrameYuv420888(
     f.v.pixelStride = vPixelStride;
 
     if (width <= 0 || height <= 0 || f.y.rowStride < width) {
-        rklog::logWarn(TAG, __func__, "nativePushFrameYuv420888 参数非法");
+        vflog::logWarn(TAG, __func__, "nativePushFrameYuv420888 参数非法");
         return JNI_FALSE;
     }
 
@@ -86,7 +86,7 @@ jboolean camera_nativePushFrameYuv420888(
     if (yNeed64 <= 0 || yNeed64 > kMaxPlaneBytes ||
         uNeed64 < 0 || uNeed64 > kMaxPlaneBytes ||
         vNeed64 < 0 || vNeed64 > kMaxPlaneBytes) {
-        rklog::logWarn(TAG, __func__, "平面尺寸溢出/超上限");
+        vflog::logWarn(TAG, __func__, "平面尺寸溢出/超上限");
         return JNI_FALSE;
     }
     const std::size_t yNeed = static_cast<std::size_t>(yNeed64);
@@ -96,15 +96,15 @@ jboolean camera_nativePushFrameYuv420888(
     // 重要：GetDirectBufferAddress 指向 ByteBuffer 底层起始地址，不会自动应用 position/limit。
     // 约定：Java 侧传入前先 rewind()/position(0)，避免拷贝到错误偏移。
     if (!copyDirectBytes(env, yBuffer, yNeed, f.y.bytes)) {
-        rklog::logWarn(TAG, __func__, "Y 平面需要 DirectByteBuffer 且容量足够");
+        vflog::logWarn(TAG, __func__, "Y 平面需要 DirectByteBuffer 且容量足够");
         return JNI_FALSE;
     }
     if (uNeed > 0 && !copyDirectBytes(env, uBuffer, uNeed, f.u.bytes)) {
-        rklog::logWarn(TAG, __func__, "U 平面需要 DirectByteBuffer 且容量足够");
+        vflog::logWarn(TAG, __func__, "U 平面需要 DirectByteBuffer 且容量足够");
         return JNI_FALSE;
     }
     if (vNeed > 0 && !copyDirectBytes(env, vBuffer, vNeed, f.v.bytes)) {
-        rklog::logWarn(TAG, __func__, "V 平面需要 DirectByteBuffer 且容量足够");
+        vflog::logWarn(TAG, __func__, "V 平面需要 DirectByteBuffer 且容量足够");
         return JNI_FALSE;
     }
 
@@ -139,7 +139,7 @@ jboolean camera_nativePushFrameYuv420888Bytes(
     f.v.pixelStride = vPixelStride;
 
     if (width <= 0 || height <= 0 || f.y.rowStride < width) {
-        rklog::logWarn(TAG, __func__, "nativePushFrameYuv420888Bytes 参数非法");
+        vflog::logWarn(TAG, __func__, "nativePushFrameYuv420888Bytes 参数非法");
         return JNI_FALSE;
     }
 
@@ -162,7 +162,7 @@ jboolean camera_nativePushFrameYuv420888Bytes(
     if (yNeed64 <= 0 || yNeed64 > kMaxPlaneBytes ||
         uNeed64 < 0 || uNeed64 > kMaxPlaneBytes ||
         vNeed64 < 0 || vNeed64 > kMaxPlaneBytes) {
-        rklog::logWarn(TAG, __func__, "平面尺寸溢出/超上限");
+        vflog::logWarn(TAG, __func__, "平面尺寸溢出/超上限");
         return JNI_FALSE;
     }
     const std::size_t yNeed = static_cast<std::size_t>(yNeed64);
@@ -203,7 +203,7 @@ void camera_nativeConfigureExternalInput(
     g_engine->configureExternalInput(static_cast<FrameBackpressureMode>(backpressureMode),
                                     queueCapacity > 0 ? static_cast<std::size_t>(queueCapacity) : 1);
     g_engine->setExternalInputEnabled(enabled == JNI_TRUE);
-    rklog::logInfo(TAG, __func__,
+    vflog::logInfo(TAG, __func__,
                    std::string("nativeConfigureExternalInput enabled=") + (enabled == JNI_TRUE ? "1" : "0") +
                    " mode=" + std::to_string(backpressureMode) +
                    " cap=" + std::to_string(queueCapacity));

@@ -20,7 +20,7 @@
 // 注：`loadProfile`/`getRuntimeStatus` 的声明刻意写成「函数名 (」——契约测试以
 // 「jstring bridge_loadProfile(」「jstring bridge_getRuntimeStatus(」为唯一实现体锚点，
 // 空格可避免声明被当作第二个锚点命中（判别力不因拆分而失效）。
-namespace rk_facebridge {
+namespace vf_facebridge {
 
 jstring bridge_loadProfile (JNIEnv* env, jclass clazz, jstring manifestJson, jstring currentAbi);
 
@@ -44,10 +44,10 @@ jstring bridge_stopEnrollmentCapture(JNIEnv* env, jclass clazz);
 
 jstring bridge_getRuntimeStatus (JNIEnv* env, jclass clazz);
 
-}  // namespace rk_facebridge
+}  // namespace vf_facebridge
 
 void registerFaceBridgeMethods(JniMethodRegistry& registry) {
-    using namespace rk_facebridge;
+    using namespace vf_facebridge;
     registry.add({
         {"loadProfile",
          "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",

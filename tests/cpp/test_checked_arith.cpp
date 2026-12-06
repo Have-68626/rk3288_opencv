@@ -63,7 +63,7 @@ TEST(MulS32CheckedIntegration, PreviewCallSitesUseCheckedArith) {
     ASSERT_FALSE(src.empty()) << "无法读取 preview.cpp（RK_TEST_SOURCE_ROOT="
                               << RK_TEST_SOURCE_ROOT << "）";
     // 接入点：stride*4 与 row*stride 必须走 checked 乘法
-    EXPECT_NE(src.find("rk_jni::mulS32Checked"), std::string::npos);
+    EXPECT_NE(src.find("vf_jni::mulS32Checked"), std::string::npos);
     // 负面结构：裸 int32 乘法表达式必须已移除
     EXPECT_EQ(src.find("dstStridePixels * 4"), std::string::npos);
     EXPECT_EQ(src.find("row * dstStrideBytes"), std::string::npos);

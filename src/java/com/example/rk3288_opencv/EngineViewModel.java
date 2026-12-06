@@ -72,6 +72,11 @@ public class EngineViewModel extends AndroidViewModel {
     public void setAccelerationEnv(boolean useOpencl, boolean useLibyuv,
                                    boolean useMpp, boolean useQualcomm) {
         try {
+            // M2-2c：VF_USE_* 为主键；RK_USE_* 同步写入以兼容旧版核心（C++ 侧 VF 优先、RK 回退）。
+            android.system.Os.setenv("VF_USE_OPENCL", useOpencl ? "1" : "0", true);
+            android.system.Os.setenv("VF_USE_LIBYUV", useLibyuv ? "1" : "0", true);
+            android.system.Os.setenv("VF_USE_MPP", useMpp ? "1" : "0", true);
+            android.system.Os.setenv("VF_USE_QUALCOMM", useQualcomm ? "1" : "0", true);
             android.system.Os.setenv("RK_USE_OPENCL", useOpencl ? "1" : "0", true);
             android.system.Os.setenv("RK_USE_LIBYUV", useLibyuv ? "1" : "0", true);
             android.system.Os.setenv("RK_USE_MPP", useMpp ? "1" : "0", true);

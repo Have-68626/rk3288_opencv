@@ -30,16 +30,16 @@
 
 #define TAG "RK3288_JNI"
 
-namespace rk_facebridge {
+namespace vf_facebridge {
 
 // 构造带真实 hooks 的实时管线：默认装配（manifest 校验 / SCRFD / ArcFace / 自检 / 基准），
 // 仅覆盖 loadGallery —— 返回进程内已注册的不可变图库快照（空快照 = 合法空图库），
 // 使 reload 产出的快照图库与 NativeFaceBridge.replaceGallery 的内存注册一致。
 // galleryDir 参数保留契约位：当前图库来自内存注册，不读磁盘，故有意忽略。
-rk_core::RealtimePipelineHooks makeActivatedHooks(const std::shared_ptr<GallerySlot>& slot) {
-    rk_core::RealtimePipelineHooks hooks = rk_core::makeDefaultRealtimePipelineHooks();
+vf_core::RealtimePipelineHooks makeActivatedHooks(const std::shared_ptr<GallerySlot>& slot) {
+    vf_core::RealtimePipelineHooks hooks = vf_core::makeDefaultRealtimePipelineHooks();
     hooks.loadGallery =
-        [slot](const rk_core::FaceRuntimeProfile& profile, const std::string&,
+        [slot](const vf_core::FaceRuntimeProfile& profile, const std::string&,
                std::string& err) -> std::shared_ptr<const FaceSearchLinearIndex> {
         err.clear();
         std::lock_guard<std::mutex> lock(slot->mutex);
@@ -76,9 +76,9 @@ jstring bridge_loadProfile(JNIEnv* env, jclass /* clazz */,
             return toJString(env, errJson("FACE_PROFILE_ABI_EMPTY", "currentAbi 为空"));
         }
 
-        rk_core::FaceRuntimeProfile profile;
+        vf_core::FaceRuntimeProfile profile;
         std::string err;
-        if (!rk_core::FaceRuntimeManifest::parseV1(manifest, abi, profile, err)) {
+        if (!vf_core::FaceRuntimeManifest::parseV1(manifest, abi, profile, err)) {
             return toJString(env, errJson("FACE_PROFILE_INVALID", err));
         }
 
@@ -88,7 +88,7 @@ jstring bridge_loadProfile(JNIEnv* env, jclass /* clazz */,
         // 仅置「已校验暂存」位；不放行 effective，避免被解释为管线已生效。
         s.profileValidated = true;
         // 仅记录 profileId/modelVersion 等非敏感元数据。
-        rklog::logInfo(TAG, __func__, "face runtime profile validated (staged)");
+        vflog::logInfo(TAG, __func__, "face runtime profile validated (staged)");
 
         return toJString(env, okJson(
             "\"validated\":true,\"staged\":true,\"effective\":false"
@@ -150,9 +150,9 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
         }
 
         // 复用与 loadProfile 相同的严格 manifest 校验（ABI/路径/SHA 格式）。
-        rk_core::FaceRuntimeProfile profile;
+        vf_core::FaceRuntimeProfile profile;
         std::string perr;
-        if (!rk_core::FaceRuntimeManifest::parseV1(manifest, abi, profile, perr)) {
+        if (!vf_core::FaceRuntimeManifest::parseV1(manifest, abi, profile, perr)) {
             return toJString(env, errJson("FACE_PROFILE_INVALID", perr));
         }
 
@@ -170,7 +170,7 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
         //    profile **逐字段相等**，还原等于把新值写回自己。
         //    只有**绕过 loadProfile 直接调 activateRuntime** 的调用方（直接的 JNI 调用方、测试）
         //    才可见差异——对它们本还原仍然正确，故保留而非删除。
-        rk_core::FaceRuntimeProfile prevProfile;
+        vf_core::FaceRuntimeProfile prevProfile;
         bool prevValidated = false;
         {
             std::lock_guard<std::mutex> lock(s.mutex);
@@ -191,13 +191,13 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
         }
 
         bool pending = false;
-        rk_core::RealtimeReloadResult reload;  // 默认 ok=false/reason 空/generation=0
+        vf_core::RealtimeReloadResult reload;  // 默认 ok=false/reason 空/generation=0
         if (g_engine) {
             // #2 修复：候选管线先在 Engine 之外完成 reload，成功才提交替换。
             // 旧实现先 setRealtimePipeline（替换旧管线并清空 realtimeGallery_）再 reload，
             // reload 失败无法回滚 -> 旧配置被丢弃且仍报成功。此处 reload 失败时旧管线与
             // realtimeGallery_ 原样保留，绝不提交半成品。
-            auto pipe = std::make_shared<rk_core::RealtimeFacePipeline>(makeActivatedHooks(slot));
+            auto pipe = std::make_shared<vf_core::RealtimeFacePipeline>(makeActivatedHooks(slot));
             reload = pipe->reload(manifest, base, abi, gallery);
             if (reload.ok) {
                 if (!g_engine->setRealtimePipeline(pipe)) {
@@ -228,7 +228,7 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
             //    为何本批不修：pending 是**正常时序**而非失败，与失败分支的「还原」语义不同——此处
             //    还原会把上一 profile 写回，反而让 getRuntimeStatus 与「待补激活」队列更矛盾；彻底修需要
             //    给「已暂存但未生效」一个明确状态语义（改契约，超出本批注释改动面）。
-            rklog::logInfo(TAG, __func__, "realtime activation pending");
+            vflog::logInfo(TAG, __func__, "realtime activation pending");
             return toJString(env, okJson(
                 "\"pending\":true,\"effective\":false,\"reason\":\"pending\",\"generation\":0"));
         }
@@ -248,7 +248,7 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
                 s.profile = std::move(prevProfile);
                 s.profileValidated = prevValidated;
             }
-            rklog::logWarn(TAG, __func__, "realtime activation failed reason=" + reload.reason);
+            vflog::logWarn(TAG, __func__, "realtime activation failed reason=" + reload.reason);
             return toJString(env,
                 std::string("{\"ok\":false,\"pending\":false,\"effective\":false,\"reason\":\"") +
                 jsonEscape(reload.reason) + "\",\"generation\":" +
@@ -258,7 +258,7 @@ jstring bridge_activateRuntime(JNIEnv* env, jclass /* clazz */, jstring manifest
                 "\"}}");
         }
         // 仅记录状态/契约 reason，不含任何模型内容或向量。
-        rklog::logInfo(TAG, __func__, "realtime activation ok reason=" + reload.reason);
+        vflog::logInfo(TAG, __func__, "realtime activation ok reason=" + reload.reason);
         return toJString(env, okJson(
             "\"pending\":false,\"effective\":true,\"reason\":\"ok\",\"generation\":" +
             std::to_string(reload.generation)));
@@ -310,11 +310,11 @@ jstring bridge_getRuntimeStatus(JNIEnv* env, jclass /* clazz */) {
     }
 }
 
-}  // namespace rk_facebridge
+}  // namespace vf_facebridge
 
 // 以下两项是 jni_shared.h 声明的进程内 API（非 JNI 导出），由 runtime 域实现。
-bool bindActiveFaceInferRequest(rk_core::FaceInferRequest& request, std::string& reason) {
-    auto& s = rk_facebridge::state();
+bool bindActiveFaceInferRequest(vf_core::FaceInferRequest& request, std::string& reason) {
+    auto& s = vf_facebridge::state();
     std::lock_guard<std::mutex> runtimeLock(s.runtimeMutex);
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!g_engine || !g_engine->getRealtimeEffective() || s.effectiveBaseDir.empty()) {
@@ -333,8 +333,8 @@ bool bindActiveFaceInferRequest(rk_core::FaceInferRequest& request, std::string&
 }
 
 void applyPendingFaceRuntimeActivation() {
-    using rk_facebridge::GallerySlot;
-    std::lock_guard<std::mutex> runtimeLock(rk_facebridge::state().runtimeMutex);
+    using vf_facebridge::GallerySlot;
+    std::lock_guard<std::mutex> runtimeLock(vf_facebridge::state().runtimeMutex);
     // 仅在 Engine 已创建时由 jni/engine.cpp 调用；一次性消费 pending 参数。
     std::string manifest;
     std::string base;
@@ -342,7 +342,7 @@ void applyPendingFaceRuntimeActivation() {
     std::string gallery;
     std::shared_ptr<GallerySlot> slot;
     {
-        auto& s = rk_facebridge::state();
+        auto& s = vf_facebridge::state();
         std::lock_guard<std::mutex> lock(s.mutex);
         if (!s.pendingActivation) return;
         manifest = s.pendingManifest;
@@ -357,9 +357,9 @@ void applyPendingFaceRuntimeActivation() {
 
     // #2 修复：与 bridge_activateRuntime 同序——候选管线先 reload，成功才提交替换；
     // 失败保留 Engine 现有管线与 realtimeGallery_，绝不先替换再 reload。
-    auto pipe = std::make_shared<rk_core::RealtimeFacePipeline>(
-        rk_facebridge::makeActivatedHooks(slot));
-    const rk_core::RealtimeReloadResult r = pipe->reload(manifest, base, abi, gallery);
+    auto pipe = std::make_shared<vf_core::RealtimeFacePipeline>(
+        vf_facebridge::makeActivatedHooks(slot));
+    const vf_core::RealtimeReloadResult r = pipe->reload(manifest, base, abi, gallery);
     if (!r.ok) {
         // 待激活补做失败：显式记录契约 reason（模型缺失等），由 getRuntimeStatus 暴露。
         // ⚠️ 本路径**既不还原 s.profile/s.profileValidated、也不清 pendingActivation**（如实登记，
@@ -369,19 +369,19 @@ void applyPendingFaceRuntimeActivation() {
         //    Engine 重建/重试时可再补做（见上方取值处的注释）。
         //    为何本批不修：清 pending 会永久丢掉这次激活请求；而还原需要另存一份「激活前 profile」
         //    快照（新状态位），且与 bridge_activateRuntime 的快照语义需一并重新设计，超出本批注释面。
-        rklog::logWarn(TAG, __func__, "pending activation failed reason=" + r.reason);
+        vflog::logWarn(TAG, __func__, "pending activation failed reason=" + r.reason);
         return;
     }
     if (!g_engine->setRealtimePipeline(pipe)) return;
     const auto snapshot = pipe->snapshot();
-    if (!snapshot || !rk_facebridge::injectGalleryToEngine(slot, snapshot->profile.templateSpaceId)) return;
+    if (!snapshot || !vf_facebridge::injectGalleryToEngine(slot, snapshot->profile.templateSpaceId)) return;
     {
         // 提交成功才消费 pending。
-        auto& s = rk_facebridge::state();
+        auto& s = vf_facebridge::state();
         std::lock_guard<std::mutex> lock(s.mutex);
         s.pendingActivation = false;
         s.effectiveBaseDir = base;
         s.effectiveSpaceId = snapshot->profile.templateSpaceId;
     }
-    rklog::logInfo(TAG, __func__, "pending activation applied");
+    vflog::logInfo(TAG, __func__, "pending activation applied");
 }
