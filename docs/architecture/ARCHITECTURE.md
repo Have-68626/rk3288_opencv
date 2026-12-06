@@ -140,11 +140,12 @@ public:
 std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 ```
 
-### 待改造
+### 已合规（M1-5 复核，2026-12-06）
 
-| 位置 | 问题 | 目标 |
-|------|------|------|
-| 单图边界 `FaceInferRequest` / `FaceInferOutcome` / `runFaceInferOnce` | 旧文档按不存在的具体类公共方法计数，须按现行数据/函数边界复核 | 依据实际调用者评估接口隔离，不先假定必须新增类 |
+- `FaceInferencePipeline.h` 是跨子系统公开边界：只包含标准库头（`cstdint`/`memory`/`string`/`vector`），`FaceSearchLinearIndex` 以全局前置声明持有（不引入 `FaceSearch.h`），不暴露任何内部实现头；`FaceInferRequest`/`FaceInferOutcome` 为纯数据，`runFaceInferOnce(const FaceInferRequest&)` 为无私有状态的自由函数。
+- 机械钉住：`tests/cpp/test_face_infer_pipeline.cpp` 的 `face_infer_public_header_boundary` 校验 include 白名单、禁止项目内包含、禁止 `detail`/`internal` 命名空间，并固定 `runFaceInferOnce` 签名；正则失效（零 include）也会报错而非静默通过。
+- 符号隐藏：`rk_assert_contract_flags` 在 configure 期对 `RK_ENGINE_TARGETS` 断言 `-fvisibility=hidden`（GNU/Clang）；MSVC 侧由 `/EHsc` 契约覆盖，跨共享库/测试目标链接由全端构建验证。
+- 评估结论：按现行数据/函数边界复核后**无需新增抽象类**，旧文档「按具体类公共方法计数」的待办不成立。
 
 ### 已合规（无需修改）
 
@@ -178,7 +179,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 | #2 纯函数管线 | 0 处（`Engine::compositeFrame()` 已改为返回 `DrawCommand` 列表，像素合成移至 `ResultPublisher` 读取端） | 已落地（M1-2，2026-12-06） |
 | #3 原子状态提交 | 0 处（预览窗口已收口 `PreviewWindowHolder`；`Engine::currentTracks_` 已为原子快照） | 已落地（M1-3，2026-12-06） |
 | #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
-| #5 接口隔离与符号隐藏 | 1 处待复核（`FaceInferRequest` 边界） | `Engine::Options` 已落地；接口隔离整体待复核，不据符号订正宣称已闭环 |
+| #5 接口隔离与符号隐藏 | 0 处（公开头仅标准库包含 + 前置声明；`runFaceInferOnce` 无状态；配置期断言 `-fvisibility=hidden`） | 已复核落地（M1-5，2026-12-06） |
 | #6 单向分层依赖 | 0 处（`src/cpp/` 对 `rk_win/` 反向 include；词法扫描） | `check-layer-deps.py` 已接入 `repo-hygiene` 阻断门禁 |
 
 ---
