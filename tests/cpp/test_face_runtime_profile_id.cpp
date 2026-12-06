@@ -21,8 +21,8 @@
 
 namespace {
 
-using rk_core::FaceRuntimeManifest;
-using rk_core::FaceRuntimeProfile;
+using vf_core::FaceRuntimeManifest;
+using vf_core::FaceRuntimeProfile;
 
 // 合法 manifest 骨架；profileId 的 JSON 片段由调用方注入（可含转义序列）。
 std::string manifestWithProfileId(const std::string& profileIdJsonToken) {

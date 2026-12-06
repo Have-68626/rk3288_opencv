@@ -23,7 +23,7 @@
 #include "AccelerationContract.h"
 #include "NcnnParamGuard.h"
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 #include <net.h>
 #endif
 
@@ -691,7 +691,7 @@ static std::optional<Record> runQualcommBench(const Args &args,
 }
 
 static std::optional<Record> runNcnnBench(const Args &args, std::string &err) {
-#if !(defined(RK_HAVE_NCNN) && RK_HAVE_NCNN)
+#if !(defined(VF_HAVE_NCNN) && VF_HAVE_NCNN)
   (void)args;
   err = "当前构建未启用 ncnn（请在 CMake 里开启 RK_ENABLE_NCNN，并确保 ncnn "
         "可用）";
@@ -722,7 +722,7 @@ static std::optional<Record> runNcnnBench(const Args &args, std::string &err) {
   // 前置文本校验拒绝恶意 .param，再交给 ncnn 解析（镜像上游修复语义）
   {
     std::string paramErr;
-    if (!rk_core::validateNcnnParamFile(args.ncnnParam.c_str(), paramErr)) {
+    if (!vf_core::validateNcnnParamFile(args.ncnnParam.c_str(), paramErr)) {
       err = "ncnn param 被拒绝: " + paramErr;
       return std::nullopt;
     }

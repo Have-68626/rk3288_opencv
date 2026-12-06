@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 TEST(AdapterTest, ModelRegistryInstance) {
     auto& registry = ModelRegistry::instance();
@@ -103,7 +103,7 @@ NcnnParamInfo parseNcnnParam(const std::string& path) {
 
 // ① 配置面（始终运行）
 TEST(AdapterTest, MobileFaceNetNodeNamesAndDimAreConfigurable) {
-    rk_core::MobileFaceNetAdapter adapter;
+    vf_core::MobileFaceNetAdapter adapter;
 
     // 默认值必须与本仓模型一致（in0/out0、512），否则「开箱即用」是假的。
     EXPECT_EQ(adapter.inputNodeName(), "in0");
@@ -140,7 +140,7 @@ TEST(AdapterTest, MobileFaceNetDefaultsMatchShippedModelFiles) {
         const NcnnParamInfo info = parseNcnnParam(p);
         ASSERT_TRUE(info.ok) << "无法解析 ncnn param: " << p;
 
-        rk_core::MobileFaceNetAdapter adapter;  // 每个模型都用默认值比对
+        vf_core::MobileFaceNetAdapter adapter;  // 每个模型都用默认值比对
         EXPECT_EQ(adapter.inputNodeName(), info.inputBlob)
             << p << "：适配器默认输入节点名与模型实际不符";
         EXPECT_EQ(adapter.outputNodeName(), info.outputBlob)
@@ -164,7 +164,7 @@ TEST(AdapterTest, MobileFaceNetDefaultsMatchShippedModelFiles) {
 
 // F32：用真实适配器和带常量偏置的小网络保留缩放差异，避免 L2 将 norm 错误抵消。
 TEST(AdapterTest, MobileFaceNetUsesApprovedParentRgbNormalization) {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     const auto dir = std::filesystem::temp_directory_path() /
         ("rk_mobile_preprocess_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(dir);
@@ -199,6 +199,6 @@ TEST(AdapterTest, MobileFaceNetUsesApprovedParentRgbNormalization) {
     const float expected[4] = {1.0f / length, green / length, -1.0f / length, 1.0f / length};
     for (std::size_t i = 0; i < 4; ++i) EXPECT_NEAR((*output)[i], expected[i], 1e-5f) << "通道 " << i;
 #else
-    GTEST_SKIP() << "真实预处理回归需要 RK_HAVE_NCNN=1；未启用的构建不提供本项行为覆盖";
+    GTEST_SKIP() << "真实预处理回归需要 VF_HAVE_NCNN=1；未启用的构建不提供本项行为覆盖";
 #endif
 }

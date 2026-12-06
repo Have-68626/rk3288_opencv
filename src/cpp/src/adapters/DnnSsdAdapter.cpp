@@ -2,7 +2,7 @@
 
 #include "NativeLog.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 DnnSsdAdapter::DnnSsdAdapter() {
     cfg_.inputWidth = 300;

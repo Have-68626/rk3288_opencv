@@ -51,8 +51,8 @@ std::string g_fileName = "rk3288.log";
 
 // Persistent file descriptors (HR-58: avoid open/write/close per line)
 // Task 1.3b：改用 ScopedFd，切换目录/写失败时 reset 即关闭，避免裸 close 遗漏。
-rk_core::ScopedFd g_internalFd;
-rk_core::ScopedFd g_externalFd;
+vf_core::ScopedFd g_internalFd;
+vf_core::ScopedFd g_externalFd;
 
 long getTid() {
 #ifdef __linux__
@@ -126,16 +126,16 @@ void rotateIfNeeded(const std::string& dir) {
     rename(current.c_str(), first.c_str());
 }
 
-void ensureFileOpen(const std::string& dir, rk_core::ScopedFd& fd) {
+void ensureFileOpen(const std::string& dir, vf_core::ScopedFd& fd) {
     if (!dir.empty() && !fd) {
         ensureDir(dir);
         rotateIfNeeded(dir);
         std::string path = joinPath(dir, g_fileName.c_str());
-        fd = rk_core::ScopedFd::open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND, 0660);
+        fd = vf_core::ScopedFd::open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND, 0660);
     }
 }
 
-void appendLineToDir(const std::string& dir, rk_core::ScopedFd& fd, const std::string& line) {
+void appendLineToDir(const std::string& dir, vf_core::ScopedFd& fd, const std::string& line) {
     if (dir.empty()) return;
     if (!fd) {
         ensureFileOpen(dir, fd);

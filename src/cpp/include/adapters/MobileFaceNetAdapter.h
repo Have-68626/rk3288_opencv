@@ -5,11 +5,11 @@
 #include <mutex>
 #include <string>
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 #include <net.h>
 #endif
 
-namespace rk_core {
+namespace vf_core {
 
 class MobileFaceNetAdapter : public Embedder {
 public:
@@ -75,7 +75,7 @@ public:
 
 private:
     mutable std::mutex mu_;
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     ncnn::Net net_;
 #endif
     bool loaded_ = false;
@@ -87,4 +87,4 @@ private:
     int expectedDim_ = kDefaultEmbeddingDim;
 };
 
-} // namespace rk_core
+} // namespace vf_core

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include "FaceInferPipelineData.h"
 #include "FaceInferencePipeline.h"
 #include "ThresholdPolicy.h"
@@ -9,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 struct FaceInferStageStatus {
     bool ok = true;
@@ -32,5 +34,5 @@ public:
     static std::vector<float> makeFakeEmbedding512(const cv::Rect2f& bbox, const cv::Size& imgSz);
 };
 
-} // namespace rk_core
+} // namespace vf_core
 

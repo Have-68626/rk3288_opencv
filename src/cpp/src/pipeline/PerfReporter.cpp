@@ -63,14 +63,14 @@ void PerfReporter::workerLoop() {
         double p95 = totals[static_cast<size_t>(std::ceil(totals.size() * 0.95)) - 1];
         double maxVal = totals.back();
 
-        // LOG_BYPASS_OK: 性能汇总行是 PerfReporter 的按批对外报告面，不是调试日志；改走 rklog 会改变报告输出契约。
+        // LOG_BYPASS_OK: 性能汇总行是 PerfReporter 的按批对外报告面，不是调试日志；改走 vflog 会改变报告输出契约。
         std::cout << "Perf Total: Mean=" << mean << "ms, P50=" << p50
                   << "ms, P95=" << p95 << "ms, Max=" << maxVal
                   << "ms | Sampled Peak RSS: " << (sampledPeakRss / 1024 / 1024)
                   << "MB | Samples: " << batch.size() << " | Dropped: " << dropped << std::endl;
 
         // 写 CSV（Task 1.3b：ScopedFile 负责关闭，任何提前返回都不泄漏句柄；Task 5c-1 起经静态工厂打开）
-        rk_core::ScopedFile f = rk_core::ScopedFile::open(csvPath_.c_str(), "a");
+        vf_core::ScopedFile f = vf_core::ScopedFile::open(csvPath_.c_str(), "a");
         if (f) {
             for (const auto& s : batch) {
                 std::fprintf(f.get(), "%g,%g,%g,%g,%g,%lld\n",

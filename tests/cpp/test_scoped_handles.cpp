@@ -54,15 +54,15 @@ void closeRaw(int fd) {
 }
 
 TEST(ScopedFd, OpenFailureReturnsEmptyGuard) {
-    const auto guard = rk_core::ScopedFd::open("/definitely/not/a/real/path", O_RDONLY);
+    const auto guard = vf_core::ScopedFd::open("/definitely/not/a/real/path", O_RDONLY);
     EXPECT_FALSE(guard);
     EXPECT_EQ(guard.get(), -1);
 }
 
 TEST(ScopedFd, MoveAssignmentClosesPreviousHandle) {
     ensureTempFile();
-    rk_core::ScopedFd first = rk_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
-    rk_core::ScopedFd second = rk_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
+    vf_core::ScopedFd first = vf_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
+    vf_core::ScopedFd second = vf_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
     ASSERT_TRUE(first);
     ASSERT_TRUE(second);
     const int oldFd = first.get();
@@ -76,7 +76,7 @@ TEST(ScopedFd, MoveAssignmentClosesPreviousHandle) {
 
 TEST(ScopedFd, ReleaseTransfersOwnershipWithoutClosing) {
     ensureTempFile();
-    rk_core::ScopedFd guard = rk_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
+    vf_core::ScopedFd guard = vf_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
     ASSERT_TRUE(guard);
     const int fd = guard.release();
     EXPECT_FALSE(guard);
@@ -86,7 +86,7 @@ TEST(ScopedFd, ReleaseTransfersOwnershipWithoutClosing) {
 
 TEST(ScopedFd, ResetClosesHandle) {
     ensureTempFile();
-    rk_core::ScopedFd guard = rk_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
+    vf_core::ScopedFd guard = vf_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
     ASSERT_TRUE(guard);
     const int fd = guard.get();
     guard.reset();
@@ -95,15 +95,15 @@ TEST(ScopedFd, ResetClosesHandle) {
 }
 
 TEST(ScopedFile, OpenFailureReturnsEmptyGuard) {
-    const auto guard = rk_core::ScopedFile::open("/definitely/not/a/real/path", "rb");
+    const auto guard = vf_core::ScopedFile::open("/definitely/not/a/real/path", "rb");
     EXPECT_FALSE(guard);
     EXPECT_EQ(guard.get(), nullptr);
 }
 
 TEST(ScopedFile, MoveAssignmentClosesPreviousFile) {
     ensureTempFile();
-    rk_core::ScopedFile first = rk_core::ScopedFile::open(tempPath().c_str(), "rb");
-    rk_core::ScopedFile second = rk_core::ScopedFile::open(tempPath().c_str(), "rb");
+    vf_core::ScopedFile first = vf_core::ScopedFile::open(tempPath().c_str(), "rb");
+    vf_core::ScopedFile second = vf_core::ScopedFile::open(tempPath().c_str(), "rb");
     ASSERT_TRUE(first);
     ASSERT_TRUE(second);
     const int oldFd = ::fileno(first.get());
@@ -116,7 +116,7 @@ TEST(ScopedFile, MoveAssignmentClosesPreviousFile) {
 
 TEST(ScopedFile, ResetClosesFile) {
     ensureTempFile();
-    rk_core::ScopedFile guard = rk_core::ScopedFile::open(tempPath().c_str(), "rb");
+    vf_core::ScopedFile guard = vf_core::ScopedFile::open(tempPath().c_str(), "rb");
     ASSERT_TRUE(guard);
     const int fd = ::fileno(guard.get());
     guard.reset();
@@ -126,7 +126,7 @@ TEST(ScopedFile, ResetClosesFile) {
 
 TEST(ScopedFd, ResetToSameHandleKeepsItOpen) {
     ensureTempFile();
-    rk_core::ScopedFd guard = rk_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
+    vf_core::ScopedFd guard = vf_core::ScopedFd::open(tempPath().c_str(), O_RDONLY);
     ASSERT_TRUE(guard);
     const int fd = guard.get();
     guard.reset(fd);
@@ -137,7 +137,7 @@ TEST(ScopedFd, ResetToSameHandleKeepsItOpen) {
 
 TEST(ScopedFile, ResetToSameFileKeepsItOpen) {
     ensureTempFile();
-    rk_core::ScopedFile guard = rk_core::ScopedFile::open(tempPath().c_str(), "rb");
+    vf_core::ScopedFile guard = vf_core::ScopedFile::open(tempPath().c_str(), "rb");
     ASSERT_TRUE(guard);
     std::FILE* fp = guard.get();
     guard.reset(fp);

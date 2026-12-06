@@ -7,9 +7,9 @@
 #include <sstream>
 #include <string>
 
-using namespace rk_core;
+using namespace vf_core;
 
-namespace rk_core {
+namespace vf_core {
 struct VideoManagerTestPeer {
     static void publish(VideoManager& manager, const cv::Mat& frame) {
         std::lock_guard<std::mutex> lock(manager.frameMutex);
@@ -202,11 +202,11 @@ bool test_video_manager_uri_log_sink_no_userinfo() {
     std::filesystem::create_directories(dir);
     const std::filesystem::path file = dir / "rk_vm_uri.log";
 
-    rklog::setLogDirs(dir.string(), "", "rk_vm_uri.log");
+    vflog::setLogDirs(dir.string(), "", "rk_vm_uri.log");
     // 模拟 VideoManager::open 的日志调用点：日志消息使用脱敏后 URL。
-    rklog::logInfo("MockMode", "tryOpen",
+    vflog::logInfo("MockMode", "tryOpen",
                    "Opening: " + VideoManager::sanitizeUriForLog("rtsp://alice:secret@192.168.1.10:554/stream"));
-    rklog::setLogDirs("", "", "");  // 关闭 FD 避免占用日志文件
+    vflog::setLogDirs("", "", "");  // 关闭 FD 避免占用日志文件
 
     std::string content;
     {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include <cstddef>
 #include <map>
 #include <string>
@@ -7,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 // 轻量 JSON 值类型（仅依赖 STL）：
 // - 目的：核心/服务侧实现 settings API / 本地配置时，避免引入庞大的第三方 JSON 依赖；
@@ -79,5 +81,5 @@ std::string toJsonString(const JsonValue& v, bool pretty = false, int indentSize
 // - 备注：这是“深度覆盖”而非 JSON Patch/JSON Merge Patch 的完整实现，但满足本项目 settings 诉求。
 void deepMergeObject(JsonValue& baseObj, const JsonValue& patchObj);
 
-}  // namespace rk_core
+}  // namespace vf_core
 

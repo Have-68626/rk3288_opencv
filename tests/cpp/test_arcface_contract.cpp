@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 // 任务8：ArcFace 契约固化 —— 维度恰 512 / 零向量拒绝 / L2 模长≈1 / 节点名配置驱动。
 // （INT8 vs FP32 余弦 ≥0.90 属本地模型精度验证，走 ncnn_precision_test，CI 只跑结构/模拟。）
@@ -57,7 +57,7 @@ TEST(ArcFaceContractTest, NodeNamesConfigDriven) {
 // P1-1：manifest 节点名注入路径。未注入时保持历史默认 data/output（旧调用方兼容），
 // 注入真实模型节点名（in0/out0）后覆盖，供 RealtimeFacePipeline 装配使用。
 TEST(ArcFaceContractTest, AdapterNodeNamesInjectedFromManifest) {
-    rk_core::ArcFaceAdapter adapter;
+    vf_core::ArcFaceAdapter adapter;
     EXPECT_EQ(adapter.inputNodeName(), "data");
     EXPECT_EQ(adapter.outputNodeName(), "output");
 
@@ -68,7 +68,7 @@ TEST(ArcFaceContractTest, AdapterNodeNamesInjectedFromManifest) {
 
 // 空串忽略：调用方未提供某节点名时不清空，保留既有默认（防御性，manifest 缺字段时不破坏默认）。
 TEST(ArcFaceContractTest, AdapterNodeNameEmptyIgnored) {
-    rk_core::ArcFaceAdapter adapter;
+    vf_core::ArcFaceAdapter adapter;
     adapter.setNodeNames("in0", "");
     EXPECT_EQ(adapter.inputNodeName(), "in0");
     EXPECT_EQ(adapter.outputNodeName(), "output");  // 空 output 保留默认
@@ -80,7 +80,7 @@ TEST(ArcFaceContractTest, AdapterNodeNameEmptyIgnored) {
 // 判别点：把 ArcFaceAdapter::embeddingDim() 改回 `return ArcFaceEmbedding::kDim;`（常量）⇒ 注入 256
 //        后仍返回 512，本条翻红。
 TEST(ArcFaceContractTest, AdapterExpectedEmbeddingDimConfigurable) {
-    rk_core::ArcFaceAdapter adapter;
+    vf_core::ArcFaceAdapter adapter;
     EXPECT_EQ(adapter.embeddingDim(), 512) << "默认必须等于 ArcFaceEmbedding::kDim(512)";
     EXPECT_EQ(adapter.embeddingDim(), ArcFaceEmbedding::kDim)
         << "默认值应与 kDim 常量一致（模型实际维度契约）";
@@ -96,7 +96,7 @@ TEST(ArcFaceContractTest, AdapterExpectedEmbeddingDimConfigurable) {
 // 缺失或未编译 ncnn 时按仓库惯例跳过。证伪「默认 data/output 能加载 manifest 模型」：
 // 注入 in0/out0 后 load/embed 应成功且输出恰 512 维。
 TEST(ArcFaceContractTest, AdapterLoadsRealInt8ModelWithInjectedNames) {
-#if !(defined(RK_HAVE_NCNN) && RK_HAVE_NCNN)
+#if !(defined(VF_HAVE_NCNN) && VF_HAVE_NCNN)
     GTEST_SKIP() << "当前构建未启用 ncnn，跳过真实 INT8 模型加载";
 #else
     const std::string param = "models/arcface_int8_ncnn/arcface_int8.param";
@@ -104,7 +104,7 @@ TEST(ArcFaceContractTest, AdapterLoadsRealInt8ModelWithInjectedNames) {
         GTEST_SKIP() << "本机无 arcface_int8 模型（gitignored），跳过真实加载";
     }
 
-    rk_core::ArcFaceAdapter adapter;
+    vf_core::ArcFaceAdapter adapter;
     adapter.setNodeNames("in0", "out0");
     std::string err;
     ASSERT_TRUE(adapter.load(param, err)) << err;
@@ -126,7 +126,7 @@ TEST(ArcFaceContractTest, AdapterLoadsRealInt8ModelWithInjectedNames) {
 // manifest 声明的 `profile.embedderBin.relativePath`，并把解析出的 bin 路径经
 // `ArcFaceAdapter::setModelBinPath(...)` 交给适配器（否则适配器回落 param stem 推导，bin 名与
 // stem 不同时会静默加载错误的 .bin）。**现状零行为测试**：该段落在
-// `#if !defined(RK_SKIP_OPENCV) && defined(RK_HAVE_NCNN) && RK_HAVE_NCNN` 内 ⇒ 两个 CI job
+// `#if !defined(RK_SKIP_OPENCV) && defined(VF_HAVE_NCNN) && VF_HAVE_NCNN` 内 ⇒ 两个 CI job
 // （SKIP_OPENCV / 无 ncnn）**都不编译它**，行为用例覆盖不到；本形态判据是 CI 内唯一的接线守卫。
 //
 // 判别点：删掉 loadEmbedder 体内对 `profile.embedderBin` 的读取，或删掉 `emb->setModelBinPath(...)`

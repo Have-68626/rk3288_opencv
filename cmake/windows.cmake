@@ -327,7 +327,7 @@ target_compile_definitions(win_unit_tests PRIVATE RK_TEST_SOURCE_ROOT="${CMAKE_C
 # ⚠️ 复用 RK_ENABLE_TEST_SEAMS（而非自创宏）是刻意的：本仓只有这一套“测试接缝宏 + 配置期边界断言”机制，
 #    照既有范式可让边界断言自动覆盖本 target，无需另写一套。副作用：该宏在 core_gtest_tests 上原本还
 #    改 Engine 的 ABI（虚析构），而本 target 不编译 Engine.cpp、也不使用 Engine ⇒ 无该影响。
-target_compile_definitions(win_unit_tests PRIVATE RK_ENABLE_TEST_SEAMS)
+target_compile_definitions(win_unit_tests PRIVATE RK_ENABLE_TEST_SEAMS VF_ENABLE_TEST_SEAMS)
 if(MSVC)
     target_compile_options(win_unit_tests PRIVATE /utf-8)
 endif()
@@ -439,7 +439,7 @@ set(RK_WINDOWS_PROFILE_SOURCES
 foreach(profile_target win_local_service win_unit_tests)
     if(TARGET ${profile_target})
         target_sources(${profile_target} PRIVATE ${RK_WINDOWS_PROFILE_SOURCES})
-        target_compile_definitions(${profile_target} PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+        target_compile_definitions(${profile_target} PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
         if(RK_HAVE_NCNN AND RK_NCNN_TARGET)
             target_link_libraries(${profile_target} ${RK_NCNN_TARGET})
         endif()

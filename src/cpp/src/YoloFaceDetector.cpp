@@ -1,6 +1,6 @@
 #include "YoloFaceDetector.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include "FileHash.h"
 #include "NcnnParamGuard.h"
@@ -17,7 +17,7 @@ using namespace rk_core;
 #include <limits>
 #include <vector>
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 #include <net.h>
 #endif
 
@@ -263,12 +263,12 @@ public:
                 return false;
             }
 
-            std::string hash = rk_wcfr::calculateSHA256(spec.modelPath);
+            std::string hash = vf_core::calculateSHA256(spec.modelPath);
             if (hash.empty()) {
-                rklog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read YOLO model: " + rklog::basenameForLog(spec.modelPath));
-                rklog::logError("YoloFaceDetector", __func__, "[Self-Check] Please download the model and place it in the correct directory.");
+                vflog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read YOLO model: " + vflog::basenameForLog(spec.modelPath));
+                vflog::logError("YoloFaceDetector", __func__, "[Self-Check] Please download the model and place it in the correct directory.");
             } else {
-                rklog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded YOLO model: " + rklog::basenameForLog(spec.modelPath) + " | SHA256: " + hash);
+                vflog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded YOLO model: " + vflog::basenameForLog(spec.modelPath) + " | SHA256: " + hash);
             }
 
             if (!spec.framework.empty()) {
@@ -371,7 +371,7 @@ private:
     bool loaded_ = false;
 };
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 class NcnnYoloFaceDetector final : public YoloFaceDetector {
 public:
     explicit NcnnYoloFaceDetector(NcnnYoloFaceModelSpec spec) : ncnnSpec_(std::move(spec)) {}
@@ -386,12 +386,12 @@ public:
             return false;
         }
 
-        std::string hashBin = rk_wcfr::calculateSHA256(ncnnSpec_.binPath);
+        std::string hashBin = vf_core::calculateSHA256(ncnnSpec_.binPath);
         if (hashBin.empty()) {
-            rklog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read NCNN YOLO bin: " + rklog::basenameForLog(ncnnSpec_.binPath));
-            rklog::logError("YoloFaceDetector", __func__, "[Self-Check] Please download the model and place it in the correct directory.");
+            vflog::logError("YoloFaceDetector", __func__, "[Self-Check] ERROR: Failed to read NCNN YOLO bin: " + vflog::basenameForLog(ncnnSpec_.binPath));
+            vflog::logError("YoloFaceDetector", __func__, "[Self-Check] Please download the model and place it in the correct directory.");
         } else {
-            rklog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded NCNN YOLO bin: " + rklog::basenameForLog(ncnnSpec_.binPath) + " | SHA256: " + hashBin);
+            vflog::logInfo("YoloFaceDetector", __func__, "[Self-Check] Loaded NCNN YOLO bin: " + vflog::basenameForLog(ncnnSpec_.binPath) + " | SHA256: " + hashBin);
         }
 
         try {
@@ -402,7 +402,7 @@ public:
             // S-SEC-B10-001：ncnn 20260113 受 CVE-2026-50144（.param 负 id 越界堆写）影响，
             // 前置文本校验拒绝恶意 .param，再交给 ncnn 解析（镜像上游修复语义）
             std::string paramErr;
-            if (!rk_core::validateNcnnParamFile(ncnnSpec_.paramPath.c_str(), paramErr)) {
+            if (!vf_core::validateNcnnParamFile(ncnnSpec_.paramPath.c_str(), paramErr)) {
                 err = "ncnn_param_rejected: " + paramErr;
                 return false;
             }
@@ -528,16 +528,16 @@ private:
 
 }  // namespace
 
-namespace rk_core {
+namespace vf_core {
 
 std::unique_ptr<YoloFaceDetector> CreateOpenCvDnnYoloFaceDetector() {
     return std::make_unique<OpenCvDnnYoloFaceDetector>();
 }
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 std::unique_ptr<YoloFaceDetector> CreateNcnnYoloFaceDetector(const NcnnYoloFaceModelSpec& ncnnSpec) {
     return std::make_unique<NcnnYoloFaceDetector>(ncnnSpec);
 }
 #endif
 
-} // namespace rk_core
+} // namespace vf_core

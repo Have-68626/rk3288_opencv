@@ -20,7 +20,7 @@
 #include <mutex>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 class BioAuth {
 public:
@@ -88,4 +88,4 @@ private:
     FaceSelectMode faceMode = FaceSelectMode::MAIN_FACE;
 };
 
-} // namespace rk_core
+} // namespace vf_core

@@ -100,7 +100,7 @@ const char* kArrayLenHuge =
 // 官方 PoC 必须被拒绝（CVE-2026-50144 复现）
 TEST(NcnnParamGuard, RejectsCve202650144Poc) {
     std::string err;
-    EXPECT_FALSE(rk_core::validateNcnnParamText(kCvePoC, err)) << "PoC must be rejected";
+    EXPECT_FALSE(vf_core::validateNcnnParamText(kCvePoC, err)) << "PoC must be rejected";
     EXPECT_FALSE(err.empty());
 }
 
@@ -110,7 +110,7 @@ TEST(NcnnParamGuard, RejectsNegativeIdDangerousRange) {
         std::string param =
             "7767517\n1 1\nInput data 0 1 data " + std::to_string(id) + "=1\n";
         std::string err;
-        EXPECT_FALSE(rk_core::validateNcnnParamText(param, err))
+        EXPECT_FALSE(vf_core::validateNcnnParamText(param, err))
             << "negative id " << id << " must be rejected";
     }
 }
@@ -118,8 +118,8 @@ TEST(NcnnParamGuard, RejectsNegativeIdDangerousRange) {
 // 边界：-23299 拒绝；-23300（数组归一化为 0）放行
 TEST(NcnnParamGuard, ArrayThresholdBoundary) {
     std::string err;
-    EXPECT_FALSE(rk_core::validateNcnnParamText(kNegIdUpperBoundary, err));
-    EXPECT_TRUE(rk_core::validateNcnnParamText(kBenignArray, err)) << err;
+    EXPECT_FALSE(vf_core::validateNcnnParamText(kNegIdUpperBoundary, err));
+    EXPECT_TRUE(vf_core::validateNcnnParamText(kBenignArray, err)) << err;
 }
 
 // 归一化后 id >= 32 拒绝（镜像 ncnn 上限校验）
@@ -128,24 +128,24 @@ TEST(NcnnParamGuard, RejectsIdAtOrAboveMax) {
         std::string param =
             "7767517\n1 1\nInput data 0 1 data " + std::to_string(id) + "=1\n";
         std::string err;
-        EXPECT_FALSE(rk_core::validateNcnnParamText(param, err))
+        EXPECT_FALSE(vf_core::validateNcnnParamText(param, err))
             << "id " << id << " must be rejected";
     }
     std::string err;
-    EXPECT_FALSE(rk_core::validateNcnnParamText(kArrayIdOutOfRange, err));
+    EXPECT_FALSE(vf_core::validateNcnnParamText(kArrayIdOutOfRange, err));
 }
 
 // 数组长度超上限拒绝（huge-alloc DoS 变体）
 TEST(NcnnParamGuard, RejectsOversizedArrayLength) {
     std::string err;
-    EXPECT_FALSE(rk_core::validateNcnnParamText(kArrayLenHuge, err));
+    EXPECT_FALSE(vf_core::validateNcnnParamText(kArrayLenHuge, err));
 }
 
 // 良性 param（纯标量 + 含合法数组）必须放行，不得误拒真实模型
 TEST(NcnnParamGuard, AcceptsBenignParams) {
     std::string err;
-    EXPECT_TRUE(rk_core::validateNcnnParamText(kBenignScalar, err)) << err;
-    EXPECT_TRUE(rk_core::validateNcnnParamText(kBenignArray, err)) << err;
+    EXPECT_TRUE(vf_core::validateNcnnParamText(kBenignScalar, err)) << err;
+    EXPECT_TRUE(vf_core::validateNcnnParamText(kBenignArray, err)) << err;
     EXPECT_TRUE(err.empty());
 }
 
@@ -156,19 +156,19 @@ TEST(NcnnParamGuard, FileEntryMatchesTextEntry) {
     auto bad = writeTempParam(kCvePoC);
     ASSERT_TRUE(bad.has_value()) << "failed to create temp param file";
     TempFileCleaner badCleaner(*bad);
-    EXPECT_FALSE(rk_core::validateNcnnParamFile(bad->string().c_str(), err));
+    EXPECT_FALSE(vf_core::validateNcnnParamFile(bad->string().c_str(), err));
 
     auto good = writeTempParam(kBenignScalar);
     ASSERT_TRUE(good.has_value()) << "failed to create temp param file";
     TempFileCleaner goodCleaner(*good);
     err.clear();
-    EXPECT_TRUE(rk_core::validateNcnnParamFile(good->string().c_str(), err)) << err;
+    EXPECT_TRUE(vf_core::validateNcnnParamFile(good->string().c_str(), err)) << err;
 
     // 不存在的文件须报错（防御：缺失 param 直接拒绝，避免走到 ncnn 空路径）
     std::filesystem::path missing = std::filesystem::temp_directory_path() /
         ("ncnn_param_guard_missing" + uniqueFileSuffix() + ".param");
     err.clear();
-    EXPECT_FALSE(rk_core::validateNcnnParamFile(missing.string().c_str(), err));
+    EXPECT_FALSE(vf_core::validateNcnnParamFile(missing.string().c_str(), err));
 }
 
 // 真实仓库模型 param 无误拒（fileExists skip 模式：模型文件 gitignored，CI 无此目录则跳过）
@@ -192,7 +192,7 @@ TEST(NcnnParamGuard, AcceptsRealRepoParamsIfPresent) {
     std::string err;
     for (const auto& p : found) {
         err.clear();
-        EXPECT_TRUE(rk_core::validateNcnnParamFile(p.string().c_str(), err))
+        EXPECT_TRUE(vf_core::validateNcnnParamFile(p.string().c_str(), err))
             << "真实模型 param 不应被守卫误拒: " << p << " (" << err << ")";
     }
 }

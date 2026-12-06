@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 static std::string jsonEscape(const std::string& s) {
     std::string out;
@@ -50,7 +50,7 @@ struct YoloFaceCliArgs {
     std::string framework;
     std::string outputName;
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     std::string ncnnParam;
     std::string ncnnBin;
     std::string ncnnInput = "data";
@@ -108,7 +108,7 @@ int runYoloFaceDetect(int argc, char** argv) {
         else if (k == "--opencv-target") nextInt(a.opt.opencvTarget);
         else if (k == "--out-dir") nextStr(a.outDir);
         else if (k == "--out-prefix") nextStr(a.outPrefix);
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
         else if (k == "--ncnn-param") nextStr(a.ncnnParam);
         else if (k == "--ncnn-bin") nextStr(a.ncnnBin);
         else if (k == "--ncnn-input") nextStr(a.ncnnInput);
@@ -143,7 +143,7 @@ int runYoloFaceDetect(int argc, char** argv) {
             spec.outputName = a.outputName;
             if (!det->load(spec, a.opt, err)) ok = false;
         } else if (a.backend == "ncnn") {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
             NcnnYoloFaceModelSpec ns;
             ns.paramPath = a.ncnnParam;
             ns.binPath = a.ncnnBin;

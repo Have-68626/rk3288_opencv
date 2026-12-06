@@ -6,7 +6,7 @@
 #include <mutex>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 class CascadeAdapter : public FaceDetector {
 public:
@@ -25,4 +25,4 @@ private:
     int minFaceSizePx_ = 60;
 };
 
-} // namespace rk_core
+} // namespace vf_core

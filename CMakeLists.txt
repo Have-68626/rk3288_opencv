@@ -115,7 +115,7 @@ else()
     set(RK_HAVE_QUALCOMM 0)
 endif()
 
-set(RK_COMMON_DEFS RK_HAVE_MPP=${RK_HAVE_MPP} RK_HAVE_QUALCOMM=${RK_HAVE_QUALCOMM})
+set(RK_COMMON_DEFS RK_HAVE_MPP=${RK_HAVE_MPP} RK_HAVE_QUALCOMM=${RK_HAVE_QUALCOMM} VF_HAVE_MPP=${RK_HAVE_MPP} VF_HAVE_QUALCOMM=${RK_HAVE_QUALCOMM})
 
 # Collect non-test engine target names for per-target include/dep application
 set(RK_ENGINE_TARGETS
@@ -218,8 +218,8 @@ target_include_directories(rk3288_cli PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include/rk_win
 )
-target_compile_definitions(rk3288_cli PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
-target_compile_definitions(rk3288_cli PRIVATE RK_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0>)
+target_compile_definitions(rk3288_cli PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+target_compile_definitions(rk3288_cli PRIVATE RK_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0> VF_HAVE_LIBYUV=$<IF:$<BOOL:${RK_HAVE_LIBYUV}>,1,0>)
 if(WIN32)
     target_compile_definitions(rk3288_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
@@ -284,11 +284,11 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
         target_compile_options(face_infer_unit_tests PRIVATE /utf-8)
     endif()
     target_compile_definitions(face_infer_unit_tests PRIVATE
-            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>
-            RK_ENABLE_TEST_SEAMS)
+            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>
+            RK_ENABLE_TEST_SEAMS VF_ENABLE_TEST_SEAMS)
     if(WIN32)
         target_compile_definitions(face_infer_unit_tests PRIVATE
-            NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
+            NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0 VF_HAVE_MPP=0)
     endif()
     target_link_libraries(face_infer_unit_tests ${RK_OPENCV_FULL_LIBS})
     if(TARGET GTest::gtest)
@@ -298,7 +298,7 @@ if(NOT ANDROID AND RK_BUILD_FACE_INFER_UNIT_TESTS)
         target_link_libraries(face_infer_unit_tests ${RK_NCNN_TARGET})
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/models/yolo_face_int8_ncnn/yolo_face_int8.param")
-        target_compile_definitions(face_infer_unit_tests PRIVATE RK_HAVE_INT8_MODELS=1)
+        target_compile_definitions(face_infer_unit_tests PRIVATE RK_HAVE_INT8_MODELS=1 VF_HAVE_INT8_MODELS=1)
     endif()
     # 源码根作为 WORKING_DIRECTORY：test_mock_preflight_guards.cpp 的 findFixture 依赖
     # 相对路径 tests/fixtures/mock/，其候选路径仅两级（cwd 与 cwd.parent_path()）——
@@ -335,7 +335,7 @@ if(NOT ANDROID AND RK_HAVE_NCNN AND RK_NCNN_TARGET)
     target_include_directories(ncnn_precision_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include)
-    target_compile_definitions(ncnn_precision_test PRIVATE RK_HAVE_NCNN=1 NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(ncnn_precision_test PRIVATE RK_HAVE_NCNN=1 VF_HAVE_NCNN=1 NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
         target_compile_options(ncnn_precision_test PRIVATE /utf-8)
         set_target_properties(ncnn_precision_test PROPERTIES
@@ -410,16 +410,16 @@ if(NOT ANDROID)
         target_compile_options(core_gtest_tests PRIVATE /utf-8)
     endif()
     target_compile_definitions(core_gtest_tests PRIVATE
-        RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+        RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
     if(WIN32)
         target_compile_definitions(core_gtest_tests PRIVATE
-            NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
+            NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0 VF_HAVE_MPP=0)
     endif()
     # 测试接缝编译期开关（第四轮审查 M3）：仅本 target 需要——它编译 test_engine.cpp 的
     # BarrierEngine（覆写 Engine::onBeforeRenderPublish）且在同一 target 内编译 Engine.cpp，
     # 宏对二者一致故无 ODR/布局不一致；生产构建不定义 → Engine 无虚函数、无 vptr（ABI 稳定）。
     # 不全局定义：core_unit_tests 等 target 不编译 test_engine.cpp/Engine.cpp，无需该宏。
-    target_compile_definitions(core_gtest_tests PRIVATE RK_ENABLE_TEST_SEAMS)
+    target_compile_definitions(core_gtest_tests PRIVATE RK_ENABLE_TEST_SEAMS VF_ENABLE_TEST_SEAMS)
     # §10.11 D4b：基准预算覆盖宏。core_gtest_tests 同 /EHsc、RK_ENABLE_TEST_SEAMS 一样**不走公共
     # 循环、也不链接 rk_core**，故在此单独补注入（它同样经 ${RK_FACE_INFER_CORE_SOURCES} 编译
     # RealtimeFacePipeline.cpp）。留空 = 不注入 ⇒ 零行为变化（见上方 option 注释）。
@@ -513,13 +513,13 @@ if(NOT ANDROID)
                 "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/linux")
         endif()
         target_compile_definitions(jni_engine_exception_probe PRIVATE
-            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+            RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
         if(MSVC)
             target_compile_options(jni_engine_exception_probe PRIVATE /utf-8)
         endif()
         if(WIN32)
             target_compile_definitions(jni_engine_exception_probe PRIVATE
-                NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0)
+                NOMINMAX WIN32_LEAN_AND_MEAN RK_HAVE_MPP=0 VF_HAVE_MPP=0)
             target_link_libraries(jni_engine_exception_probe ws2_32 bcrypt crypt32)
         endif()
         target_link_libraries(jni_engine_exception_probe ${RK_OPENCV_FULL_LIBS})
@@ -547,7 +547,7 @@ endif()
 if(WIN32)
     target_compile_definitions(inference_bench_cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
-target_compile_definitions(inference_bench_cli PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
+target_compile_definitions(inference_bench_cli PRIVATE RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>)
 if(ANDROID)
     target_link_libraries(inference_bench_cli ${RK_OPENCV_FULL_LIBS} ${log-lib} android)
 else()

@@ -2,7 +2,7 @@
 
 #include "NativeLog.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <filesystem>
 
@@ -28,7 +28,7 @@ void YoloFaceAdapter::configureOpenCv(const YoloFaceModelSpec& spec, const YoloF
     opt_ = opt;
 }
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 void YoloFaceAdapter::configureNcnn(const NcnnYoloFaceModelSpec& spec, const YoloFaceOptions& opt) {
     configuredBackend_ = ConfiguredBackend::kNcnn;
     ncnnSpec_ = spec;
@@ -57,7 +57,7 @@ bool YoloFaceAdapter::load(const std::string& modelPath, std::string& err) {
         loaded_ = true;
         return true;
     }
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     if (configuredBackend_ == ConfiguredBackend::kNcnn) {
         inner_ = CreateNcnnYoloFaceDetector(ncnnSpec_);
         if (!inner_) {
@@ -66,7 +66,7 @@ bool YoloFaceAdapter::load(const std::string& modelPath, std::string& err) {
         }
         YoloFaceModelSpec dummy;
         if (!inner_->load(dummy, opt_, err)) {
-            rklog::logWarn("YoloFaceAdapter", "load", "ncnn failed: " + err);
+            vflog::logWarn("YoloFaceAdapter", "load", "ncnn failed: " + err);
             return false;
         }
         currentName_ = "ncnn";
@@ -79,7 +79,7 @@ bool YoloFaceAdapter::load(const std::string& modelPath, std::string& err) {
     std::string ext = std::filesystem::path(modelPath).extension().string();
 
     if (ext == ".param" || ext == ".bin") {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
         std::string paramPath = modelPath;
         std::string binPath;
         if (ext == ".param") {
@@ -98,13 +98,13 @@ bool YoloFaceAdapter::load(const std::string& modelPath, std::string& err) {
 
         YoloFaceModelSpec dummy;
         if (!inner_->load(dummy, opt_, err)) {
-            rklog::logWarn("YoloFaceAdapter", "load",
+            vflog::logWarn("YoloFaceAdapter", "load",
                 "ncnn failed: " + err + "; .param/.bin cannot be used with OpenCV DNN");
             return false;
         }
         currentName_ = "ncnn";
 #else
-        rklog::logWarn("YoloFaceAdapter", "load",
+        vflog::logWarn("YoloFaceAdapter", "load",
             "ncnn not available for .param/.bin, cannot load model: " + modelPath);
         err = "ncnn unavailable for .param/.bin model";
         return false;

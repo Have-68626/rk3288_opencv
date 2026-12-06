@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 // Stubs for Storage methods used by EventManager to avoid linking full Storage class
 // which requires opencv
-namespace rk_core {
+namespace vf_core {
 bool Storage::ensureDirectory(const std::string& path) { return true; }
 bool Storage::appendLog(const std::string& filename, const std::string& content) { return true; }
 void Storage::cleanupOldData(const std::string& directoryPath, int daysToKeep) {}
@@ -183,4 +183,4 @@ TEST(EventManager, ProductionHeadersDoNotDependOnGtestOrGmock) {
 // 宁可让构建当场失败，也不要留一个看起来在守、实际不存在的守卫。
 #error "本文件的结构式守卫依赖 RK_TEST_SOURCE_ROOT；缺失它会让守卫静默消失，请为该 target 定义该宏"
 #endif  // RK_TEST_SOURCE_ROOT
-} // namespace rk_core
+} // namespace vf_core

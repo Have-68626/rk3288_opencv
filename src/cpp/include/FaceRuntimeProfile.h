@@ -1,9 +1,11 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 // manifest v1 中模型文件条目：相对路径 + 期望 SHA-256（禁绝对路径/..）
 struct FaceModelManifestEntry {
@@ -105,4 +107,4 @@ public:
     static bool isValidTemplateSpaceId(const std::string& s);
 };
 
-}  // namespace rk_core
+}  // namespace vf_core

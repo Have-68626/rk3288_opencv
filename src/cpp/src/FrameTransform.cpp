@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace rk_core {
+namespace vf_core {
 
 // 水平实际翻转 = input XOR target
 bool FrameTransform::effectiveFlipX(const FrameTransformConfig& c) {
@@ -111,4 +111,4 @@ cv::Rect FrameTransform::mapRect(const cv::Rect& r, const FrameTransformConfig& 
     return cv::Rect(rx, ry, rw, rh);
 }
 
-}  // namespace rk_core
+}  // namespace vf_core

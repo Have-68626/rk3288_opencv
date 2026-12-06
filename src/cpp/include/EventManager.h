@@ -10,7 +10,7 @@
 #include "Types.h"
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 // ── FACE-CLEAN-021：测试接缝**不得**把 googletest 拖进生产编译单元 ──
 // `tests/cpp/test_event_manager.cpp` 的 `TEST(EventManager, UniqueId)` 需要访问 private
@@ -30,7 +30,7 @@ namespace rk_core {
 //     `friend class a##_##b##_Test`（`googletest/include/gtest/gtest_prod.h`）；
 //   · `TEST(a, b)` 生成的类名同为 `a##_##b##_Test`，且两者必须在**同一命名空间**
 //     （gtest_prod.h 自注：「The test class must be in the same namespace as the class
-//     being tested」）——本仓的 `TEST` 正写在 `namespace rk_core` 内。
+//     being tested」）——本仓的 `TEST` 正写在 `namespace vf_core` 内。
 // ⇒ 下方那行 `friend class EventManager_UniqueId_Test;` 与旧宏的展开结果**完全相同**。
 //   若将来 gtest 改了生成类名，测试会**编译失败**（私有成员访问被拒）——响亮失败，不静默。
 class EventManager_UniqueId_Test;
@@ -61,4 +61,4 @@ private:
     std::string generateUniqueId();
 };
 
-} // namespace rk_core
+} // namespace vf_core

@@ -2,7 +2,7 @@
 
 #include "NcnnParamGuard.h"
 
-namespace rk_core {
+namespace vf_core {
 
 // 文件名和 manifest precision 不能证明量化；只认真实权重层的 ncnn int8_scale_term。
 // ncnn 允许混合图，故只要求至少一个卷积/全连接权重层带量化标志。
@@ -62,4 +62,4 @@ inline bool satisfiesInt8Requirement(const std::string& backend, const std::stri
     return false;
 }
 
-}  // namespace rk_core
+}  // namespace vf_core

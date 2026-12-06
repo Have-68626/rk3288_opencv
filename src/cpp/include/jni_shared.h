@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include <jni.h>
 #include <memory>
 #include <mutex>
@@ -12,13 +14,13 @@
 struct ANativeWindow;
 class JniMethodRegistry;
 
-namespace rk_core {
+namespace vf_core {
 class Engine;
 struct FaceInferRequest;
-} // namespace rk_core
+} // namespace vf_core
 
 // ========== 共享全局变量（定义在 native-lib.cpp） ==========
-extern std::unique_ptr<rk_core::Engine> g_engine;
+extern std::unique_ptr<vf_core::Engine> g_engine;
 extern std::thread g_engineThread;
 extern std::mutex g_engineThreadMutex;
 extern JavaVM* g_vm;
@@ -52,7 +54,7 @@ void registerFaceBridgeMethods(JniMethodRegistry& registry);
 void applyPendingFaceRuntimeActivation();
 
 // 单图只绑定已生效模型与已解密图库，不能把 Android 密文目录交给明文读取器。
-bool bindActiveFaceInferRequest(rk_core::FaceInferRequest& request, std::string& reason);
+bool bindActiveFaceInferRequest(vf_core::FaceInferRequest& request, std::string& reason);
 
 // ========== 全局注册入口（定义在 jni/registry.cpp） ==========
 jint registerAllNativeMethods(JNIEnv* env);

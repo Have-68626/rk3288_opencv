@@ -11,7 +11,7 @@
 #include <mutex>
 #include <opencv2/imgcodecs.hpp>
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
     std::mutex g_logMutex;

@@ -3,7 +3,7 @@
 #include <opencv2/core.hpp>
 #include <mutex>
 
-namespace rk_core {
+namespace vf_core {
 
 class MotionDetector {
 public:
@@ -22,4 +22,4 @@ private:
     cv::Mat motionMask;
 };
 
-} // namespace rk_core
+} // namespace vf_core

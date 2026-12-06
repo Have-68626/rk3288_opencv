@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include "VideoManager.h"
 #include "AccelerationContract.h"
 #include "MotionDetector.h"
@@ -33,7 +35,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 /**
  * #1 注册采集逐帧样本。
@@ -65,11 +67,11 @@ public:
     explicit Engine(std::unique_ptr<VideoManager> vm,
                     std::unique_ptr<BioAuth> ba,
                     std::unique_ptr<EventManager> em);
-    // 析构：仅在启用测试接缝宏（RK_ENABLE_TEST_SEAMS）时声明为 virtual——该宏下 Engine 含
+    // 析构：仅在启用测试接缝宏（VF_ENABLE_TEST_SEAMS）时声明为 virtual——该宏下 Engine 含
     // protected virtual 接缝（onBeforeRenderPublish），子类经基类指针删除需虚析构保证行为正确
     //（第四轮审查 M3）；生产构建**不定义**该宏 → Engine 无任何虚函数、无 vptr，对象布局稳定，
     // 析构恢复非虚，测试接缝不再改变 ABI（编译期开关，见 CMakeLists.txt 对 core_gtest_tests 的定义）。
-#if defined(RK_ENABLE_TEST_SEAMS)
+#if defined(VF_ENABLE_TEST_SEAMS)
     virtual ~Engine();
 #else
     ~Engine();
@@ -374,7 +376,7 @@ public:
     void setOnResultCallback(std::function<void(std::string)> callback);
 
 protected:
-#if defined(RK_ENABLE_TEST_SEAMS)
+#if defined(VF_ENABLE_TEST_SEAMS)
     /**
      * @brief 发布前钩子（测试接缝，默认空实现）：renderResults 在「快照拷贝后、发布前」窗口内调用。
      *
@@ -623,4 +625,4 @@ private:
     std::atomic<int> maxFrames_{0};
 };
 
-} // namespace rk_core
+} // namespace vf_core

@@ -7,7 +7,7 @@
 #include <filesystem>
 #include "ncnn_test_models.h"
 
-using namespace rk_core;
+using namespace vf_core;
 using namespace pipeline;
 
 // 任务7：ScrfdNcnnAdapter —— 用构造张量验证 decode/reason（不依赖真实模型/ncnn forward）。
@@ -85,7 +85,7 @@ TEST(ScrfdNcnnAdapterTest, LoadReportsCompileOrMissingReason) {
     std::string err;
     bool ok = adapter.load("definitely_not_exist.param", err);
     EXPECT_FALSE(ok);
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     EXPECT_EQ(err, "missing_model");
 #else
     EXPECT_EQ(err, "build_disabled");
@@ -183,10 +183,10 @@ TEST(ScrfdNcnnAdapterTest, NormalizeLevelUnknownLayoutRejected) {
     EXPECT_FALSE(err.empty());
 }
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 TEST(ScrfdNcnnAdapterTest, RealForwardPreservesPaddedNchwChannels) {
     const auto dir = std::filesystem::temp_directory_path() / "rk_scrfd_padded_nchw";
-    ASSERT_TRUE(rk_test::writeConstantScrfdModel(dir, 288));
+    ASSERT_TRUE(vf_test::writeConstantScrfdModel(dir, 288));
     ScrfdNcnnConfig cfg;
     cfg.paramPath = (dir / "scrfd.param").string();
     cfg.binPath = (dir / "scrfd.bin").string();

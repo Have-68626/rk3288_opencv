@@ -8,7 +8,7 @@
 #include <mutex>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 class YuNetAdapter : public FaceDetector {
 public:
@@ -31,4 +31,4 @@ private:
     std::string currentName_;
 };
 
-} // namespace rk_core
+} // namespace vf_core

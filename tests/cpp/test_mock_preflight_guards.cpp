@@ -1,6 +1,6 @@
 #include "VideoManager.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <chrono>
 #include <cstdint>

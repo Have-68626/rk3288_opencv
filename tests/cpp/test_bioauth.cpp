@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include "BioAuth.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 TEST(BioAuthTest, InitializeWithBadPathReturnsFalse) {
     BioAuth auth;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include "FaceDetections.h"
 
 #include <opencv2/core.hpp>
@@ -8,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 /**
  * @brief Unified face detector interface for ModelRegistry.
@@ -43,4 +45,4 @@ public:
     virtual const char* name() const = 0;
 };
 
-} // namespace rk_core
+} // namespace vf_core

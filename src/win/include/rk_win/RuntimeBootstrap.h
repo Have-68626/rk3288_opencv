@@ -3,7 +3,8 @@
 #include <string>
 #include <vector>
 
-namespace rk_core { struct RealtimePipelineHooks; }
+// M2-2a：核心命名空间已迁至 vf_core；此前置声明随之更新（服务层其余旧名由别名兼容）。
+namespace vf_core { struct RealtimePipelineHooks; }
 
 namespace rk_win {
 
@@ -51,10 +52,10 @@ public:
     static BootstrapResult build(const AppConfig& cfg);
 #if defined(RK_ENABLE_TEST_SEAMS)
     // 仅替换模型装配钩子；manifest、数据库和识别器消费者仍走生产调用链。
-    static BootstrapResult buildForTesting(const AppConfig& cfg, const rk_core::RealtimePipelineHooks& hooks);
+    static BootstrapResult buildForTesting(const AppConfig& cfg, const vf_core::RealtimePipelineHooks& hooks);
 #endif
 private:
-    static BootstrapResult buildInternal(const AppConfig& cfg, const rk_core::RealtimePipelineHooks* hooks);
+    static BootstrapResult buildInternal(const AppConfig& cfg, const vf_core::RealtimePipelineHooks* hooks);
 };
 
 }  // namespace rk_win

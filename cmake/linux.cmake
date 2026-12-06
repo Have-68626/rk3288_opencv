@@ -71,7 +71,7 @@ target_include_directories(linux_local_service PRIVATE
 # 不要把 src/win/include/rk_win 加进来：ScrfdNcnnAdapter.h 的 "FaceDetector.h" 必须解析到
 # src/cpp/include/FaceDetector.h（rk_core 接口），而不是 rk_win/FaceDetector.h（Windows 实现）。
 
-target_compile_definitions(linux_local_service PRIVATE RK_HAVE_NCNN=0 RK_HAVE_MPP=0)
+target_compile_definitions(linux_local_service PRIVATE RK_HAVE_NCNN=0 RK_HAVE_MPP=0 VF_HAVE_NCNN=0 VF_HAVE_MPP=0)
 
 target_link_libraries(linux_local_service
     ${RK_OPENCV_FULL_LIBS}

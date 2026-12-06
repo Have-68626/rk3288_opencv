@@ -1,4 +1,6 @@
 #pragma once
+
+#include "NamespaceCompat.h"
 #include <functional>
 #include <string>
 #include <mutex>
@@ -51,7 +53,7 @@ public:
     // 获取最新渲染帧（线程安全）
     bool getRenderFrame(cv::Mat& out, uint64_t& seq);
 
-#ifdef RK_ENABLE_TEST_SEAMS
+#ifdef VF_ENABLE_TEST_SEAMS
     // 测试注入单调时钟（返回毫秒）。生产不设置 ⇒ 使用 steady_clock。
     // 必须在任何 publish() 之前调用；发布期间不得替换（无同步保护）。
     void setNowFnForTest(std::function<long long()> fn);
@@ -83,7 +85,7 @@ private:
     uint64_t renderSeq_ = 0;
     std::mutex renderMu_;
 
-#ifdef RK_ENABLE_TEST_SEAMS
+#ifdef VF_ENABLE_TEST_SEAMS
     std::function<long long()> nowFn_;
 #endif
 };

@@ -6,7 +6,7 @@
 #include "ArcFaceEmbedder.h"
 #include "ThresholdPolicy.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <string>
 #include <vector>

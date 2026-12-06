@@ -8,7 +8,7 @@
 #include <sstream>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 namespace {
 
@@ -32,12 +32,12 @@ std::string readTextFile(const std::filesystem::path& p, std::string& err) {
 // 直接在原文上取：FaceRuntimeProfile 的 precision 字段即使由 parseV1 填充，此处亦显式以原文为准，
 // 避免依赖 parseV1 的实现细节（旧 manifest 缺键 ⇒ fp32）。
 std::string readPrecision(const std::string& jsonText, const char* section) {
-    rk_core::JsonValue root;
+    vf_core::JsonValue root;
     std::string perr;
-    if (!rk_core::parseJson(jsonText, root, perr) || !root.isObject()) return "fp32";
-    const rk_core::JsonValue* sec = root.find(section);
+    if (!vf_core::parseJson(jsonText, root, perr) || !root.isObject()) return "fp32";
+    const vf_core::JsonValue* sec = root.find(section);
     if (!sec || !sec->isObject()) return "fp32";
-    const rk_core::JsonValue* pv = sec->find("precision");
+    const vf_core::JsonValue* pv = sec->find("precision");
     if (!pv || !pv->isString()) return "fp32";
     return pv->s == "int8" ? "int8" : "fp32";
 }
@@ -125,4 +125,4 @@ bool applyFaceProfileToRequest(const std::string& profileDir, const std::string&
     return true;
 }
 
-} // namespace rk_core
+} // namespace vf_core

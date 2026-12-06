@@ -3,7 +3,7 @@
 
 #include "FrameTransform.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
 

@@ -1,6 +1,6 @@
 #include "FaceInferStages.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include "ArcFaceEmbedder.h"
 #include "FaceAlign.h"

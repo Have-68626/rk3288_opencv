@@ -10,7 +10,7 @@
 #include <fstream>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 namespace {
 
@@ -44,9 +44,9 @@ bool isLowerHex64(const std::string& s) {
 }
 
 // §I2 精度字段：可选；缺省不改 out（保持调用方预设 "fp32"）；出现则仅 "fp32"/"int8"。
-bool parsePrecision(const rk_core::JsonValue& o, const std::string& label, std::string& out,
+bool parsePrecision(const vf_core::JsonValue& o, const std::string& label, std::string& out,
                     std::string& err) {
-    const rk_core::JsonValue* v = o.find("precision");
+    const vf_core::JsonValue* v = o.find("precision");
     if (!v) return true;  // 可选字段，旧 manifest 缺省走 fp32
     if (!v->isString() || (v->s != "fp32" && v->s != "int8")) {
         err = label + ".precision 非法（仅 fp32/int8）";
@@ -56,8 +56,8 @@ bool parsePrecision(const rk_core::JsonValue& o, const std::string& label, std::
     return true;
 }
 
-bool getString(const rk_core::JsonValue& o, const std::string& key, std::string& out) {
-    const rk_core::JsonValue* v = o.find(key);
+bool getString(const vf_core::JsonValue& o, const std::string& key, std::string& out) {
+    const vf_core::JsonValue* v = o.find(key);
     if (!v || !v->isString() || v->s.empty()) return false;
     out = v->s;
     return true;
@@ -81,10 +81,10 @@ bool isValidProfileId(const std::string& s) {
     return true;
 }
 
-bool parseEntry(const rk_core::JsonValue& v, FaceModelManifestEntry& e) {
+bool parseEntry(const vf_core::JsonValue& v, FaceModelManifestEntry& e) {
     if (!v.isObject()) return false;
     if (!getString(v, "path", e.relativePath)) return false;
-    const rk_core::JsonValue* h = v.find("sha256");
+    const vf_core::JsonValue* h = v.find("sha256");
     if (h) {
         if (!h->isString()) return false;
         e.sha256 = h->s;
@@ -92,17 +92,17 @@ bool parseEntry(const rk_core::JsonValue& v, FaceModelManifestEntry& e) {
     return true;
 }
 
-bool parseFilePair(const rk_core::JsonValue& obj, FaceModelManifestEntry& param,
+bool parseFilePair(const vf_core::JsonValue& obj, FaceModelManifestEntry& param,
                    FaceModelManifestEntry& bin) {
     if (!obj.isObject()) return false;
-    const rk_core::JsonValue* p = obj.find("param");
-    const rk_core::JsonValue* b = obj.find("bin");
+    const vf_core::JsonValue* p = obj.find("param");
+    const vf_core::JsonValue* b = obj.find("bin");
     if (!p || !b) return false;
     return parseEntry(*p, param) && parseEntry(*b, bin);
 }
 
-bool parsePositiveInt(const rk_core::JsonValue& o, const std::string& key, int& out) {
-    const rk_core::JsonValue* v = o.find(key);
+bool parsePositiveInt(const vf_core::JsonValue& o, const std::string& key, int& out) {
+    const vf_core::JsonValue* v = o.find(key);
     if (!v || !v->isNumber()) return false;
     const int x = static_cast<int>(v->n);
     if (x <= 0) return false;
@@ -110,8 +110,8 @@ bool parsePositiveInt(const rk_core::JsonValue& o, const std::string& key, int& 
     return true;
 }
 
-bool parseThreshold(const rk_core::JsonValue& o, const std::string& key, float& out) {
-    const rk_core::JsonValue* v = o.find(key);
+bool parseThreshold(const vf_core::JsonValue& o, const std::string& key, float& out) {
+    const vf_core::JsonValue* v = o.find(key);
     if (!v || !v->isNumber()) return false;
     const float x = static_cast<float>(v->n);
     if (!(x > 0.0f && x <= 1.0f)) return false;  // ≤0 或 >1 均非法（NaN 亦然）
@@ -121,15 +121,15 @@ bool parseThreshold(const rk_core::JsonValue& o, const std::string& key, float& 
 
 // 可选 "anchorsPerPos"：恰 3 个正整数（每位置 anchor 数，P1-5）。
 // 缺省返回 true 且不改 out（保持调用方预设默认）；非法长度/非正整数 → false + err。
-bool parseAnchorsPerPos(const rk_core::JsonValue& o, int out[3], std::string& err) {
-    const rk_core::JsonValue* v = o.find("anchorsPerPos");
+bool parseAnchorsPerPos(const vf_core::JsonValue& o, int out[3], std::string& err) {
+    const vf_core::JsonValue* v = o.find("anchorsPerPos");
     if (!v) return true;  // 可选字段
     if (!v->isArray() || v->a.size() != 3) {
         err = "detector.anchorsPerPos 必须恰 3 个正整数";
         return false;
     }
     for (std::size_t i = 0; i < v->a.size(); i++) {
-        const rk_core::JsonValue& e = v->a[i];
+        const vf_core::JsonValue& e = v->a[i];
         // 先判有限且 >0（NaN/Inf/非正均拒）且不超上限，再转 int：
         // 防超大 double（如 1e100）→int 的未定义行为，以及下游 4*N/10*N 溢出。
         // 真实 SCRFD 每位置 2 anchor，上限 8 留余量（codex 二次审计 P2）。
@@ -171,14 +171,14 @@ bool FaceRuntimeManifest::isSafeRelativePath(const std::string& p) {
 bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string& currentAbi,
                                   FaceRuntimeProfile& out, std::string& err) {
     err.clear();
-    rk_core::JsonValue root;
-    if (!rk_core::parseJson(jsonText, root, err)) return false;
+    vf_core::JsonValue root;
+    if (!vf_core::parseJson(jsonText, root, err)) return false;
     if (!root.isObject()) {
         err = "manifest 顶层非对象";
         return false;
     }
 
-    const rk_core::JsonValue* sv = root.find("schemaVersion");
+    const vf_core::JsonValue* sv = root.find("schemaVersion");
     if (!sv || !sv->isNumber() || sv->n != 1.0) {  // 精确 1.0，拒绝 1.5 等截断（A2 LOW-2）
         err = "未知 manifest schema 版本（仅支持 v1）";
         return false;
@@ -203,7 +203,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
         return false;
     }
 
-    const rk_core::JsonValue* abis = root.find("supportedAbis");
+    const vf_core::JsonValue* abis = root.find("supportedAbis");
     if (!abis || !abis->isArray() || abis->a.empty()) {
         err = "缺少 supportedAbis";
         return false;
@@ -218,7 +218,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
         return false;
     }
 
-    const rk_core::JsonValue* det = root.find("detector");
+    const vf_core::JsonValue* det = root.find("detector");
     if (!det || !parseFilePair(*det, out.detectorParam, out.detectorBin)) {
         err = "detector 配置缺失或非法";
         return false;
@@ -233,7 +233,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
     // 旧值 "in0" 是 ArcFace 侧的名字（models/arcface_ncnn/arcface.param 第 3 行），曾被误抄到检测器侧；
     // 用错会让 ex.input() 失败（err="ncnn_set_input_failed"）。
     if (!getString(*det, "input", out.detectorInput)) out.detectorInput = "input.1";
-    const rk_core::JsonValue* detOuts = det->find("outputs");
+    const vf_core::JsonValue* detOuts = det->find("outputs");
     if (detOuts) {
         if (!detOuts->isArray()) {
             err = "detector.outputs 非数组";
@@ -262,7 +262,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
     out.detectorAnchorsPerPos[1] = 1;
     out.detectorAnchorsPerPos[2] = 1;
     out.detectorOutputLayout = FaceRuntimeProfile::DetectorOutputLayout::kAuto;
-    const rk_core::JsonValue* dm = det->find("decodeMode");
+    const vf_core::JsonValue* dm = det->find("decodeMode");
     if (dm) {
         if (!dm->isString() || (dm->s != "delta" && dm->s != "distance")) {
             err = "detector.decodeMode 非法（仅 delta/distance）";
@@ -273,7 +273,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
                                      : FaceRuntimeProfile::DetectorDecodeMode::kDelta;
     }
     if (!parseAnchorsPerPos(*det, out.detectorAnchorsPerPos, err)) return false;
-    const rk_core::JsonValue* ol = det->find("outputLayout");
+    const vf_core::JsonValue* ol = det->find("outputLayout");
     if (ol) {
         if (!ol->isString()) {
             err = "detector.outputLayout 非字符串";
@@ -291,7 +291,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
         }
     }
 
-    const rk_core::JsonValue* emb = root.find("embedder");
+    const vf_core::JsonValue* emb = root.find("embedder");
     if (!emb || !parseFilePair(*emb, out.embedderParam, out.embedderBin)) {
         err = "embedder 配置缺失或非法";
         return false;
@@ -337,7 +337,7 @@ bool FaceRuntimeManifest::parseV1(const std::string& jsonText, const std::string
 
     // §I2 独立图库空间 ID（可选顶层字段）。缺省或空串 ⇒ 保持空、走旧图库路径（读取兼容）。
     // 仅当其为非空字符串时校验：须 64 位小写 hex；否则拒绝（禁止把未校验值拼入图库路径）。
-    const rk_core::JsonValue* ts = root.find("templateSpaceId");
+    const vf_core::JsonValue* ts = root.find("templateSpaceId");
     if (ts && ts->isString() && !ts->s.empty()) {
         if (!isLowerHex64(ts->s)) {
             err = "templateSpaceId 非法（须 64 位小写 hex）";
@@ -383,7 +383,7 @@ bool FaceRuntimeManifest::verifyFiles(const FaceRuntimeProfile& profile,
             return false;
         }
         if (!e->sha256.empty()) {
-            const std::string h = rk_wcfr::calculateSHA256(full);
+            const std::string h = vf_core::calculateSHA256(full);
             if (h.empty() || toLowerHex(h) != toLowerHex(e->sha256)) {  // 大小写不敏感（A2 LOW-1）
                 err = "SHA-256 不匹配: " + e->relativePath;
                 return false;
@@ -423,4 +423,4 @@ std::string FaceRuntimeManifest::composeTemplateSpaceHashInput(const std::string
 
 bool FaceRuntimeManifest::isValidTemplateSpaceId(const std::string& s) { return isLowerHex64(s); }
 
-}  // namespace rk_core
+}  // namespace vf_core

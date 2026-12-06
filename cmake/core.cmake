@@ -122,7 +122,7 @@ if(NOT ANDROID AND RK_BUILD_CORE_UNIT_TESTS)
     # reset() 的测试调用点**全部**在 core_unit_tests（tests/cpp/test_track_coordinator.cpp、
     # tests/cpp/test_track_replay.cpp），故只在此定义。使用边界由下方
     # rk_assert_track_reset_seam_boundary() 双向钉死。
-    target_compile_definitions(core_unit_tests PRIVATE RK_ENABLE_TRACK_RESET_SEAM)
+    target_compile_definitions(core_unit_tests PRIVATE RK_ENABLE_TRACK_RESET_SEAM VF_ENABLE_TRACK_RESET_SEAM)
     # §10.11 D4b 测试侧判别力（FACE-TEST-002）：本 target 同时编译 RealtimeFacePipeline.cpp 与
     # test_realtime_face_pipeline.cpp。全局选项留空时，.cpp 的平台默认回落 __aarch64__（x64 上为
     # false），恰与头文件默认(恒 false)相同 ⇒ 「构造函数是否真的写入了默认值」在 x64/CI 上不可判别。
@@ -358,7 +358,7 @@ function(rk_assert_test_seam_boundary)
         endif()
         set(_rk_seam_defs "${_rk_defs};${_rk_iface_defs}")
 
-        if(_rk_seam_defs MATCHES "RK_ENABLE_TEST_SEAMS")
+        if(_rk_seam_defs MATCHES "RK_ENABLE_TEST_SEAMS|VF_ENABLE_TEST_SEAMS")
             if(NOT ${t} IN_LIST RK_TEST_SEAM_TARGETS)
                 message(FATAL_ERROR
                     "CONTRACT_ASSERT_FAIL: target ${t} 携带 RK_ENABLE_TEST_SEAMS "
@@ -417,7 +417,7 @@ function(rk_assert_track_reset_seam_boundary)
         endif()
         set(_rk_tr_seam_defs "${_rk_tr_defs};${_rk_tr_iface}")
 
-        if(_rk_tr_seam_defs MATCHES "RK_ENABLE_TRACK_RESET_SEAM")
+        if(_rk_tr_seam_defs MATCHES "RK_ENABLE_TRACK_RESET_SEAM|VF_ENABLE_TRACK_RESET_SEAM")
             if(NOT ${t} IN_LIST RK_TRACK_RESET_SEAM_TARGETS)
                 message(FATAL_ERROR
                     "CONTRACT_ASSERT_FAIL: target ${t} 携带 RK_ENABLE_TRACK_RESET_SEAM "

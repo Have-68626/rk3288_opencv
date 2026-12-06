@@ -19,7 +19,7 @@
 #include <filesystem>
 #include <cstdint>
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
 
@@ -243,7 +243,7 @@ void VideoManager::setUseOpenCL(bool requested) {
                       " vendor=" + deviceVendor +
                       " version=" + deviceVersion +
                       " type=" + deviceType;
-    rklog::logInfo("VideoManager", "setUseOpenCL", msg);
+    vflog::logInfo("VideoManager", "setUseOpenCL", msg);
 }
 
 void VideoManager::setCancelToken(std::atomic<bool>* token) {
@@ -354,29 +354,29 @@ bool VideoManager::open(int deviceId) {
     try {
         cap.open(deviceId, cv::CAP_ANY, params);
     } catch (const std::exception& e) {
-        rklog::logError("VideoManager", __func__, "Exception in cap.open(device): " + std::string(e.what()));
+        vflog::logError("VideoManager", __func__, "Exception in cap.open(device): " + std::string(e.what()));
         return false;
     } catch (...) {
-        rklog::logError("VideoManager", __func__, "Unknown exception in cap.open(device)");
+        vflog::logError("VideoManager", __func__, "Unknown exception in cap.open(device)");
         return false;
     }
     if (!cap.isOpened()) {
-        rklog::logError("VideoManager", __func__, "Failed to open camera " + std::to_string(deviceId));
+        vflog::logError("VideoManager", __func__, "Failed to open camera " + std::to_string(deviceId));
         return false;
     }
 
     // Configure for performance
     try {
-        cap.set(cv::CAP_PROP_FRAME_WIDTH, rk_core::config::FRAME_WIDTH);
-        cap.set(cv::CAP_PROP_FRAME_HEIGHT, rk_core::config::FRAME_HEIGHT);
-        cap.set(cv::CAP_PROP_FPS, rk_core::config::TARGET_FPS);
+        cap.set(cv::CAP_PROP_FRAME_WIDTH, vf_core::config::FRAME_WIDTH);
+        cap.set(cv::CAP_PROP_FRAME_HEIGHT, vf_core::config::FRAME_HEIGHT);
+        cap.set(cv::CAP_PROP_FPS, vf_core::config::TARGET_FPS);
     } catch (const std::exception& e) {
-        rklog::logWarn("VideoManager", __func__, "Exception in cap.set(device): " + std::string(e.what()));
+        vflog::logWarn("VideoManager", __func__, "Exception in cap.set(device): " + std::string(e.what()));
     } catch (...) {
-        rklog::logWarn("VideoManager", __func__, "Unknown exception in cap.set(device)");
+        vflog::logWarn("VideoManager", __func__, "Unknown exception in cap.set(device)");
     }
 
-    rklog::logInfo("VideoManager", "open", "OpenCL requested=" + std::to_string(openCLRequested) + " effective=" + std::to_string(cv::ocl::useOpenCL()));
+    vflog::logInfo("VideoManager", "open", "OpenCL requested=" + std::to_string(openCLRequested) + " effective=" + std::to_string(cv::ocl::useOpenCL()));
 
     // Start capture thread
     isRunning = true;
@@ -398,7 +398,7 @@ bool VideoManager::open(const std::string& filePath) {
     isStaticImage = false;
     mockState = MockState::INIT;
     mockFilePath = filePath;
-    rklog::logInfo("MockMode", "open", "Mock file path=" + sanitizeUriForLog(filePath));
+    vflog::logInfo("MockMode", "open", "Mock file path=" + sanitizeUriForLog(filePath));
 
     // Check extension (case-insensitive)
     std::string ext = "";
@@ -420,12 +420,12 @@ bool VideoManager::open(const std::string& filePath) {
     if (isStaticImageExt(ext)) {
         isStaticImage = true;
         mockState = MockState::PREFLIGHT_OK;
-        rklog::logInfo("MockMode", "open", "Static image, state=PREFLIGHT_OK ext=" + ext);
+        vflog::logInfo("MockMode", "open", "Static image, state=PREFLIGHT_OK ext=" + ext);
         try {
             // 内存监控与分块加载机制，防止超大文件导致 OOM 崩溃
             std::ifstream file(filePath, std::ios::binary | std::ios::ate);
             if (!file.is_open()) {
-                rklog::logError("VideoManager", __func__, "Failed to open image file: " + sanitizeUriForLog(filePath));
+                vflog::logError("VideoManager", __func__, "Failed to open image file: " + sanitizeUriForLog(filePath));
                 mockState = MockState::FAILED;
                 setMockRejectReason("MOCK_IO_OPEN_FAILED", "image_open_failed");
                 return false;
@@ -435,7 +435,7 @@ bool VideoManager::open(const std::string& filePath) {
             
             // 内存监控：限制最大图片大小为 50MB (防止解码出几百MB或GB的矩阵)
             if (size > 50LL * 1024LL * 1024LL) { 
-                rklog::logWarn("VideoManager", __func__,
+                vflog::logWarn("VideoManager", __func__,
                     "Image file too large (" + std::to_string(size) + " bytes). Rejected to prevent OOM.");
                 mockState = MockState::FAILED;
                 setMockRejectReason("MOCK_OVERSIZE", "bytes=" + std::to_string(static_cast<unsigned long long>(size)));
@@ -459,48 +459,48 @@ bool VideoManager::open(const std::string& filePath) {
             staticFrame = cv::imdecode(rawData, cv::IMREAD_COLOR);
 
             if (staticFrame.empty()) {
-                rklog::logError("VideoManager", __func__, "Failed to decode image: " + sanitizeUriForLog(filePath));
+                vflog::logError("VideoManager", __func__, "Failed to decode image: " + sanitizeUriForLog(filePath));
                 mockState = MockState::FAILED;
                 setMockRejectReason("MOCK_DECODE_FAILED", "static_image_decode_failed");
-                rklog::logError("MockMode", "open", "Failed to decode static image");
+                vflog::logError("MockMode", "open", "Failed to decode static image");
                 return false;
             }
             // Resize to match config if needed
-            if (staticFrame.cols != rk_core::config::FRAME_WIDTH || staticFrame.rows != rk_core::config::FRAME_HEIGHT) {
-                cv::resize(staticFrame, staticFrame, cv::Size(rk_core::config::FRAME_WIDTH, rk_core::config::FRAME_HEIGHT));
+            if (staticFrame.cols != vf_core::config::FRAME_WIDTH || staticFrame.rows != vf_core::config::FRAME_HEIGHT) {
+                cv::resize(staticFrame, staticFrame, cv::Size(vf_core::config::FRAME_WIDTH, vf_core::config::FRAME_HEIGHT));
             }
             mockState = MockState::LOADING;
-            rklog::logInfo("MockMode", "open", "Static image decoded, w=" + std::to_string(staticFrame.cols) +
+            vflog::logInfo("MockMode", "open", "Static image decoded, w=" + std::to_string(staticFrame.cols) +
                 " h=" + std::to_string(staticFrame.rows) + " state=LOADING");
         } catch (const std::bad_alloc& e) {
-            rklog::logError("VideoManager", __func__, "OOM exception loading static image: " + std::string(e.what()));
+            vflog::logError("VideoManager", __func__, "OOM exception loading static image: " + std::string(e.what()));
             mockState = MockState::FAILED;
             setMockRejectReason("MOCK_OOM", e.what());
-            rklog::logError("MockMode", "open", "OOM loading static image: " + std::string(e.what()));
+            vflog::logError("MockMode", "open", "OOM loading static image: " + std::string(e.what()));
             return false;
         } catch (const cv::Exception& e) {
-            rklog::logError("VideoManager", __func__, "OpenCV exception loading static image: " + std::string(e.what()));
+            vflog::logError("VideoManager", __func__, "OpenCV exception loading static image: " + std::string(e.what()));
             mockState = MockState::FAILED;
             setMockRejectReason("MOCK_DECODE_FAILED", e.what());
-            rklog::logError("MockMode", "open", "OpenCV exception: " + std::string(e.what()));
+            vflog::logError("MockMode", "open", "OpenCV exception: " + std::string(e.what()));
             return false;
         } catch (const std::exception& e) {
-            rklog::logError("VideoManager", __func__, "Exception loading static image: " + std::string(e.what()));
+            vflog::logError("VideoManager", __func__, "Exception loading static image: " + std::string(e.what()));
             mockState = MockState::FAILED;
             setMockRejectReason("MOCK_UNKNOWN_ERROR", e.what());
-            rklog::logError("MockMode", "open", "Exception: " + std::string(e.what()));
+            vflog::logError("MockMode", "open", "Exception: " + std::string(e.what()));
             return false;
         } catch (...) {
-            rklog::logError("VideoManager", __func__, "Unknown exception loading static image");
+            vflog::logError("VideoManager", __func__, "Unknown exception loading static image");
             mockState = MockState::FAILED;
             setMockRejectReason("MOCK_UNKNOWN_ERROR", "unknown_exception");
-            rklog::logError("MockMode", "open", "Unknown exception");
+            vflog::logError("MockMode", "open", "Unknown exception");
             return false;
         }
     } else {
         // Video file or network stream
         mockState = MockState::PREFLIGHT_OK;
-        rklog::logInfo("MockMode", "open", "Video/stream source, ext=" + ext + " state=PREFLIGHT_OK");
+        vflog::logInfo("MockMode", "open", "Video/stream source, ext=" + ext + " state=PREFLIGHT_OK");
 
         auto tryOpen = [&](const std::string& pathOrUrl) -> bool {
             if (cancelToken && cancelToken->load()) {
@@ -515,33 +515,33 @@ bool VideoManager::open(const std::string& filePath) {
             params.push_back(effectiveTimeout);
             params.push_back(cv::CAP_PROP_READ_TIMEOUT_MSEC);
             params.push_back(readTimeoutMs);
-            rklog::logInfo("MockMode", "tryOpen", "Opening: " + sanitizeUriForLog(pathOrUrl) + " timeoutMs=" + std::to_string(effectiveTimeout));
+            vflog::logInfo("MockMode", "tryOpen", "Opening: " + sanitizeUriForLog(pathOrUrl) + " timeoutMs=" + std::to_string(effectiveTimeout));
             try {
                 tmp.open(pathOrUrl, cv::CAP_ANY, params);
             } catch (const std::bad_alloc& e) {
-                rklog::logError("MockMode", "tryOpen", "OOM: " + std::string(e.what()));
+                vflog::logError("MockMode", "tryOpen", "OOM: " + std::string(e.what()));
                 return false;
             } catch (const cv::Exception& e) {
-                rklog::logError("MockMode", "tryOpen", "OpenCV Exception: " + std::string(e.what()));
+                vflog::logError("MockMode", "tryOpen", "OpenCV Exception: " + std::string(e.what()));
                 return false;
             } catch (const std::exception& e) {
-                rklog::logError("MockMode", "tryOpen", "Exception: " + std::string(e.what()));
+                vflog::logError("MockMode", "tryOpen", "Exception: " + std::string(e.what()));
                 return false;
             } catch (...) {
-                rklog::logError("MockMode", "tryOpen", "Unknown exception");
+                vflog::logError("MockMode", "tryOpen", "Unknown exception");
                 return false;
             }
             if (!tmp.isOpened()) {
-                rklog::logError("MockMode", "tryOpen", "Failed to open (timeout or unsupported format)");
+                vflog::logError("MockMode", "tryOpen", "Failed to open (timeout or unsupported format)");
                 setMockRejectReason("MOCK_OPEN_FAILED", "try_open_failed");
                 return false;
             }
-            rklog::logInfo("MockMode", "tryOpen", "Opened successfully");
+            vflog::logInfo("MockMode", "tryOpen", "Opened successfully");
             cap = std::move(tmp);
             return true;
         };
 
-        rklog::logInfo("VideoManager", "open", "OpenCL requested=" + std::to_string(openCLRequested) + " effective=" + std::to_string(cv::ocl::useOpenCL()));
+        vflog::logInfo("VideoManager", "open", "OpenCL requested=" + std::to_string(openCLRequested) + " effective=" + std::to_string(cv::ocl::useOpenCL()));
 
         if (filePath.find("http") == 0 || filePath.find("rtsp") == 0 || filePath.find("rtmp") == 0) {
             std::string primary = filePath;
@@ -551,86 +551,86 @@ bool VideoManager::open(const std::string& filePath) {
                 primary = filePath.substr(0, sep);
                 backup = filePath.substr(sep + 1);
             }
-            rklog::logInfo("VideoManager", "open", "Connecting to: " + sanitizeUriForLog(primary));
+            vflog::logInfo("VideoManager", "open", "Connecting to: " + sanitizeUriForLog(primary));
             mockState = MockState::LOADING;
             if (!tryOpen(primary)) {
-                rklog::logError("MockMode", "open", "Primary stream failed, state=FAILED");
+                vflog::logError("MockMode", "open", "Primary stream failed, state=FAILED");
                 if (!backup.empty()) {
-                    rklog::logInfo("MockMode", "open", "Trying backup: " + sanitizeUriForLog(backup));
+                    vflog::logInfo("MockMode", "open", "Trying backup: " + sanitizeUriForLog(backup));
                     if (!tryOpen(backup)) {
                         mockState = MockState::FAILED;
                         setMockRejectReason("MOCK_OPEN_FAILED", "stream_primary_backup_failed");
-                        rklog::logError("MockMode", "open", "Backup also failed, state=FAILED");
+                        vflog::logError("MockMode", "open", "Backup also failed, state=FAILED");
                         return false;
                     }
                 } else {
                     mockState = MockState::FAILED;
                     setMockRejectReason("MOCK_OPEN_FAILED", "stream_primary_failed_no_backup");
-                    rklog::logError("MockMode", "open", "No backup, state=FAILED");
+                    vflog::logError("MockMode", "open", "No backup, state=FAILED");
                     return false;
                 }
             }
         } else {
             // Local file — try MPP hardware decoding first
             mockState = MockState::LOADING;
-            rklog::logInfo("MockMode", "open", "Opening local file, state=LOADING");
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
+            vflog::logInfo("MockMode", "open", "Opening local file, state=LOADING");
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
             if (mppRequested_.load()) mppDecoder = std::make_unique<MppDecoder>();
             if (mppDecoder && mppDecoder->init() && mppDecoder->open(filePath)) {
                 useMppDecode = true;
-                rklog::logInfo("MockMode", "open", "MPP hardware decoding enabled for: " + sanitizeUriForLog(filePath));
+                vflog::logInfo("MockMode", "open", "MPP hardware decoding enabled for: " + sanitizeUriForLog(filePath));
                 // Also initialize cap as fallback in case MPP fails at runtime
                 if (!tryOpen(filePath)) {
-                    rklog::logWarn("MockMode", "open", "MPP backup cap.open failed (non-fatal, MPP will be primary)");
+                    vflog::logWarn("MockMode", "open", "MPP backup cap.open failed (non-fatal, MPP will be primary)");
                 } else {
                     try {
-                        cap.set(cv::CAP_PROP_FRAME_WIDTH, rk_core::config::FRAME_WIDTH);
-                        cap.set(cv::CAP_PROP_FRAME_HEIGHT, rk_core::config::FRAME_HEIGHT);
-                        cap.set(cv::CAP_PROP_FPS, rk_core::config::TARGET_FPS);
+                        cap.set(cv::CAP_PROP_FRAME_WIDTH, vf_core::config::FRAME_WIDTH);
+                        cap.set(cv::CAP_PROP_FRAME_HEIGHT, vf_core::config::FRAME_HEIGHT);
+                        cap.set(cv::CAP_PROP_FPS, vf_core::config::TARGET_FPS);
                     } catch (const std::exception& e) {
-                        rklog::logWarn("MockMode", "open", "cap.set exception: " + std::string(e.what()));
+                        vflog::logWarn("MockMode", "open", "cap.set exception: " + std::string(e.what()));
                     } catch (...) {
-                        rklog::logWarn("MockMode", "open", "cap.set unknown exception");
+                        vflog::logWarn("MockMode", "open", "cap.set unknown exception");
                     }
                 }
             } else {
                 useMppDecode = false;
                 mppDecoder.reset();
-                rklog::logInfo("MockMode", "open", "MPP unavailable, falling back to OpenCV VideoCapture");
+                vflog::logInfo("MockMode", "open", "MPP unavailable, falling back to OpenCV VideoCapture");
                 if (!tryOpen(filePath)) {
                     mockState = MockState::FAILED;
                     setMockRejectReason("MOCK_OPEN_FAILED", "local_video_open_failed");
-                    rklog::logError("MockMode", "open", "Failed to open local video file, state=FAILED");
+                    vflog::logError("MockMode", "open", "Failed to open local video file, state=FAILED");
                     return false;
                 }
                 try {
-                    cap.set(cv::CAP_PROP_FRAME_WIDTH, rk_core::config::FRAME_WIDTH);
-                    cap.set(cv::CAP_PROP_FRAME_HEIGHT, rk_core::config::FRAME_HEIGHT);
-                    cap.set(cv::CAP_PROP_FPS, rk_core::config::TARGET_FPS);
+                    cap.set(cv::CAP_PROP_FRAME_WIDTH, vf_core::config::FRAME_WIDTH);
+                    cap.set(cv::CAP_PROP_FRAME_HEIGHT, vf_core::config::FRAME_HEIGHT);
+                    cap.set(cv::CAP_PROP_FPS, vf_core::config::TARGET_FPS);
                 } catch (const std::exception& e) {
-                    rklog::logWarn("MockMode", "open", "cap.set exception: " + std::string(e.what()));
+                    vflog::logWarn("MockMode", "open", "cap.set exception: " + std::string(e.what()));
                 } catch (...) {
-                    rklog::logWarn("MockMode", "open", "cap.set unknown exception");
+                    vflog::logWarn("MockMode", "open", "cap.set unknown exception");
                 }
             }
 #else
             useMppDecode = false;
             mppDecoder.reset();
-            rklog::logInfo("MockMode", "open", "MPP disabled for this build, using OpenCV VideoCapture");
+            vflog::logInfo("MockMode", "open", "MPP disabled for this build, using OpenCV VideoCapture");
             if (!tryOpen(filePath)) {
                 mockState = MockState::FAILED;
                 setMockRejectReason("MOCK_OPEN_FAILED", "local_video_open_failed");
-                rklog::logError("MockMode", "open", "Failed to open local video file, state=FAILED");
+                vflog::logError("MockMode", "open", "Failed to open local video file, state=FAILED");
                 return false;
             }
             try {
-                cap.set(cv::CAP_PROP_FRAME_WIDTH, rk_core::config::FRAME_WIDTH);
-                cap.set(cv::CAP_PROP_FRAME_HEIGHT, rk_core::config::FRAME_HEIGHT);
-                cap.set(cv::CAP_PROP_FPS, rk_core::config::TARGET_FPS);
+                cap.set(cv::CAP_PROP_FRAME_WIDTH, vf_core::config::FRAME_WIDTH);
+                cap.set(cv::CAP_PROP_FRAME_HEIGHT, vf_core::config::FRAME_HEIGHT);
+                cap.set(cv::CAP_PROP_FPS, vf_core::config::TARGET_FPS);
             } catch (const std::exception& e) {
-                rklog::logWarn("MockMode", "open", "cap.set exception: " + std::string(e.what()));
+                vflog::logWarn("MockMode", "open", "cap.set exception: " + std::string(e.what()));
             } catch (...) {
-                rklog::logWarn("MockMode", "open", "cap.set unknown exception");
+                vflog::logWarn("MockMode", "open", "cap.set unknown exception");
             }
 #endif
         }
@@ -644,14 +644,14 @@ bool VideoManager::open(const std::string& filePath) {
     mockState = MockState::LOADING;
     isRunning = true;
     captureThread = std::thread(&VideoManager::captureLoop, this);
-    rklog::logInfo("MockMode", "open", "Capture thread started, state=LOADING");
+    vflog::logInfo("MockMode", "open", "Capture thread started, state=LOADING");
     return true;
 }
 
 void VideoManager::close() {
     RKLOG_ENTER("VideoManager");
     if (isMockMode) {
-        rklog::logInfo("MockMode", "close", "Closing mock source, current state=" + std::string(mockStateName(mockState)));
+        vflog::logInfo("MockMode", "close", "Closing mock source, current state=" + std::string(mockStateName(mockState)));
     }
     isRunning = false;
     if (captureThread.joinable()) {
@@ -678,7 +678,7 @@ void VideoManager::close() {
         useMppDecode = false;
         isMockMode = false;
         isStaticImage = false;
-        rklog::logInfo("MockMode", "close", "Mock source closed, state=NONE");
+        vflog::logInfo("MockMode", "close", "Mock source closed, state=NONE");
     }
 }
 
@@ -739,7 +739,7 @@ void VideoManager::captureLoop() {
                     if (validMppFrame) {
                         mppDecodedFrames_.fetch_add(1);
                         if (!mppEffective_.exchange(true)) {
-                            rklog::logInfo("VideoManager", "captureLoop", rk_accel::formatSelfCheckLine(
+                            vflog::logInfo("VideoManager", "captureLoop", rk_accel::formatSelfCheckLine(
                                 {"mpp", mppRequested_.load(), true, "ok", "decoded_frames=1"}));
                         }
                     } else {
@@ -752,13 +752,13 @@ void VideoManager::captureLoop() {
                             && (ch == 3 || ch == 4);
                         if (valid) {
                             mockState = MockState::RUNNING;
-                            rklog::logInfo("MockMode", "captureLoop", "MPP first frame valid, w=" +
+                            vflog::logInfo("MockMode", "captureLoop", "MPP first frame valid, w=" +
                                 std::to_string(tempFrame.cols) + " h=" + std::to_string(tempFrame.rows) +
                                 " ch=" + std::to_string(ch) + " state=RUNNING");
                         } else {
                             mockState = MockState::FAILED;
                             setMockRejectReason("MOCK_FRAME_INVALID", "mpp_first_frame_invalid");
-                            rklog::logError("MockMode", "captureLoop", "MPP first frame invalid, w=" +
+                            vflog::logError("MockMode", "captureLoop", "MPP first frame invalid, w=" +
                                 std::to_string(tempFrame.cols) + " h=" + std::to_string(tempFrame.rows) +
                                 " ch=" + std::to_string(ch) + " state=FAILED");
                         }
@@ -769,10 +769,10 @@ void VideoManager::captureLoop() {
                 }
             } else if (!mppDecoder->isOpened()) {
                 // MPP decoding failed or EOS, fall back to VideoCapture
-                rklog::logWarn("MockMode", "captureLoop", "MPP decode failed, falling back to VideoCapture");
+                vflog::logWarn("MockMode", "captureLoop", "MPP decode failed, falling back to VideoCapture");
                 useMppDecode = false;
                 mppEffective_.store(false);
-                rklog::logInfo("VideoManager", "captureLoop", rk_accel::formatSelfCheckLine(
+                vflog::logInfo("VideoManager", "captureLoop", rk_accel::formatSelfCheckLine(
                     {"mpp", mppRequested_.load(), false, "runtime_init_failed", "decoder_fallback=opencv"}));
                 mppDecoder.reset();
                 if (!cap.isOpened()) {
@@ -793,13 +793,13 @@ void VideoManager::captureLoop() {
                     && (ch == 3 || ch == 4);
                 if (valid) {
                     mockState = MockState::RUNNING;
-                    rklog::logInfo("MockMode", "captureLoop", "Static image valid, w=" +
+                    vflog::logInfo("MockMode", "captureLoop", "Static image valid, w=" +
                         std::to_string(staticFrame.cols) + " h=" + std::to_string(staticFrame.rows) +
                         " ch=" + std::to_string(ch) + " state=RUNNING");
                 } else {
                     mockState = MockState::FAILED;
                     setMockRejectReason("MOCK_FRAME_INVALID", "static_frame_invalid");
-                    rklog::logError("MockMode", "captureLoop", "Static image invalid, w=" +
+                    vflog::logError("MockMode", "captureLoop", "Static image invalid, w=" +
                         std::to_string(staticFrame.cols) + " h=" + std::to_string(staticFrame.rows) +
                         " ch=" + std::to_string(ch) + " state=FAILED");
                 }
@@ -827,20 +827,20 @@ void VideoManager::captureLoop() {
                             && (ch == 3 || ch == 4);
                         if (valid) {
                             mockState = MockState::RUNNING;
-                            rklog::logInfo("MockMode", "captureLoop", "First frame valid, w=" +
+                            vflog::logInfo("MockMode", "captureLoop", "First frame valid, w=" +
                                 std::to_string(tempFrame.cols) + " h=" + std::to_string(tempFrame.rows) +
                                 " ch=" + std::to_string(ch) + " state=RUNNING");
                         } else {
                             mockState = MockState::FAILED;
                             setMockRejectReason("MOCK_FRAME_INVALID", "video_first_frame_invalid");
-                            rklog::logError("MockMode", "captureLoop", "First frame invalid, w=" +
+                            vflog::logError("MockMode", "captureLoop", "First frame invalid, w=" +
                                 std::to_string(tempFrame.cols) + " h=" + std::to_string(tempFrame.rows) +
                                 " ch=" + std::to_string(ch) + " state=FAILED");
                         }
                         firstFrameValidated = true;
                     }
-                    if (tempFrame.cols != rk_core::config::FRAME_WIDTH || tempFrame.rows != rk_core::config::FRAME_HEIGHT) {
-                        cv::resize(tempFrame, tempFrame, cv::Size(rk_core::config::FRAME_WIDTH, rk_core::config::FRAME_HEIGHT));
+                    if (tempFrame.cols != vf_core::config::FRAME_WIDTH || tempFrame.rows != vf_core::config::FRAME_HEIGHT) {
+                        cv::resize(tempFrame, tempFrame, cv::Size(vf_core::config::FRAME_WIDTH, vf_core::config::FRAME_HEIGHT));
                     }
                     // Swap buffers instead of copy if possible, or move
                     // Since tempFrame is reused, we must copy. 
@@ -852,7 +852,7 @@ void VideoManager::captureLoop() {
             } else {
                 consecutiveReadFailures++;
                 if (!cap.isOpened() || consecutiveReadFailures >= kMaxConsecutiveReadFailures) {
-                    rklog::logError("VideoManager", "captureLoop",
+                    vflog::logError("VideoManager", "captureLoop",
                         "Camera read failed " + std::to_string(consecutiveReadFailures) +
                         " consecutive times, stopping capture");
                     if (isMockMode) {
@@ -870,19 +870,19 @@ void VideoManager::captureLoop() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         } catch (const std::exception& e) {
-            rklog::logWarn("VideoManager", __func__, "Exception in captureLoop: " + std::string(e.what()));
+            vflog::logWarn("VideoManager", __func__, "Exception in captureLoop: " + std::string(e.what()));
             try {
                 if (isMockMode && cap.isOpened()) {
                     cap.set(cv::CAP_PROP_POS_FRAMES, 0);
                 }
             } catch (const std::exception& e) {
-                rklog::logWarn("VideoManager", __func__, "captureLoop rewind exception: " + std::string(e.what()));
+                vflog::logWarn("VideoManager", __func__, "captureLoop rewind exception: " + std::string(e.what()));
             } catch (...) {
-                rklog::logWarn("VideoManager", __func__, "captureLoop rewind unknown exception");
+                vflog::logWarn("VideoManager", __func__, "captureLoop rewind unknown exception");
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } catch (...) {
-            rklog::logWarn("VideoManager", __func__, "Unknown exception in captureLoop");
+            vflog::logWarn("VideoManager", __func__, "Unknown exception in captureLoop");
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     }

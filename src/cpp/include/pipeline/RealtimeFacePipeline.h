@@ -20,12 +20,12 @@
 // 快照以 shared_ptr<const> 持有图库状态，避免头文件依赖具体索引实现。
 class FaceSearchLinearIndex;
 
-namespace rk_core {
+namespace vf_core {
 
 /**
  * 实时管线最小检测句柄契约。
  *
- * 有意不直接复用 rk_core::FaceDetector：后者经 FaceDetections 依赖 cv::Point2f，
+ * 有意不直接复用 vf_core::FaceDetector：后者经 FaceDetections 依赖 cv::Point2f，
  * 而 RK_SKIP_OPENCV 的 mock OpenCV 未提供该类，会导致 core_unit_tests 无法编译。
  * 该契约仅依赖 cv::Mat，使核心单元测试可注入假实现、生产侧由适配器桥接到
  * ScrfdNcnnAdapter（见 RealtimeFacePipeline.cpp 的默认装配钩子）。
@@ -53,7 +53,7 @@ public:
     virtual const char* name() const = 0;
 };
 
-/** 实时管线最小识别句柄契约（同上，不直接依赖 rk_core::Embedder）。 */
+/** 实时管线最小识别句柄契约（同上，不直接依赖 vf_core::Embedder）。 */
 class IRealtimeEmbedder {
 public:
     virtual ~IRealtimeEmbedder() = default;
@@ -258,4 +258,4 @@ private:
     std::vector<AsyncWorker> asyncWorkers_;
 };
 
-}  // namespace rk_core
+}  // namespace vf_core

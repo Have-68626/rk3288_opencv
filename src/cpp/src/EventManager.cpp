@@ -12,7 +12,7 @@
 #include <ctime>
 #include <random>
 
-using namespace rk_core;
+using namespace vf_core;
 
 EventManager::EventManager() {}
 
@@ -27,10 +27,10 @@ void EventManager::logEvent(const std::string& type, const std::string& descript
     std::string jsonLog = formatEventJson(evt);
     
     // Save to daily log file
-    std::string logFile = rk_core::config::CACHE_DIR + "events_" + std::to_string(evt.timestamp / 86400) + ".jsonl";
+    std::string logFile = vf_core::config::CACHE_DIR + "events_" + std::to_string(evt.timestamp / 86400) + ".jsonl";
     
     // Ensure cache dir exists
-    Storage::ensureDirectory(rk_core::config::CACHE_DIR);
+    Storage::ensureDirectory(vf_core::config::CACHE_DIR);
     
     Storage::appendLog(logFile, jsonLog);
 }

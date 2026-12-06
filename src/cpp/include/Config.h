@@ -8,7 +8,7 @@
 
 #include <string>
 
-namespace rk_core::config {
+namespace vf_core::config {
 
     // --- Hardware Constraints ---
     /** Maximum memory usage allowed (512MB). */
@@ -48,4 +48,4 @@ namespace rk_core::config {
 }
 
 // Transitional compatibility alias
-namespace Config = rk_core::config;
+namespace Config = vf_core::config;

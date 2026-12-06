@@ -6,7 +6,7 @@
 
 #include <opencv2/imgproc.hpp>  // cv::resize（letterbox）
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 #include <net.h>
 #endif
 
@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace rk_core {
+namespace vf_core {
 
 namespace {
 
@@ -44,7 +44,7 @@ void letterboxBgr(const cv::Mat& bgr, int outW, int outH,
 
 }  // namespace
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 // ncnn 持有器：隐藏 ncnn 头，避免非 ncnn 构建牵连
 class ncnn_net_holder {
 public:
@@ -56,7 +56,7 @@ public:
         net_.opt.num_threads = std::max(1, cfg.threads);
         // CVE-2026-50144：.param 文本预校验（与 YoloFace ncnn 路径一致的防护）
         std::string paramErr;
-        if (!rk_core::validateNcnnParamFile(cfg.paramPath.c_str(), paramErr)) {
+        if (!vf_core::validateNcnnParamFile(cfg.paramPath.c_str(), paramErr)) {
             err = "ncnn_param_rejected: " + paramErr;
             return false;
         }
@@ -141,7 +141,7 @@ bool ScrfdNcnnAdapter::load(const std::string& modelPath, std::string& err) {
     std::lock_guard<std::mutex> lock(mu_);
     err.clear();
     loaded_ = false;
-#if !(defined(RK_HAVE_NCNN) && RK_HAVE_NCNN)
+#if !(defined(VF_HAVE_NCNN) && VF_HAVE_NCNN)
     err = "build_disabled";
     return false;
 #else
@@ -190,7 +190,7 @@ bool ScrfdNcnnAdapter::load(const std::string& modelPath, std::string& err) {
 FaceDetections ScrfdNcnnAdapter::detect(const cv::Mat& bgr, std::string& err) {
     std::lock_guard<std::mutex> lock(mu_);
     err.clear();
-#if !(defined(RK_HAVE_NCNN) && RK_HAVE_NCNN)
+#if !(defined(VF_HAVE_NCNN) && VF_HAVE_NCNN)
     err = "build_disabled";
     return {};
 #else
@@ -410,4 +410,4 @@ FaceDetections ScrfdNcnnAdapter::decodeFromTensors(
     return out;
 }
 
-}  // namespace rk_core
+}  // namespace vf_core

@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 static std::vector<std::string> listImagesInDir(const std::filesystem::path& dir) {
     std::vector<std::string> out;

@@ -16,15 +16,15 @@
 
 namespace {
 
-using rk_core::FaceRuntimeProfile;
-using rk_core::IRealtimeDetector;
-using rk_core::IRealtimeEmbedder;
-using rk_core::RealtimeBenchmarkConfig;
-using rk_core::RealtimeFaceBox;
-using rk_core::RealtimeFacePipeline;
-using rk_core::RealtimePipelineHooks;
-using rk_core::RealtimePipelineSnapshot;
-using rk_core::RealtimeReloadResult;
+using vf_core::FaceRuntimeProfile;
+using vf_core::IRealtimeDetector;
+using vf_core::IRealtimeEmbedder;
+using vf_core::RealtimeBenchmarkConfig;
+using vf_core::RealtimeFaceBox;
+using vf_core::RealtimeFacePipeline;
+using vf_core::RealtimePipelineHooks;
+using vf_core::RealtimePipelineSnapshot;
+using vf_core::RealtimeReloadResult;
 
 // 与 test_face_runtime_profile.cpp 同构的合法 manifest v1（9 输出 + 512 维）。
 std::string validManifest() {
@@ -607,7 +607,7 @@ TEST(RealtimeFacePipeline, VerifyFilesProductionTextStaysCoupledToReasonClassifi
     // ★ 关键：钩子**就是生产实现**（不是字面串复制品）。其余钩子**刻意留空**：verifyFiles 若意外通过
     //（例如模型文件真的在位），后续会走「detector 装配失败」分支 ⇒ reason 变成别的码、断言失败，
     // 而**不会**静默通过。
-    h.verifyFiles = &rk_core::FaceRuntimeManifest::verifyFiles;
+    h.verifyFiles = &vf_core::FaceRuntimeManifest::verifyFiles;
     RealtimeFacePipeline pipe(h);
 
     // (a) 语义一：模型文件不在位 ⇒ 生产文案「缺失模型文件: <相对路径>」⇒ missing_model

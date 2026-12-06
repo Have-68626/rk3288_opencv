@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include "Embedder.h"
 #include "FaceDetector.h"
 
@@ -10,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 /**
  * @brief Metadata entry for a registered model.
@@ -88,4 +90,4 @@ private:
     std::unordered_map<std::string, EmbedderSlot> embedders_;
 };
 
-} // namespace rk_core
+} // namespace vf_core

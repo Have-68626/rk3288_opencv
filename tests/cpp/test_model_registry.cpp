@@ -1,6 +1,6 @@
 #include "ModelRegistry.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <atomic>
 #include <chrono>

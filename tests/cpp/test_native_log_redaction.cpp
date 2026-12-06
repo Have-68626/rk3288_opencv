@@ -5,7 +5,7 @@
 // api_key= 等）会原样落盘。
 //
 // RED 阶段：本文件先以负面用例证明泄露——敏感 KV 原值出现在写盘日志中。
-// GREEN 阶段：实现 rklog::maskSensitiveData 后，同一文件断言翻转为“无原值”，
+// GREEN 阶段：实现 vflog::maskSensitiveData 后，同一文件断言翻转为“无原值”，
 // 并新增 maskSensitiveData 纯函数单测（可测 seam，不依赖文件/平台）。
 //
 // 本测试随 core_unit_tests 在 CI（RK_SKIP_OPENCV=ON）下构建运行，不依赖 OpenCV/ncnn。
@@ -40,10 +40,10 @@ TEST(NativeLogRedaction, FileSinkRedactsSensitiveKv) {
     std::filesystem::create_directories(dir);
     const std::filesystem::path file = dir / "rk_redaction.log";
 
-    rklog::setLogDirs(dir.string(), "", "rk_redaction.log");
-    rklog::logInfo("SEC", "redactionTest",
+    vflog::setLogDirs(dir.string(), "", "rk_redaction.log");
+    vflog::logInfo("SEC", "redactionTest",
                    "login password=superSecret123 api_key=AKIAIOSFODNN7EXAMPLE");
-    rklog::setLogDirs("", "", "");  // 关闭 FD 避免占用日志文件
+    vflog::setLogDirs("", "", "");  // 关闭 FD 避免占用日志文件
 
     const std::string content = readFileAll(file);
     std::filesystem::remove_all(dir);
@@ -62,24 +62,24 @@ TEST(NativeLogRedaction, FileSinkRedactsSensitiveKv) {
 
 // maskSensitiveData 纯函数单测：敏感 KV 掩码形态（对齐 Java SensitiveDataUtil）。
 TEST(NativeLogRedaction, MaskSensitiveKvValues) {
-    EXPECT_EQ(rklog::maskSensitiveData("login password=superSecret123 ok"),
+    EXPECT_EQ(vflog::maskSensitiveData("login password=superSecret123 ok"),
               "login password=su***23 ok");              // 首2+***+尾2
-    EXPECT_EQ(rklog::maskSensitiveData("token: abc123 done"),
+    EXPECT_EQ(vflog::maskSensitiveData("token: abc123 done"),
               "token: ab***23 done");                    // 冒号分隔
-    EXPECT_EQ(rklog::maskSensitiveData("api_key=AKIAIOSFODNN7EXAMPLE"),
+    EXPECT_EQ(vflog::maskSensitiveData("api_key=AKIAIOSFODNN7EXAMPLE"),
               "api_key=AK***LE");                        // 长值保留首2尾2
-    EXPECT_EQ(rklog::maskSensitiveData("secret=pwd"), "secret=***");      // 短值整体***
-    EXPECT_EQ(rklog::maskSensitiveData("passwd=12345"), "passwd=12***45");
-    EXPECT_EQ(rklog::maskSensitiveData("PASSWORD=Admin123!"), "PASSWORD=Ad***3!");  // 大小写不敏感
-    EXPECT_EQ(rklog::maskSensitiveData("bearer=eyJhbGciOiJIUzI1NiJ9"),
+    EXPECT_EQ(vflog::maskSensitiveData("secret=pwd"), "secret=***");      // 短值整体***
+    EXPECT_EQ(vflog::maskSensitiveData("passwd=12345"), "passwd=12***45");
+    EXPECT_EQ(vflog::maskSensitiveData("PASSWORD=Admin123!"), "PASSWORD=Ad***3!");  // 大小写不敏感
+    EXPECT_EQ(vflog::maskSensitiveData("bearer=eyJhbGciOiJIUzI1NiJ9"),
               "bearer=ey***J9");
-    EXPECT_EQ(rklog::maskSensitiveData("a=1 password=xyz b=2"),
+    EXPECT_EQ(vflog::maskSensitiveData("a=1 password=xyz b=2"),
               "a=1 password=*** b=2");                   // 值边界：不吞相邻 KV
-    EXPECT_EQ(rklog::maskSensitiveData("redir?token=abcdefgh&page=2"),
+    EXPECT_EQ(vflog::maskSensitiveData("redir?token=abcdefgh&page=2"),
               "redir?token=ab***gh&page=2");             // URL query：& 为值边界
-    EXPECT_EQ(rklog::maskSensitiveData("access_token=ABCDEFGH12345678"),
+    EXPECT_EQ(vflog::maskSensitiveData("access_token=ABCDEFGH12345678"),
               "access_token=AB***78");                   // 复合键
-    EXPECT_EQ(rklog::maskSensitiveData("api-key=QWERTY123456"), "api-key=QW***56");  // 连字符变体
+    EXPECT_EQ(vflog::maskSensitiveData("api-key=QWERTY123456"), "api-key=QW***56");  // 连字符变体
 }
 
 // RED 补充用例（SEC-04 遗留缺口，P3-4）：
@@ -90,24 +90,24 @@ TEST(NativeLogRedaction, MaskSensitiveKvValues) {
 TEST(NativeLogRedaction, MaskSensitiveKvBearerTokenAndCompoundKeys) {
     // 缺口 A：JWT 主体必须被掩掉（Bearer 前缀保留，token 整体掩码）。
     EXPECT_EQ(
-        rklog::maskSensitiveData(
+        vflog::maskSensitiveData(
             "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature"),
         "Authorization: Bearer ey***re");
-    EXPECT_EQ(rklog::maskSensitiveData(
+    EXPECT_EQ(vflog::maskSensitiveData(
                   "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature")
                   .find("eyJhbGciOiJIUzI1NiJ9.payload.signature"),
               std::string::npos)
         << "Bearer 后的 JWT 主体原值不得出现在输出中";
 
     // 缺口 B：下划线组合键必须命中并掩码。
-    EXPECT_EQ(rklog::maskSensitiveData("secret_key=superSecretVal"),
+    EXPECT_EQ(vflog::maskSensitiveData("secret_key=superSecretVal"),
               "secret_key=su***al");
-    EXPECT_EQ(rklog::maskSensitiveData("client_secret=clientVal"),
+    EXPECT_EQ(vflog::maskSensitiveData("client_secret=clientVal"),
               "client_secret=cl***al");
-    EXPECT_EQ(rklog::maskSensitiveData("secret_key=superSecretVal").find("superSecretVal"),
+    EXPECT_EQ(vflog::maskSensitiveData("secret_key=superSecretVal").find("superSecretVal"),
               std::string::npos)
         << "secret_key= 值原值不得出现在输出中";
-    EXPECT_EQ(rklog::maskSensitiveData("client_secret=clientVal").find("clientVal"),
+    EXPECT_EQ(vflog::maskSensitiveData("client_secret=clientVal").find("clientVal"),
               std::string::npos)
         << "client_secret= 值原值不得出现在输出中";
 }
@@ -115,58 +115,58 @@ TEST(NativeLogRedaction, MaskSensitiveKvBearerTokenAndCompoundKeys) {
 // A10：通用日志脱敏须覆盖身份键 personId / person_id（裸键、JSON 键、大小写、与其它敏感字段混合）。
 // 判别点：敏感键集合或正则未加 personId/person_id ⇒ 身份原值原样输出 ⇒ 红。
 TEST(NativeLogRedaction, MaskSensitiveKvPersonId) {
-    EXPECT_EQ(rklog::maskSensitiveData("personId=test_person_001")
+    EXPECT_EQ(vflog::maskSensitiveData("personId=test_person_001")
                   .find("test_person_001"),
               std::string::npos);
-    EXPECT_EQ(rklog::maskSensitiveData("person_id=test_person_002")
+    EXPECT_EQ(vflog::maskSensitiveData("person_id=test_person_002")
                   .find("test_person_002"),
               std::string::npos);
-    EXPECT_EQ(rklog::maskSensitiveData("{\"personId\":\"test_person_003\"}")
+    EXPECT_EQ(vflog::maskSensitiveData("{\"personId\":\"test_person_003\"}")
                   .find("test_person_003"),
               std::string::npos);
-    EXPECT_EQ(rklog::maskSensitiveData("PERSONID=test_person_004")
+    EXPECT_EQ(vflog::maskSensitiveData("PERSONID=test_person_004")
                   .find("test_person_004"),
               std::string::npos);
-    EXPECT_EQ(rklog::maskSensitiveData("personId=test_person_005 token=abcdef123456")
+    EXPECT_EQ(vflog::maskSensitiveData("personId=test_person_005 token=abcdef123456")
                   .find("test_person_005"),
               std::string::npos);
     // 掩码确实发生（值经首2+***+尾2 掩码后仍可辨）。
-    EXPECT_NE(rklog::maskSensitiveData("personId=test_person_001").find("***"),
+    EXPECT_NE(vflog::maskSensitiveData("personId=test_person_001").find("***"),
               std::string::npos);
     // 负对照：非身份词不得被误伤。
-    EXPECT_EQ(rklog::maskSensitiveData("person identifier=42"), "person identifier=42");
-    EXPECT_EQ(rklog::maskSensitiveData("monkey=banana"), "monkey=banana");
+    EXPECT_EQ(vflog::maskSensitiveData("person identifier=42"), "person identifier=42");
+    EXPECT_EQ(vflog::maskSensitiveData("monkey=banana"), "monkey=banana");
 }
 
 // maskSensitiveData 纯函数单测：不得误伤正常日志。
 TEST(NativeLogRedaction, MaskSensitiveKvNoFalsePositive) {
-    EXPECT_EQ(rklog::maskSensitiveData(""), "");
-    EXPECT_EQ(rklog::maskSensitiveData("frame 42 processed in 12ms"),
+    EXPECT_EQ(vflog::maskSensitiveData(""), "");
+    EXPECT_EQ(vflog::maskSensitiveData("frame 42 processed in 12ms"),
               "frame 42 processed in 12ms");             // 普通日志
-    EXPECT_EQ(rklog::maskSensitiveData("中文日志 人脸识别成功"),
+    EXPECT_EQ(vflog::maskSensitiveData("中文日志 人脸识别成功"),
               "中文日志 人脸识别成功");                   // 中文内容
-    EXPECT_EQ(rklog::maskSensitiveData("url=http://example.com:8080/path"),
+    EXPECT_EQ(vflog::maskSensitiveData("url=http://example.com:8080/path"),
               "url=http://example.com:8080/path");       // 普通 URL（无敏感键）
-    EXPECT_EQ(rklog::maskSensitiveData("keyword=hello"),
+    EXPECT_EQ(vflog::maskSensitiveData("keyword=hello"),
               "keyword=hello");                          // 词边界：key 需为独立词
-    EXPECT_EQ(rklog::maskSensitiveData("monkey=banana"),
+    EXPECT_EQ(vflog::maskSensitiveData("monkey=banana"),
               "monkey=banana");                          // 非敏感键
-    EXPECT_EQ(rklog::maskSensitiveData("received 5 tokens"),
+    EXPECT_EQ(vflog::maskSensitiveData("received 5 tokens"),
               "received 5 tokens");                      // token 作普通词、无 KV 形态
-    EXPECT_EQ(rklog::maskSensitiveData("password"),
+    EXPECT_EQ(vflog::maskSensitiveData("password"),
               "password");                               // 无分隔符不掩
-    EXPECT_EQ(rklog::maskSensitiveData("authorization = "),
+    EXPECT_EQ(vflog::maskSensitiveData("authorization = "),
               "authorization = ");                       // 空值不掩
 }
 // basenameForLog：日志只保留路径末段，且必须处理尾部分隔符（Engine 的 ".../cache/"）。
 TEST(NativeLogRedaction, BasenameForLogHandlesTrailingSeparators) {
-    EXPECT_EQ(rklog::basenameForLog("C:\\models\\arcface.param"), "arcface.param");
-    EXPECT_EQ(rklog::basenameForLog("/opt/rk/models/yolo.param"), "yolo.param");
-    EXPECT_EQ(rklog::basenameForLog("/var/lib/rk/cache/"), "cache");
-    EXPECT_EQ(rklog::basenameForLog("cache\\"), "cache");
-    EXPECT_EQ(rklog::basenameForLog("plain.param"), "plain.param");
-    EXPECT_EQ(rklog::basenameForLog(""), "");
-    EXPECT_EQ(rklog::basenameForLog("/"), "");
-    EXPECT_EQ(rklog::basenameForLog("C:\\"), "C:");
+    EXPECT_EQ(vflog::basenameForLog("C:\\models\\arcface.param"), "arcface.param");
+    EXPECT_EQ(vflog::basenameForLog("/opt/rk/models/yolo.param"), "yolo.param");
+    EXPECT_EQ(vflog::basenameForLog("/var/lib/rk/cache/"), "cache");
+    EXPECT_EQ(vflog::basenameForLog("cache\\"), "cache");
+    EXPECT_EQ(vflog::basenameForLog("plain.param"), "plain.param");
+    EXPECT_EQ(vflog::basenameForLog(""), "");
+    EXPECT_EQ(vflog::basenameForLog("/"), "");
+    EXPECT_EQ(vflog::basenameForLog("C:\\"), "C:");
 }
 }  // namespace
