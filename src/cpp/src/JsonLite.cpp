@@ -9,7 +9,7 @@
 #include <limits>
 #include <sstream>
 
-namespace rk_core {
+namespace vf_core {
 namespace {
 
 constexpr int kMaxParseDepth = 64;
@@ -465,5 +465,5 @@ void deepMergeObject(JsonValue& baseObj, const JsonValue& patchObj) {
     }
 }
 
-}  // namespace rk_core
+}  // namespace vf_core
 

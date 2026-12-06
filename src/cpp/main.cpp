@@ -16,7 +16,7 @@
 #include <string>
 #include <stdexcept>
 
-using namespace rk_core;
+using namespace vf_core;
 
 // Global pointer for signal handler
 std::atomic<Engine*> g_engine(nullptr);

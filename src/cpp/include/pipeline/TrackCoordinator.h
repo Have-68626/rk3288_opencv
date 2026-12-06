@@ -1,4 +1,6 @@
 #pragma once
+
+#include "NamespaceCompat.h"
 #include <array>
 #include <vector>
 #include <string>
@@ -91,12 +93,12 @@ public:
     //   trackId，造成「同一 trackId 先后指向不同目标」的复用歧义。
     // 线程安全：非线程安全；调用方须保证与 update() 互斥。
     //
-    // ⚠️ 本方法**仅供测试接缝使用**，其可见性由编译期宏 RK_ENABLE_TRACK_RESET_SEAM 约束——
+    // ⚠️ 本方法**仅供测试接缝使用**，其可见性由编译期宏 VF_ENABLE_TRACK_RESET_SEAM 约束——
     //    未定义该宏的 target 里 reset() 根本不存在（调用即编译失败），故生产目标无法误用。
-    //    该宏**不改变 ABI**（对比 RK_ENABLE_TEST_SEAMS：后者会让 Engine 的析构由非虚变虚、
+    //    该宏**不改变 ABI**（对比 VF_ENABLE_TEST_SEAMS：后者会让 Engine 的析构由非虚变虚、
     //    多出 vptr，属 ABI 变更）；本宏只增删一个成员函数声明，不改变对象布局。
     //    允许携带该宏的 target 白名单由 CMake 侧的接缝白名单配置期断言强制（见 cmake/core.cmake）。
-#if defined(RK_ENABLE_TRACK_RESET_SEAM)
+#if defined(VF_ENABLE_TRACK_RESET_SEAM)
     void reset();
 #endif
 

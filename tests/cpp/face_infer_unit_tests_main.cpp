@@ -1,6 +1,6 @@
 #include <iostream>
 
-namespace rk_face_infer_test {
+namespace vf_face_infer_test {
 
 using TestFn = bool (*)();
 
@@ -26,7 +26,7 @@ static bool runAll(const TestCase* cases, int n) {
     return fail == 0;
 }
 
-}  // namespace rk_face_infer_test
+}  // namespace vf_face_infer_test
 
 bool test_face_infer_image_load_failure();
 bool test_face_infer_yolo_load_failure();
@@ -137,7 +137,7 @@ bool test_perf_reporter_shutdown_drains_pending_samples();
 bool test_perf_reporter_shutdown_wakes_idle_worker();
 
 int main() {
-    using namespace rk_face_infer_test;
+    using namespace vf_face_infer_test;
     const TestCase cases[] = {
         {"publisher_distinguishes_pending_identity_from_auth_failure", test_publisher_distinguishes_pending_identity_from_auth_failure},
         {"face_infer_rejects_multiframe_consecutive_requirement", test_face_infer_rejects_multiframe_consecutive_requirement},

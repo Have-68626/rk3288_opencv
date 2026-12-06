@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 #ifdef _WIN32
 #include <windows.h>

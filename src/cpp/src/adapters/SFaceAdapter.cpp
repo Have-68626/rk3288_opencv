@@ -1,6 +1,6 @@
 #include "adapters/SFaceAdapter.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 SFaceAdapter::SFaceAdapter() = default;
 SFaceAdapter::~SFaceAdapter() = default;

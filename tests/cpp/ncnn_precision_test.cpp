@@ -28,7 +28,7 @@ struct Options {
     std::string mode = "all";
     int maxImages = 50;
     bool selfTest = false;
-    rk_core::ScrfdNcnnConfig detector;
+    vf_core::ScrfdNcnnConfig detector;
 };
 
 Options parseArgs(int argc, char** argv) {
@@ -57,7 +57,7 @@ Options parseArgs(int argc, char** argv) {
                 options.detector.kpsNames[n] = names[n + 6];
             }
         } else if (key == "--scrfd-layout") {
-            using Layout = rk_core::ScrfdNcnnConfig::OutputLayout;
+            using Layout = vf_core::ScrfdNcnnConfig::OutputLayout;
             if (value == "nchw") options.detector.outputLayout = Layout::kNChw;
             else if (value == "flat") options.detector.outputLayout = Layout::kFlat;
             else if (value == "auto") options.detector.outputLayout = Layout::kAuto;
@@ -170,20 +170,20 @@ ModelPair loadPair(const fs::path& reportPath, const std::string& model) {
         {"int8_param", &pair.int8Param}, {"int8_bin", &pair.int8Bin}};
     for (const auto& item : paths) {
         *item.second = reportPath.parent_path() / requiredString(report, item.first);
-        const auto hash = rk_wcfr::calculateSHA256(*item.second);
+        const auto hash = vf_core::calculateSHA256(*item.second);
         if (hash.empty() || hash != requiredString(report, std::string(item.first) + "_sha256"))
             throw std::runtime_error("量化父模型或产物摘要不匹配");
     }
-    if (!rk_core::satisfiesInt8Requirement("ncnn", pair.int8Param.string(), error))
+    if (!vf_core::satisfiesInt8Requirement("ncnn", pair.int8Param.string(), error))
         throw std::runtime_error("INT8 产物缺少实际量化层: " + error);
-    if (rk_core::satisfiesInt8Requirement("ncnn", pair.fp32Param.string(), error))
+    if (vf_core::satisfiesInt8Requirement("ncnn", pair.fp32Param.string(), error))
         throw std::runtime_error("FP32 父模型实际含 INT8 层");
     return pair;
 }
 
 bool loadNet(ncnn::Net& net, const fs::path& param, const fs::path& bin) {
     std::string error;
-    return rk_core::validateNcnnParamFile(param.string().c_str(), error) &&
+    return vf_core::validateNcnnParamFile(param.string().c_str(), error) &&
            net.load_param(param.string().c_str()) == 0 && net.load_model(bin.string().c_str()) == 0;
 }
 
@@ -218,11 +218,11 @@ bool testArcFacePrecision(const ModelPair& pair, const std::vector<fs::path>& im
 }
 
 bool testDetectPrecision(const ModelPair& pair, const std::vector<fs::path>& images,
-                         rk_core::ScrfdNcnnConfig config) {
+                         vf_core::ScrfdNcnnConfig config) {
     config.paramPath = pair.fp32Param.string(); config.binPath = pair.fp32Bin.string();
-    rk_core::ScrfdNcnnAdapter fp32(config);
+    vf_core::ScrfdNcnnAdapter fp32(config);
     config.paramPath = pair.int8Param.string(); config.binPath = pair.int8Bin.string();
-    rk_core::ScrfdNcnnAdapter int8(config);
+    vf_core::ScrfdNcnnAdapter int8(config);
     std::string error;
     if (!fp32.load(pair.fp32Param.string(), error) || !int8.load(pair.int8Param.string(), error))
         throw std::runtime_error("SCRFD 模型加载失败: " + error);

@@ -14,7 +14,7 @@
 #include "../../src/cpp/jni/bridge_gallery.cpp"
 
 // bridge_enrollment.cpp 引用的共享全局量（生产定义在 native-lib.cpp；本测试不链接 native-lib）。
-std::unique_ptr<rk_core::Engine> g_engine;
+std::unique_ptr<vf_core::Engine> g_engine;
 std::thread g_engineThread;
 std::mutex g_engineThreadMutex;
 JavaVM* g_vm = nullptr;
@@ -123,7 +123,7 @@ TEST(JniExceptionHandling, EnrollmentCaptureOomClearsPendingException) {
     slot.embeddingAddr = buffer.data();
     slot.vm = &vm;
 
-    rk_core::EnrollmentCaptureSample sample{};
+    vf_core::EnrollmentCaptureSample sample{};
     sample.embedding = embedding;
     sample.frameWidth = 640;
     sample.frameHeight = 480;

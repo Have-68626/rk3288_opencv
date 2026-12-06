@@ -14,7 +14,7 @@
 #define RK_CPP_HAS_OPENCV 0
 #endif
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <atomic>
 #include <chrono>
@@ -134,7 +134,7 @@ static std::string currentAbiString() {
 
 }  // namespace
 
-namespace rk_core {
+namespace vf_core {
 
 #if RK_CPP_HAS_OPENCV
 FaceInferOutcome runFaceInferOnce(const FaceInferRequest& reqIn) {
@@ -313,7 +313,7 @@ FaceInferOutcome runFaceInferOnce(const FaceInferRequest& reqIn) {
                                 spec.outputName = req.yoloOutputName;
                                 yolo->configureOpenCv(spec, opt);
                             } else if (be == "ncnn") {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
                                 NcnnYoloFaceModelSpec ns;
                                 ns.paramPath = req.yoloNcnnParam.empty() ? req.yoloModelPath : req.yoloNcnnParam;
                                 ns.binPath = req.yoloNcnnBin;
@@ -564,4 +564,4 @@ FaceInferOutcome runFaceInferOnce(const FaceInferRequest& req) {
 }
 #endif
 
-} // namespace rk_core
+} // namespace vf_core

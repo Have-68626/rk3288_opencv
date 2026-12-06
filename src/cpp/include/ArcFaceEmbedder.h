@@ -8,7 +8,7 @@
 
 #include <opencv2/core.hpp>
 
-namespace rk_core {
+namespace vf_core {
 
 struct ArcFaceEmbedderConfig {
     enum class BackendType { OpenCvDnn = 1, Ncnn = 2, Qualcomm = 3 };
@@ -81,4 +81,4 @@ private:
     std::shared_ptr<NcnnState> ncnn_;
 };
 
-} // namespace rk_core
+} // namespace vf_core

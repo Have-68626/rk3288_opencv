@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
 
@@ -331,7 +331,7 @@ bool feedExternalFrameAndWait(Engine& engine, uint64_t& sequence, int width = 4,
 // 第四轮审查 M3：以 protected virtual 空钩子取代此前公有的 setRenderPublishBarrier——后者注入
 // 的 std::function 成员由引擎线程无锁读、setter 写，任何运行期调用即数据竞争 UB，且是公有误用面。
 // armed 仅在受测帧置位，此前帧走「等价空钩子」直接返回，不影响正常渲染。
-// 编译期开关：该钩子与 ~Engine() 的 virtual 仅在定义 RK_ENABLE_TEST_SEAMS 时存在（本文件编译进
+// 编译期开关：该钩子与 ~Engine() 的 virtual 仅在定义 VF_ENABLE_TEST_SEAMS 时存在（本文件编译进
 // core_gtest_tests，该 target 由 CMakeLists.txt 定义此宏；生产构建不定义 → Engine 无 vptr）。
 class BarrierEngine : public Engine {
 public:
@@ -694,19 +694,19 @@ TEST(EngineTest, DetectionThrottleSkipsDetectButKeepsTracks) {
 // 修复后：applyFlip 翻到新 Mat，输入帧保持原样，发布缓冲稳定不再按拍频抖动。
 TEST(EngineTest, ApplyFlipDoesNotModifyInput) {
     // 非对称图案：左半边蓝、右半边红——原地翻转必然改变像素，可检出回归
-    cv::Mat input(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat input(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(0, 0, 255));
-    input(cv::Rect(0, 0, rk_core::config::FRAME_WIDTH / 2, rk_core::config::FRAME_HEIGHT))
+    input(cv::Rect(0, 0, vf_core::config::FRAME_WIDTH / 2, vf_core::config::FRAME_HEIGHT))
         .setTo(cv::Scalar(255, 0, 0));
     cv::Mat before = input.clone();
-    cv::Mat out = rk_core::Engine::applyFlip(input, true, false);  // 水平翻转
+    cv::Mat out = vf_core::Engine::applyFlip(input, true, false);  // 水平翻转
     // 输入帧必须未被原地翻转（reshape(1) 展平多通道供 countNonZero 计数）
     const cv::Mat diffMask = before != input;
     EXPECT_EQ(cv::countNonZero(diffMask.reshape(1)), 0);
     // 输出应为水平镜像：左上像素 == 输入右上像素
-    ASSERT_EQ(out.cols, rk_core::config::FRAME_WIDTH);
+    ASSERT_EQ(out.cols, vf_core::config::FRAME_WIDTH);
     const cv::Vec3b left = out.at<cv::Vec3b>(0, 0);
-    const cv::Vec3b right = input.at<cv::Vec3b>(0, rk_core::config::FRAME_WIDTH - 1);
+    const cv::Vec3b right = input.at<cv::Vec3b>(0, vf_core::config::FRAME_WIDTH - 1);
     EXPECT_EQ(left[0], right[0]);
     EXPECT_EQ(left[1], right[1]);
     EXPECT_EQ(left[2], right[2]);
@@ -748,7 +748,7 @@ TEST(EngineTest, InputMirroredXSharesFlipGenerationCounter) {
 // 渲染帧须含人脸检测框（三层重构 029e43f 删除 drawTracks 后无框 → RED）。
 // drawTracks 按 tracks 在帧上画框：认证绿框/未认证红框。
 TEST(EngineTest, DrawTracksDrawsFaceBoxes) {
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(10, 10, 10));  // 深色底
     pipeline::TrackView track;
     track.trackId = 1;
@@ -756,7 +756,7 @@ TEST(EngineTest, DrawTracksDrawsFaceBoxes) {
     track.stableConfidence = 0.95f;
     track.bbox = cv::Rect(100, 80, 200, 240);
     std::vector<pipeline::TrackView> tracks = {track};
-    rk_core::Engine::drawTracks(frame, tracks);
+    vf_core::Engine::drawTracks(frame, tracks);
     // 检测框顶边（y=80）应被绘制（绿框 G 通道 != 背景 10）
     const cv::Vec3b border = frame.at<cv::Vec3b>(80, 150);
     EXPECT_NE(border[1], 10);
@@ -820,7 +820,7 @@ TEST(EngineCompositePure, ApplyDrawCommandsMatchesDrawTracksPixels) {
     tracks[1].stableId = "Unknown";
     tracks[1].bbox = cv::Rect(220, 30, 90, 110);
 
-    cv::Mat legacy(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat legacy(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                    CV_8UC3, cv::Scalar(10, 10, 10));
     cv::Mat commandBased = legacy.clone();
     Engine::drawTracks(legacy, tracks);
@@ -835,7 +835,7 @@ TEST(EngineCompositePure, ApplyDrawCommandsMatchesDrawTracksPixels) {
 // （IoU NMS + 包含框抑制）只保留一个检测框，下游 TrackCoordinator 因此不会建成
 // 两条轨迹/两个身份。同时输入帧不被修改。
 TEST(EngineTest, RealtimeSingleFacePartialBoxYieldsOneIdentity) {
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(0, 0, 0));
     cv::Mat before = frame.clone();
     const std::vector<RealtimeFaceBox> boxes = {
@@ -861,7 +861,7 @@ TEST(EngineTest, RealtimeSingleFacePartialBoxYieldsOneIdentity) {
 //   ⇒ **真正的判别点是「有没有框活下来」**，故下面补 `ASSERT_GE(faces.size(), 1u)` 作前置锚。
 //   （对抗性代理用独立探针实测：旧实现 survivors=0 / 新实现 survivors=2。）
 TEST(EngineTest, RealtimeOutOfRangeBoxesAreClampedNotUb) {
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(0, 0, 0));
     const int W = frame.cols;
     const int H = frame.rows;
@@ -907,7 +907,7 @@ TEST(EngineTest, RealtimeOutOfRangeBoxesAreClampedNotUb) {
 // 输入帧不被修改：实时路径开启翻转 + 检测框绘制时，输入帧像素必须保持原样
 // （翻转输出新 Mat；绘制前 clone 发布帧）。
 TEST(EngineTest, RealtimeProcessingDoesNotModifyInputFrame) {
-    cv::Mat input(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat input(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(7, 7, 7));
     cv::Mat before = input.clone();
 
@@ -930,8 +930,8 @@ TEST(EngineTest, RealtimeProcessingDoesNotModifyInputFrame) {
 // 任务1 mapRect 语义映射后的位置（左↔右镜像、上下不变）；若检测先于变换或框被
 // 二次翻转，四角位置会漂移/不镜像，本用例即失败。
 TEST(EngineTest, RealtimeFlipKeepsEdgeBoxesInDisplayCoordinates) {
-    const int W = rk_core::config::FRAME_WIDTH;
-    const int H = rk_core::config::FRAME_HEIGHT;
+    const int W = vf_core::config::FRAME_WIDTH;
+    const int H = vf_core::config::FRAME_HEIGHT;
     const cv::Rect markers[4] = {
         cv::Rect(0, 0, 20, 20),          // 左上
         cv::Rect(W - 20, 0, 20, 20),     // 右上
@@ -967,8 +967,8 @@ TEST(EngineTest, RealtimeFlipKeepsEdgeBoxesInDisplayCoordinates) {
 // 判别点：若 preprocessFrame 忽略 inputMirroredX_（把 input 恒置 false），则 (T,F) 格不再翻转，
 //        marker 不镜像 ⇒ 与 mapRect 期望不符 ⇒ 本断言翻红。
 TEST(EngineTest, InputMirroredXProductionWiringFollowsXor) {
-    const int W = rk_core::config::FRAME_WIDTH;
-    const int H = rk_core::config::FRAME_HEIGHT;
+    const int W = vf_core::config::FRAME_WIDTH;
+    const int H = vf_core::config::FRAME_HEIGHT;
     const cv::Rect marker(0, 0, 20, 20);  // 左上角（靠左、非对称）标记
 
     struct Case { bool inputMirrored; bool targetFlip; };
@@ -1011,7 +1011,7 @@ TEST(EngineTest, RealtimeEmptyDetectionRemovesTrackPerRule) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(0, 0, 0));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1031,7 +1031,7 @@ TEST(EngineTest, DetectionThrottleSkipIsNotTreatedAsEmptyDetection) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1056,7 +1056,7 @@ TEST(EngineTest, RealtimeMissingModelPreviewsWithExplicitReason) {
     auto det = std::make_shared<ScriptedDetector>();
     engine.setRealtimePipeline(makeRtPipeline(det, nullptr, /*reload=*/false));
 
-    cv::Mat input(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat input(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(5, 5, 5));
     cv::Mat before = input.clone();
     EXPECT_TRUE(engine.processFrameOnce(input));
@@ -1083,7 +1083,7 @@ TEST(EngineTest, RealtimeGalleryMatchAssignsIdentity) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det, index));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
 
@@ -1122,7 +1122,7 @@ TEST(EngineTest, RealtimeTwoDistinctIdentitiesCoexistWithoutCrossAssignment) {
     // 类注释：这里**必须是单位向量**——FaceSearchOptions::assumeL2Normalized 默认为 true ⇒ 打分是
     // **原始点积**（FaceSearch.cpp:99）。初版夹具写「全 1 / 前 256 个 1」正是因此让暗区脸误配 alice。
     // 两块框均 160×200 > 112×112，重采样到嵌入输入时不会把背景均值拉过 128 的判定线。
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     const cv::Rect bright(80, 80, 300, 300);
     frame(bright).setTo(cv::Scalar(255, 255, 255));
@@ -1167,7 +1167,7 @@ TEST(EngineTest, SetRealtimePipelineSameObjectIsIdempotent) {
     auto pipe = makeRtPipeline(det, index);
     engine.setRealtimePipeline(pipe);
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1364,7 +1364,7 @@ TEST(EngineTest, GalleryUpdateDoesNotReshowTracksHiddenAfterDetectionFailure) {
     auto detector = std::make_shared<ScriptedDetector>();
     detector->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(detector, index));
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) ASSERT_TRUE(engine.processFrameOnce(frame));
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1388,7 +1388,7 @@ TEST(EngineTest, ApplyGalleryUpdateRevokesPendingIdentityImmediately) {
     auto empty = std::make_shared<FaceSearchLinearIndex>();
     ASSERT_TRUE(empty->reset({}, 512, err)) << err;
     engine.setRealtimePipeline(makeRtPipeline(detector, empty));
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     // 先确认框，再开始累计身份；框确认与身份确认是两道独立门槛。
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
@@ -1419,7 +1419,7 @@ TEST(EngineTest, ApplyGalleryUpdateSwapsGalleryAndRevokesAtomically) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det, index));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1457,7 +1457,7 @@ TEST(EngineTest, ApplyGalleryUpdateKeepsIdentitiesInKeepIds) {
     det->boxes = {boxOf(cv::Rect(100, 100, 120, 160))};
     engine.setRealtimePipeline(makeRtPipeline(det, index));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1501,7 +1501,7 @@ TEST(EngineTest, ConcurrentApplyGalleryUpdateAndFrameProcessingIsRaceFree) {
     auto det = std::make_shared<ScriptedDetector>();
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det, aliceIdx));
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
 
     constexpr int kFrameRounds = 1000;
@@ -1573,7 +1573,7 @@ TEST(EngineTest, EnrollmentCaptureCallbacksOnlyWhenEnabled) {
         count.fetch_add(1);
     });
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(90, 90, 90));
 
     // 关闭：无回调
@@ -1594,8 +1594,8 @@ TEST(EngineTest, EnrollmentCaptureCallbacksOnlyWhenEnabled) {
         EXPECT_EQ(got.bbox, cv::Rect(200, 150, 160, 200));
         EXPECT_EQ(got.faceCount, 1);
         EXPECT_FLOAT_EQ(got.detScore, 0.9f);
-        EXPECT_EQ(got.frameWidth, rk_core::config::FRAME_WIDTH);
-        EXPECT_EQ(got.frameHeight, rk_core::config::FRAME_HEIGHT);
+        EXPECT_EQ(got.frameWidth, vf_core::config::FRAME_WIDTH);
+        EXPECT_EQ(got.frameHeight, vf_core::config::FRAME_HEIGHT);
         EXPECT_TRUE(got.hasLandmarks);
         EXPECT_FLOAT_EQ(got.landmarks[0], 120.f);
         EXPECT_FLOAT_EQ(got.landmarks[9], 220.f);
@@ -1625,7 +1625,7 @@ TEST(EngineTest, EnrollmentCaptureNotTriggeredWhenModelMissing) {
         [&](const EnrollmentCaptureSample&) { count.fetch_add(1); });
     engine.setEnrollmentCapture(true);
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(10, 10, 10));
     engine.processFrameOnce(frame);
     EXPECT_EQ(count.load(), 0);
@@ -1657,7 +1657,7 @@ TEST(EngineTest, NoteEmbedErrorLimiterSuppressesSecondDistinctTextWithinWindow) 
     // 同范式：setLogDirs(dir,"",fileName) 开、跑完 setLogDirs("","","rk3288.log") 关 FD 并复位
     // 默认文件名（第三参非空；NativeLog 仅在其非空时覆盖默认名，故此处正是「关 FD + 复位默认名」），
     // 再读回文件。
-    rklog::setLogDirs(dir.string(), "", fileName);
+    vflog::setLogDirs(dir.string(), "", fileName);
 
     auto det = std::make_shared<ScriptedDetector>();
     // 两张**互不重叠**的脸（IoU=0，NMS 与包含框抑制都不会删其一）⇒ captureEnrollmentFaces 逐脸
@@ -1677,11 +1677,11 @@ TEST(EngineTest, NoteEmbedErrorLimiterSuppressesSecondDistinctTextWithinWindow) 
     engine.setRealtimePipeline(makeRtPipeline(det, nullptr, /*reload=*/true, emb));
     engine.setEnrollmentCapture(true);  // captureEnrollmentFaces 仅在采集模式开启时被调用
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(90, 90, 90));
     engine.processFrameOnce(frame);
 
-    rklog::setLogDirs("", "", "rk3288.log");  // 关闭 FD 并复位默认文件名
+    vflog::setLogDirs("", "", "rk3288.log");  // 关闭 FD 并复位默认文件名
 
     const std::string content = readFileAll(dir / fileName);
     std::filesystem::remove_all(dir);
@@ -1747,7 +1747,7 @@ TEST(EngineTest, IdentityPathUsesKeypointAlignmentLikeEnrollment) {
     auto emb = std::make_shared<ContentRecordingEmbedder>();
 
     // 棋盘纹理帧：任何对齐差异都会改变采样相位，避免常量图掩盖两种对齐的差异。
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH, CV_8UC3);
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH, CV_8UC3);
     for (int y = 0; y < frame.rows; ++y) {
         cv::Vec3b* row = frame.ptr<cv::Vec3b>(y);
         for (int x = 0; x < frame.cols; ++x) {
@@ -1821,7 +1821,7 @@ TEST(EngineTest, GalleryUpdateDuringFrameDropsStaleIdentityAtCommit) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det, aliceIdx, /*reload=*/true, emb));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);  // 先确认 alice（stableFrames=3）
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1876,7 +1876,7 @@ TEST(EngineTest, RevocationBetweenSnapshotAndPublishDropsStaleVerified) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det, aliceIdx));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);  // 确认 alice
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -1958,7 +1958,7 @@ TEST(EngineTest, RevocationCannotReturnBetweenFinalCheckAndEmit) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     engine.setRealtimePipeline(makeRtPipeline(det, aliceIdx));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH, CV_8UC3,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH, CV_8UC3,
                   cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine.processFrameOnce(frame);  // 确认 alice
     ASSERT_EQ(engine.getTrackViews().size(), 1u);
@@ -2090,7 +2090,7 @@ TEST(EngineTest, RevocationCannotReturnBetweenFinalCheckAndEmit) {
 //
 // 若要给 run() 补**行为**用例，子代理4 给出了两条安全且确定的测法（仅为构造性论证，未实做）：
 //   · 设计 A（需一个极小的测试接缝）：在 `run()` 的守卫之后、`isRunning_ = true` **之前**加一个
-//     `RK_ENABLE_TEST_SEAMS` 下的虚接缝（与既有 onBeforeRenderPublish / onBeforePublishLocked 同款），
+//     `VF_ENABLE_TEST_SEAMS` 下的虚接缝（与既有 onBeforeRenderPublish / onBeforePublishLocked 同款），
 //     测试子类覆写它并抛哨兵异常。无守卫时该异常在**循环外的无 try 区**抛出 → 穿透到 worker 的
 //     `catch(...)` → `run()` **根本不进循环** ⇒ 无自旋、无 detach、无泄漏，断言「接缝未被触发」即可判别。
 //     代价 = 1 个虚函数 + 1 行调用（生产不定义宏 ⇒ 零成本）。
@@ -2143,7 +2143,7 @@ TEST(EngineTest, ResultCallbackReentryFromEmitGateIsRejectedNotDeadlocked) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     ASSERT_TRUE(engine->setRealtimePipeline(makeRtPipeline(det, aliceIdx)));
 
-    const cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH, CV_8UC3,
+    const cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH, CV_8UC3,
                         cv::Scalar(50, 50, 50));
     for (int i = 0; i < 3; ++i) engine->processFrameOnce(frame);  // 先确认 alice
     ASSERT_EQ(engine->getTrackViews().size(), 1u);
@@ -2260,7 +2260,7 @@ TEST(EngineTest, EmitGateReentryRejectedOnAllFourRemainingEntryPoints) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     ASSERT_TRUE(engine->setRealtimePipeline(makeRtPipeline(det, aliceIdx)));
 
-    const cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH, CV_8UC3,
+    const cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH, CV_8UC3,
                         cv::Scalar(50, 50, 50));
     engine->probeFrame = frame;
     engine->gallery = emptyIdx;
@@ -2355,7 +2355,7 @@ TEST(EngineTest, DISABLED_RunReentryFromEmitGateReturnsImmediately) {
     det->boxes = {boxOf(cv::Rect(200, 150, 160, 200))};
     ASSERT_TRUE(engine->setRealtimePipeline(makeRtPipeline(det)));
 
-    cv::Mat frame(rk_core::config::FRAME_HEIGHT, rk_core::config::FRAME_WIDTH,
+    cv::Mat frame(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(50, 50, 50));
     engine->armed.store(true);  // 武装：下一帧的发射临界区内将同步调用 run()
     // 驱动足够合法帧，确保发布路径确实进入发射临界区（钩子只在发射门内被调用）。
@@ -2471,7 +2471,7 @@ TEST(EngineAccelerationEvidence, LoadedNcnnSnapshotRefreshesAndClearingRevokesEv
     ASSERT_TRUE(engine.setRealtimePipeline(pipeline));
     EXPECT_FALSE(accelStatus(engine, "ncnn").effective);
     ASSERT_TRUE(pipeline->reload(rtManifest(), "", "arm64-v8a", "").ok);
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     EXPECT_TRUE(accelStatus(engine, "ncnn").effective) << "getter 必须读取同对象的新快照";
 #else
     EXPECT_FALSE(accelStatus(engine, "ncnn").effective);

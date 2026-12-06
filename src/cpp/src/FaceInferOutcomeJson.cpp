@@ -1,6 +1,6 @@
 #include "FaceInferOutcomeJson.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <cmath>
 #include <cstdint>
@@ -213,7 +213,7 @@ static void writeRequestJson(JsonWriter& j, const FaceInferRequest& req) {
 
 }  // namespace
 
-namespace rk_core {
+namespace vf_core {
 
 std::string buildImageLoadFailureJson(const FaceInferOutcomeJsonInput& in) {
     if (!in.metrics) return "{}";
@@ -454,5 +454,5 @@ std::string buildExceptionJson(const FaceInferOutcomeJsonInput& in) {
     return j.str();
 }
 
-} // namespace rk_core
+} // namespace vf_core
 

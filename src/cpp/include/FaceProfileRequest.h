@@ -1,11 +1,13 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include "FaceInferencePipeline.h"
 #include "FaceRuntimeProfile.h"
 
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 // §I3（A16/A4/D4）单次管线统一装配：读 profileDir/manifest.json，parseV1 + verifyFiles
 // （基目录 = profileDir）。
@@ -23,4 +25,4 @@ namespace rk_core {
 bool applyFaceProfileToRequest(const std::string& profileDir, const std::string& currentAbi,
                                FaceInferRequest& req, FaceRuntimeProfile& profile, std::string& err);
 
-} // namespace rk_core
+} // namespace vf_core

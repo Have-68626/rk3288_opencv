@@ -1,6 +1,6 @@
 #include "FaceInferencePipeline.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include "FaceDetector.h"
 #include "FaceInferStages.h"
@@ -447,7 +447,7 @@ bool test_face_infer_embed_failure_carries_differential_err() {
 }
 
 // §I3（由原 FACE-PIPE-INT8-DIM 用例改造）：统一 Embedder 接口**不得**把「输出维度不符」当成功。
-// 背景：装配集中后 ctx.embedder 类型改为 rk_core::Embedder*，旧 ArcFaceEmbedder 的
+// 背景：装配集中后 ctx.embedder 类型改为 vf_core::Embedder*，旧 ArcFaceEmbedder 的
 //「has_value() 蕴含 512 维」静态保证对派生实现不再成立 ⇒ computeEmbedding 必须**显式校验维度**，
 // 不符即失败（不静默）、返回不含身份。
 // 判别点：注册表替身「加载成功但输出 256 维」——
@@ -1084,9 +1084,9 @@ bool test_face_infer_int8_rejects_fp32_param_and_nonweight_flags() {
             return false;
         }
     }
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     // 同一真实 FP32 图在普通请求下可推理，切换精度要求后必须在装配缓存之前拒绝。
-    if (!rk_test::writeEmbeddingModel(dir, false)) return false;
+    if (!vf_test::writeEmbeddingModel(dir, false)) return false;
     req.embedderId = "arcface";
     req.arcModelPath = (dir / "embedding.param").string();
     req.arcNcnnParam = req.arcModelPath;
@@ -1100,7 +1100,7 @@ bool test_face_infer_int8_rejects_fp32_param_and_nonweight_flags() {
     if (realFp32.ok || !contains(realFp32.message, "int8_required_param_not_quantized")) return false;
     for (const auto& suffix : {" 8=2 08=0", " 8=2 +8=0", " # 8=2",
             "\nInnerProduct ignored 1 1 out0 unused 0=512 2=1536 8=2"}) {
-        if (!rk_test::writeEmbeddingModel(dir, false)) return false;
+        if (!vf_test::writeEmbeddingModel(dir, false)) return false;
         std::ifstream input(req.arcNcnnParam);
         std::ostringstream graph;
         graph << input.rdbuf();
@@ -1123,7 +1123,7 @@ bool test_face_infer_int8_rejects_fp32_param_and_nonweight_flags() {
     return true;
 }
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 namespace {
 bool writeScrfdCacheProfile(const std::filesystem::path& dir, const std::string& decode = "distance",
                            int anchors = 2, const std::string& layout = "nchw", int missingNode = -1) {
@@ -1146,9 +1146,9 @@ bool writeScrfdCacheProfile(const std::filesystem::path& dir, const std::string&
 #endif
 
 bool test_face_infer_scrfd_cache_reloads_complete_decode_contract() {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     const auto dir = makeTempDir("scrfd_complete_cache_key");
-    if (!rk_test::writeConstantScrfdModel(dir, 320) || !rk_test::writeEmbeddingModel(dir, false)) return false;
+    if (!vf_test::writeConstantScrfdModel(dir, 320) || !vf_test::writeEmbeddingModel(dir, false)) return false;
     FaceInferRequest req;
     req.imagePath = writeTestImage(dir, "image.jpg").string();
     req.faceProfileDir = dir.string();
@@ -1188,10 +1188,10 @@ bool test_face_infer_scrfd_cache_reloads_complete_decode_contract() {
 }
 
 bool test_face_infer_int8_accepts_real_quantized_and_mixed_graphs() {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     for (bool mixed : {false, true}) {
         const auto dir = makeTempDir(mixed ? "int8_mixed_forward" : "int8_quantized_forward");
-        if (!rk_test::writeEmbeddingModel(dir, true, mixed)) return false;
+        if (!vf_test::writeEmbeddingModel(dir, true, mixed)) return false;
         FaceInferRequest req;
         req.imagePath = writeTestImage(dir, "image.jpg").string();
         req.fakeDetect = true;
@@ -1210,7 +1210,7 @@ bool test_face_infer_int8_accepts_real_quantized_and_mixed_graphs() {
     }
     // profile 的精度声明不能清除调用方显式要求；默认 FP32 则仍可正常推理。
     const auto dir = makeTempDir("profile_int8_requirement");
-    if (!rk_test::writeConstantScrfdModel(dir, 320) || !rk_test::writeEmbeddingModel(dir, false)
+    if (!vf_test::writeConstantScrfdModel(dir, 320) || !vf_test::writeEmbeddingModel(dir, false)
             || !writeScrfdCacheProfile(dir)) return false;
     FaceInferRequest req;
     req.imagePath = writeTestImage(dir, "image.jpg").string();
@@ -1224,7 +1224,7 @@ bool test_face_infer_int8_accepts_real_quantized_and_mixed_graphs() {
         std::cerr << "[int8_profile] FP32 profile 清除了显式 INT8 要求" << std::endl;
         return false;
     }
-    if (!rk_test::writeEmbeddingModel(dir, true)) return false;
+    if (!vf_test::writeEmbeddingModel(dir, true)) return false;
     const auto quantized = runFaceInferOnce(req);
     if (!quantized.ok) return false;
 #endif

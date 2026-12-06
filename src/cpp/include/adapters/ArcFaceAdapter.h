@@ -6,7 +6,7 @@
 #include <mutex>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 class ArcFaceAdapter : public Embedder {
 public:
@@ -61,4 +61,4 @@ private:
     std::string injectedBinPath_;
 };
 
-} // namespace rk_core
+} // namespace vf_core

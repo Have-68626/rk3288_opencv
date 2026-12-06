@@ -7,7 +7,7 @@
 #include <fstream>
 #include <string>
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
 

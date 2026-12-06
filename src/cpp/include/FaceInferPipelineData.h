@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
 // Forward declaration for externally-injected instance (生命期由调用方管理)
 class FaceDetector;
@@ -57,7 +57,7 @@ struct FaceInferContext {
     // 外部注入的推理实例指针（由调用方管理生命周期，可为 nullptr）
     // §I3：装配集中在 runFaceInferOnce——detectFaces/computeEmbedding 只消费注入实例，
     // 不再自行创建/回落；装配失败时经下面的 *LoadError 带出真实原因。
-    // detector 为 FaceDetector*，embedder 改为统一接口 rk_core::Embedder*（非 ArcFaceEmbedder*），
+    // detector 为 FaceDetector*，embedder 改为统一接口 vf_core::Embedder*（非 ArcFaceEmbedder*），
     // 阶段调用 embed() 取 vector，不再假定 ArcFaceEmbedding 结构。
     FaceDetector* detector = nullptr;
     Embedder* embedder = nullptr;
@@ -67,5 +67,5 @@ struct FaceInferContext {
     std::string embedderLoadError;
 };
 
-} // namespace rk_core
+} // namespace vf_core
 

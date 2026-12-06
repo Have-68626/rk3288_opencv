@@ -1,6 +1,6 @@
 #include "ArcFaceEmbedder.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include "NativeLog.h"
 #include "NcnnParamGuard.h"
@@ -13,7 +13,7 @@ using namespace rk_core;
 #include <opencv2/dnn.hpp>
 #include <opencv2/imgproc.hpp>
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 #include <net.h>
 #endif
 
@@ -57,7 +57,7 @@ struct ArcFaceEmbedder::OpenCvDnnState {
 };
 
 struct ArcFaceEmbedder::NcnnState {
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     ncnn::Net net;
 #endif
 };
@@ -76,12 +76,12 @@ bool ArcFaceEmbedder::initialize(const ArcFaceEmbedderConfig& cfg, std::string* 
     if (cfg_.backend == ArcFaceEmbedderConfig::BackendType::OpenCvDnn) {
         return initOpenCvDnn("OpenCvDnn", err);
     } else if (cfg_.backend == ArcFaceEmbedderConfig::BackendType::Qualcomm) {
-        rklog::logInfo("ArcFaceEmbedder", "initQualcommDelegate", "Qualcomm SDK fallback to CPU... 待补测");
+        vflog::logInfo("ArcFaceEmbedder", "initQualcommDelegate", "Qualcomm SDK fallback to CPU... 待补测");
         return initOpenCvDnn("Qualcomm", err);
     }
 
     if (cfg_.backend == ArcFaceEmbedderConfig::BackendType::Ncnn) {
-#if !(defined(RK_HAVE_NCNN) && RK_HAVE_NCNN)
+#if !(defined(VF_HAVE_NCNN) && VF_HAVE_NCNN)
         if (err) *err = "ArcFaceEmbedder: 当前构建未启用 ncnn";
         return false;
 #else
@@ -98,7 +98,7 @@ bool ArcFaceEmbedder::initialize(const ArcFaceEmbedderConfig& cfg, std::string* 
         // 前置文本校验拒绝恶意 .param，再交给 ncnn 解析（镜像上游修复语义）
         {
             std::string paramErr;
-            if (!rk_core::validateNcnnParamFile(cfg_.ncnnParam.c_str(), paramErr)) {
+            if (!vf_core::validateNcnnParamFile(cfg_.ncnnParam.c_str(), paramErr)) {
                 if (err) *err = "ArcFaceEmbedder: ncnn param 被拒绝: " + paramErr;
                 return false;
             }
@@ -184,7 +184,7 @@ std::optional<ArcFaceEmbedding> ArcFaceEmbedder::embedAlignedFaceBgr(const cv::M
     }
 
     if (cfg_.backend == ArcFaceEmbedderConfig::BackendType::Ncnn) {
-#if !(defined(RK_HAVE_NCNN) && RK_HAVE_NCNN)
+#if !(defined(VF_HAVE_NCNN) && VF_HAVE_NCNN)
         if (err) *err = "ArcFaceEmbedder: 当前构建未启用 ncnn";
         return std::nullopt;
 #else

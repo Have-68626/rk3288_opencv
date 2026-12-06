@@ -6,7 +6,7 @@
 
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 struct FaceInferOutcomeJsonInput {
     const FaceInferOutcome& out;
@@ -21,5 +21,5 @@ std::string buildImageLoadFailureJson(const FaceInferOutcomeJsonInput& in);
 std::string buildOutcomeJson(const FaceInferOutcomeJsonInput& in);
 std::string buildExceptionJson(const FaceInferOutcomeJsonInput& in);
 
-} // namespace rk_core
+} // namespace vf_core
 

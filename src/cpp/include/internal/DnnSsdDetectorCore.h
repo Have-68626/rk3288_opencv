@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -7,7 +9,7 @@
 
 #include <opencv2/core.hpp>
 
-namespace rk_core::internal {
+namespace vf_core::internal {
 
 struct DnnSsdDetectorConfig {
     std::filesystem::path modelPath;
@@ -48,4 +50,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace rk_core::internal
+}  // namespace vf_core::internal

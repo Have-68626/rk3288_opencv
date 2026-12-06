@@ -14,13 +14,13 @@ long long steadyNowMs() {
 ResultPublisher::ResultPublisher() {}
 
 long long ResultPublisher::nowMs() const {
-#ifdef RK_ENABLE_TEST_SEAMS
+#ifdef VF_ENABLE_TEST_SEAMS
     if (nowFn_) return nowFn_();
 #endif
     return steadyNowMs();
 }
 
-#ifdef RK_ENABLE_TEST_SEAMS
+#ifdef VF_ENABLE_TEST_SEAMS
 void ResultPublisher::setNowFnForTest(std::function<long long()> fn) {
     nowFn_ = std::move(fn);
 }

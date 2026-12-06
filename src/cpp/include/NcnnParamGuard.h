@@ -21,14 +21,14 @@
 // 本文件为纯标准库实现（不依赖 ncnn/OpenCV），可随 core_unit_tests 在
 // RK_SKIP_OPENCV=ON 的 CI 下编译运行。加载真实模型 param 前的调用示例：
 //   std::string err;
-//   if (!rk_core::validateNcnnParamFile(paramPath.c_str(), err)) { /* 拒绝加载 */ }
+//   if (!vf_core::validateNcnnParamFile(paramPath.c_str(), err)) { /* 拒绝加载 */ }
 
 #include <cstddef>
 #include <fstream>
 #include <sstream>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 // ncnn NCNN_MAX_PARAM_COUNT（src/paramdict.h）
 inline constexpr int kNcnnMaxParamCount = 32;
@@ -138,4 +138,4 @@ inline bool validateNcnnParamFile(const char* path, std::string& err) {
     return validateNcnnParamText(buf.str(), err);
 }
 
-}  // namespace rk_core
+}  // namespace vf_core

@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace rk_core::internal {
+namespace vf_core::internal {
 namespace {
 
 inline unsigned char lbpAt(const cv::Mat& g, int x, int y) {
@@ -82,4 +82,4 @@ double LbphEmbedderCore::chiSquareDistance(const std::vector<float>& a, const st
     return 0.5 * d;
 }
 
-}  // namespace rk_core::internal
+}  // namespace vf_core::internal

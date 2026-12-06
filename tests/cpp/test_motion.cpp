@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include "MotionDetector.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 TEST(MotionDetectorTest, DetectEmptyFrameReturnsFalse) {
     MotionDetector detector;

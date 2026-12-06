@@ -2,7 +2,7 @@
 #include "NativeLog.h"
 #include "ScopedFile.h"
 
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
 #include <rk_mpi.h>
 #include <mpp_err.h>
 #endif
@@ -14,7 +14,7 @@
 #include <vector>
 
 struct MppDecoder::MppState {
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
     MppCtx ctx = nullptr;
     MppApi* mpi = nullptr;
     MppBufferGroup frameGroup = nullptr;
@@ -22,7 +22,7 @@ struct MppDecoder::MppState {
     MppFrame frame = nullptr;
     MppCodingType codingType = MPP_VIDEO_CodingAVC;
     bool eos = false;
-    rk_core::ScopedFile fileHandle;
+    vf_core::ScopedFile fileHandle;
 #endif
 };
 
@@ -59,10 +59,10 @@ bool MppDecoder::convertNv12ToBgr(const uint8_t* data, int width, int height,
 }
 
 bool MppDecoder::init() {
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
     MPP_RET ret = mpp_create(&mpp_->ctx, &mpp_->mpi);
     if (ret != MPP_OK) {
-        rklog::logError("MppDecoder", "init", "mpp_create failed: ret=" + std::to_string(ret));
+        vflog::logError("MppDecoder", "init", "mpp_create failed: ret=" + std::to_string(ret));
         return false;
     }
 
@@ -72,25 +72,25 @@ bool MppDecoder::init() {
         RK_U32 need_split = 1;
         ret = mpp_->mpi->control(mpp_->ctx, MPP_DEC_SET_PARSER_SPLIT_MODE, &need_split);
         if (ret != MPP_OK) {
-            rklog::logWarn("MppDecoder", "init", "MPP_DEC_SET_PARSER_SPLIT_MODE failed: ret=" + std::to_string(ret));
+            vflog::logWarn("MppDecoder", "init", "MPP_DEC_SET_PARSER_SPLIT_MODE failed: ret=" + std::to_string(ret));
         } else {
-            rklog::logInfo("MppDecoder", "init", "MPP byte-stream split mode enabled");
+            vflog::logInfo("MppDecoder", "init", "MPP byte-stream split mode enabled");
         }
     }
 
     ret = mpp_init(mpp_->ctx, MPP_CTX_DEC, mpp_->codingType);
     if (ret != MPP_OK) {
-        rklog::logError("MppDecoder", "init", "mpp_init failed: ret=" + std::to_string(ret));
+        vflog::logError("MppDecoder", "init", "mpp_init failed: ret=" + std::to_string(ret));
         mpp_destroy(mpp_->ctx);
         mpp_->ctx = nullptr;
         return false;
     }
 
     inited_ = true;
-    rklog::logInfo("MppDecoder", "init", "MPP decoder initialized successfully");
+    vflog::logInfo("MppDecoder", "init", "MPP decoder initialized successfully");
     return true;
 #else
-    rklog::logWarn("MppDecoder", "init", "MPP not available (RK_HAVE_MPP=0)");
+    vflog::logWarn("MppDecoder", "init", "MPP not available (VF_HAVE_MPP=0)");
     return false;
 #endif
 }
@@ -100,10 +100,10 @@ bool MppDecoder::open(const std::string& filePath) {
         if (!init()) return false;
     }
 
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
-    mpp_->fileHandle = rk_core::ScopedFile::open(filePath.c_str(), "rb");
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
+    mpp_->fileHandle = vf_core::ScopedFile::open(filePath.c_str(), "rb");
     if (!mpp_->fileHandle) {
-        rklog::logError("MppDecoder", "open", "Failed to open file: " + filePath);
+        vflog::logError("MppDecoder", "open", "Failed to open file: " + filePath);
         return false;
     }
 
@@ -113,7 +113,7 @@ bool MppDecoder::open(const std::string& filePath) {
     reachedEos_ = false;
     opened_ = true;
 
-    rklog::logInfo("MppDecoder", "open",
+    vflog::logInfo("MppDecoder", "open",
         "Streaming: " + filePath + " (" + std::to_string(fileSize_) + " bytes)");
     return true;
 #else
@@ -125,7 +125,7 @@ bool MppDecoder::open(const std::string& filePath) {
 bool MppDecoder::read(cv::Mat& outBgr) {
     if (!opened_ || !inited_) return false;
 
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
     if (hasFrame_) {
         if (!latestBgr_.empty()) {
             latestBgr_.copyTo(outBgr);
@@ -253,7 +253,7 @@ handle_eos:
         fileReadOffset_ = 0;
         mpp_->eos = false;
         reachedEos_ = true;
-        rklog::logInfo("MppDecoder", "read", "EOS reached, rewound for looped playback");
+        vflog::logInfo("MppDecoder", "read", "EOS reached, rewound for looped playback");
     }
     return false;
 #else
@@ -262,7 +262,7 @@ handle_eos:
 }
 
 void MppDecoder::close() {
-#if defined(RK_HAVE_MPP) && RK_HAVE_MPP && !defined(_WIN32)
+#if defined(VF_HAVE_MPP) && VF_HAVE_MPP && !defined(_WIN32)
     if (mpp_->fileHandle) {
         mpp_->fileHandle.reset();
     }
@@ -283,7 +283,7 @@ void MppDecoder::close() {
     fileSize_ = 0;
     pendingBufs_.clear();
     latestBgr_ = cv::Mat();
-    rklog::logInfo("MppDecoder", "close", "MPP decoder closed");
+    vflog::logInfo("MppDecoder", "close", "MPP decoder closed");
 }
 
 bool MppDecoder::isOpened() const {

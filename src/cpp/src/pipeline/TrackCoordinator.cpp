@@ -186,7 +186,7 @@ std::vector<TrackView> TrackCoordinator::update(
     return views();
 }
 
-#if defined(RK_ENABLE_TRACK_RESET_SEAM)
+#if defined(VF_ENABLE_TRACK_RESET_SEAM)
 void TrackCoordinator::reset() {
     // 清空内部轨迹：撤销全部稳定身份（stableId），使新帧必须重新累计确认帧数，
     // 被删除的人不会再因旧轨迹残留 stableId 而持续输出 VERIFIED（第三波审查 #2）。

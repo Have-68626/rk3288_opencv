@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-namespace rk_core {
+namespace vf_core {
 
 struct YoloFaceOptions {
     int inputW = 320;
@@ -59,7 +59,7 @@ public:
 
 std::unique_ptr<YoloFaceDetector> CreateOpenCvDnnYoloFaceDetector();
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 struct NcnnYoloFaceModelSpec {
     std::string paramPath;
     std::string binPath;
@@ -72,5 +72,5 @@ struct NcnnYoloFaceModelSpec {
 std::unique_ptr<YoloFaceDetector> CreateNcnnYoloFaceDetector(const NcnnYoloFaceModelSpec& ncnnSpec);
 #endif
 
-} // namespace rk_core
+} // namespace vf_core
 

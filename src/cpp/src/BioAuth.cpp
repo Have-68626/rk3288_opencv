@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <iostream>
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
 constexpr int kCascadeFlags = 0;
@@ -31,11 +31,11 @@ bool BioAuth::initialize(const std::string& cascadePath, const std::string& mode
     equalizeHistEnabled_ = enableEqualizeHist;
     // 空路径无法加载级联分类器，直接返回 false 而非让 OpenCV 抛异常
     if (cascadePath.empty()) {
-        rklog::logError("BioAuth", __func__, "Error loading face cascade: empty path");
+        vflog::logError("BioAuth", __func__, "Error loading face cascade: empty path");
         return false;
     }
     if (!faceCascade.load(cascadePath)) {
-        rklog::logError("BioAuth", __func__, "Error loading face cascade: " + cascadePath);
+        vflog::logError("BioAuth", __func__, "Error loading face cascade: " + cascadePath);
         return false;
     }
 
@@ -45,12 +45,12 @@ bool BioAuth::initialize(const std::string& cascadePath, const std::string& mode
             faceRecognizer->read(modelPath);
             isModelLoaded = true;
         } catch (const cv::Exception& e) {
-            rklog::logError("BioAuth", __func__, "Error loading face model: " + std::string(e.what()));
+            vflog::logError("BioAuth", __func__, "Error loading face model: " + std::string(e.what()));
         }
     }
 #else
     if (!modelPath.empty()) {
-        rklog::logWarn("BioAuth", __func__, "Warning: Face recognition model path provided but OpenCV face module is not available.");
+        vflog::logWarn("BioAuth", __func__, "Warning: Face recognition model path provided but OpenCV face module is not available.");
     }
 #endif
     return true;
@@ -63,7 +63,7 @@ void BioAuth::train(const std::vector<cv::Mat>& images, const std::vector<int>& 
     faceRecognizer->train(images, labels);
     isModelLoaded = true;
 #else
-    rklog::logError("BioAuth", __func__, "Error: train() called but OpenCV face module is not available.");
+    vflog::logError("BioAuth", __func__, "Error: train() called but OpenCV face module is not available.");
 #endif
 }
 
@@ -125,7 +125,7 @@ bool BioAuth::verify(const cv::Mat& frame,
 
             outIdentity.id = std::to_string(label);
             outIdentity.confidence = normalizeLbphConfidence(confidence);
-            outIdentity.isAuthenticated = (outIdentity.confidence >= rk_core::config::BIO_AUTH_THRESHOLD);
+            outIdentity.isAuthenticated = (outIdentity.confidence >= vf_core::config::BIO_AUTH_THRESHOLD);
 #else
             outIdentity.id = "unknown_no_module";
             outIdentity.confidence = 0.0f;
@@ -212,7 +212,7 @@ BioAuth::AuthOutcome BioAuth::verifyMulti(const cv::Mat& frame, int maxFaces, bo
 
                 r.identity.id = (label >= 0) ? std::to_string(label) : "unknown";
                 r.identity.confidence = normalizeLbphConfidence(distance);
-                r.identity.isAuthenticated = (r.identity.confidence >= rk_core::config::BIO_AUTH_THRESHOLD);
+                r.identity.isAuthenticated = (r.identity.confidence >= vf_core::config::BIO_AUTH_THRESHOLD);
 #else
                 r.identity.id = "unknown_no_module";
                 r.identity.confidence = 0.0f;

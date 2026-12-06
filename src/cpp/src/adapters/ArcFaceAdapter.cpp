@@ -2,7 +2,7 @@
 
 #include "NativeLog.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <filesystem>
 
@@ -51,7 +51,7 @@ bool ArcFaceAdapter::load(const std::string& modelPath, std::string& err) {
             }
         }
         if (!inner_.initialize(cfg_, &err)) {
-            rklog::logWarn("ArcFaceAdapter", "load", "initialize failed (configured): " + err);
+            vflog::logWarn("ArcFaceAdapter", "load", "initialize failed (configured): " + err);
             return false;
         }
         currentName_ = (cfg_.backend == ArcFaceEmbedderConfig::BackendType::Ncnn) ? "ncnn" : "opencv_dnn";
@@ -79,17 +79,17 @@ bool ArcFaceAdapter::load(const std::string& modelPath, std::string& err) {
             cfg_.ncnnBin = modelPath;
             cfg_.ncnnParam = (std::filesystem::path(modelPath).parent_path() / std::filesystem::path(modelPath).stem().replace_extension(".param")).string();
         }
-        rklog::logInfo("ArcFaceAdapter", "load", "ncnn backend selected for: " + modelPath);
+        vflog::logInfo("ArcFaceAdapter", "load", "ncnn backend selected for: " + modelPath);
     } else {
         cfg_.backend = ArcFaceEmbedderConfig::BackendType::OpenCvDnn;
         cfg_.opencvModel = modelPath;
-        rklog::logInfo("ArcFaceAdapter", "load", "OpenCV DNN backend selected for: " + modelPath);
+        vflog::logInfo("ArcFaceAdapter", "load", "OpenCV DNN backend selected for: " + modelPath);
     }
 
     if (!inner_.initialize(cfg_, &err)) {
-        rklog::logWarn("ArcFaceAdapter", "load", "initialize failed: " + err);
+        vflog::logWarn("ArcFaceAdapter", "load", "initialize failed: " + err);
         if (cfg_.backend == ArcFaceEmbedderConfig::BackendType::Ncnn) {
-            rklog::logWarn("ArcFaceAdapter", "load",
+            vflog::logWarn("ArcFaceAdapter", "load",
                 "ncnn backend failed; fallback requires an ONNX/OpenCV model, .param/.bin cannot be used by OpenCV DNN");
         }
         return false;

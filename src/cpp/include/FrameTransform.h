@@ -21,7 +21,7 @@
 #include <opencv2/core.hpp>
 #include <cstdint>
 
-namespace rk_core {
+namespace vf_core {
 
 struct FrameTransformConfig {
     int rotation_degrees = 0;      // 0/90/180/270
@@ -60,4 +60,4 @@ public:
                             int inWidth, int inHeight);
 };
 
-}  // namespace rk_core
+}  // namespace vf_core

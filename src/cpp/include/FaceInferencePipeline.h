@@ -1,15 +1,16 @@
 #pragma once
 
+
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
-// FaceSearchLinearIndex 是**全局类型**（声明于 FaceSearch.h，不在 rk_core 命名空间内）。
+// FaceSearchLinearIndex 是**全局类型**（声明于 FaceSearch.h，不在 vf_core 命名空间内）。
 // 在 namespace 外前向声明，供 FaceInferRequest 以 shared_ptr<const ...> 持有不可变图库快照。
 class FaceSearchLinearIndex;
 
-namespace rk_core {
+namespace vf_core {
 
 struct FaceInferRequest {
     std::string imagePath;
@@ -122,4 +123,4 @@ struct FaceInferOutcome {
 // 单帧调用不保留跨帧身份会话；consecutivePassesToTrigger > 1 返回 request 错误。
 FaceInferOutcome runFaceInferOnce(const FaceInferRequest& req);
 
-} // namespace rk_core
+} // namespace vf_core

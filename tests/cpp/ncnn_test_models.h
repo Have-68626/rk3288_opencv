@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_test {
+namespace vf_test {
 
 // 常量图走真实 ncnn forward，奇数特征图可暴露通道 cstep 补齐后的复制错位。
 inline bool writeConstantScrfdModel(const std::filesystem::path& dir, int inputSide) {
@@ -65,4 +65,4 @@ inline bool writeEmbeddingModel(const std::filesystem::path& dir, bool int8, boo
     return static_cast<bool>(param) && static_cast<bool>(bin);
 }
 
-}  // namespace rk_test
+}  // namespace vf_test

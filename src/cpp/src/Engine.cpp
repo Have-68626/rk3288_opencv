@@ -3,6 +3,7 @@
  * @brief Implementation of Engine class — 值流管线化编排器。
  */
 #include "Engine.h"
+#include "EnvCompat.h"
 #include "AccelerationContract.h"
 #include "Config.h"
 #include "Storage.h"
@@ -33,12 +34,12 @@
 #include <sys/resource.h>
 #endif
 
-#if defined(RK_HAVE_LIBYUV) && RK_HAVE_LIBYUV
+#if defined(VF_HAVE_LIBYUV) && VF_HAVE_LIBYUV
 #include <libyuv/convert_argb.h>
 #include <libyuv/convert_from.h>
 #endif
 
-using namespace rk_core;
+using namespace vf_core;
 
 namespace {
 // #1 注册采集：ArcFace/MobileFaceNet 模板维度，与 NativeFaceBridge.EMBEDDING_DIM 保持一致。
@@ -83,12 +84,12 @@ private:
 //（调用方应据返回类型以 false / 空快照拒绝执行）。
 bool reenteredFromIdentityEmitGate(const char* api) {
     if (!t_insideIdentityEmitGate) return false;
-    rklog::logWarn("Engine", api,
+    vflog::logWarn("Engine", api,
                    "re-entered from result callback while holding identity emit gate");
     return true;
 }
 
-static bool getEnvBool(const char* envName);
+static bool getEnvBoolCompat(const char* primaryName, const char* legacyName);
 static const char* throttleModeName(InferenceThrottleMode mode);
 
 static bool fillI420FromYuv420888(const ExternalFrame& f, cv::Mat& outYuvI420, std::string& err) {
@@ -286,8 +287,8 @@ static bool toBgrFromNv21(const ExternalFrame& f, cv::Mat& outBgr, std::string& 
         return true;
     };
 
-#if defined(RK_HAVE_LIBYUV) && RK_HAVE_LIBYUV
-    if (getEnvBool("RK_USE_LIBYUV")) {
+#if defined(VF_HAVE_LIBYUV) && VF_HAVE_LIBYUV
+    if (getEnvBoolCompat("VF_USE_LIBYUV", "RK_USE_LIBYUV")) {
     const uint8_t* srcY = f.nv21.data();
     const uint8_t* srcVu = f.nv21.data() + static_cast<std::size_t>(needY);
     const int r = libyuv::NV21ToRGB24(
@@ -336,8 +337,8 @@ static bool toBgrFromExternalFrame(const ExternalFrame& f, cv::Mat& outBgr, std:
         }
         outBgr.create(f.height, f.width, CV_8UC3);
         bool converted = false;
-#if defined(RK_HAVE_LIBYUV) && RK_HAVE_LIBYUV
-        if (getEnvBool("RK_USE_LIBYUV")) {
+#if defined(VF_HAVE_LIBYUV) && VF_HAVE_LIBYUV
+        if (getEnvBoolCompat("VF_USE_LIBYUV", "RK_USE_LIBYUV")) {
             const int w = f.width;
             const int h = f.height;
             const int w2 = w / 2;
@@ -399,19 +400,18 @@ static long long steadyNowMs() {
 
 // 当前尚未接入 Qualcomm 推理句柄，SDK 头可用不能证明后端已运行。
 static bool initQualcommDelegate(bool requested) {
-    if (requested) rklog::logWarn("Engine", "initQualcommDelegate", "Qualcomm 推理后端未接入，继续使用 CPU");
+    if (requested) vflog::logWarn("Engine", "initQualcommDelegate", "Qualcomm 推理后端未接入，继续使用 CPU");
     return false;
 }
 
-static bool getEnvBool(const char* envName) {
-    if (const char* envVal = std::getenv(envName)) {
-        std::string s;
-        for (char c : std::string(envVal)) {
-            s.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-        }
-        return (s == "1" || s == "true" || s == "yes" || s == "on");
+static bool getEnvBoolCompat(const char* primaryName, const char* legacyName) {
+    const auto value = vf_core::getEnvWithFallback(primaryName, legacyName);
+    if (!value.has_value()) return false;
+    std::string s;
+    for (char c : *value) {
+        s.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     }
-    return false;
+    return (s == "1" || s == "true" || s == "yes" || s == "on");
 }
 
 static const char* throttleModeName(InferenceThrottleMode mode) {
@@ -427,7 +427,7 @@ static const char* throttleModeName(InferenceThrottleMode mode) {
 }
 
 static void logAccelSelfCheckStatus(const rk_accel::AccelContractStatus& status) {
-    rklog::logInfo("Engine", "performAccelSelfCheck", rk_accel::formatSelfCheckLine(status));
+    vflog::logInfo("Engine", "performAccelSelfCheck", rk_accel::formatSelfCheckLine(status));
 }
 }  // namespace
 
@@ -447,21 +447,22 @@ Engine::Engine(std::unique_ptr<VideoManager> vm,
     bioAuth_ = std::move(ba);
     eventManager_ = std::move(em);
 
-    bool useQualcomm = getEnvBool("RK_USE_QUALCOMM");
-    bool useMpp = getEnvBool("RK_USE_MPP");
+    bool useQualcomm = getEnvBoolCompat("VF_USE_QUALCOMM", "RK_USE_QUALCOMM");
+    bool useMpp = getEnvBoolCompat("VF_USE_MPP", "RK_USE_MPP");
 
     initQualcommDelegate(useQualcomm);
     videoManager_->setUseMpp(useMpp);
 
+    const auto oclEnv = vf_core::getEnvWithFallback("VF_USE_OPENCL", "RK_USE_OPENCL");
     bool useOpencl = false;
-    if (const char* envOcl = std::getenv("RK_USE_OPENCL")) {
+    if (oclEnv.has_value()) {
         std::string s;
-        for (char c : std::string(envOcl)) {
+        for (char c : *oclEnv) {
             s.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
         }
         useOpencl = (s == "1" || s == "true" || s == "yes" || s == "on");
     } else {
-        rklog::logInfo("Engine", "initOpenCL", "RK_USE_OPENCL not set. Defaulting to conservative switch (false).");
+        vflog::logInfo("Engine", "initOpenCL", "VF_USE_OPENCL/RK_USE_OPENCL not set. Defaulting to conservative switch (false).");
     }
     videoManager_->setUseOpenCL(useOpencl);
 
@@ -495,7 +496,7 @@ void Engine::updateInferenceThrottle(const std::string& mode, int intervalMs) {
     recThrottleMode_.store(m);
     recIntervalMs_.store(clampRecognitionIntervalMs(intervalMs));
     detThrottleGen_.fetch_add(1, std::memory_order_release);
-    rklog::logInfo(
+    vflog::logInfo(
         "Engine",
         "updateInferenceThrottle",
         rk_accel::formatSelfCheckLine({
@@ -505,7 +506,7 @@ void Engine::updateInferenceThrottle(const std::string& mode, int intervalMs) {
             "ok",
             "mode=" + std::string(throttleModeName(m)) + " interval_ms=" + std::to_string(detIntervalMs_.load())
         }));
-    rklog::logInfo(
+    vflog::logInfo(
         "Engine",
         "updateInferenceThrottle",
         rk_accel::formatSelfCheckLine({
@@ -530,7 +531,7 @@ void Engine::updateDetectionThrottle(const std::string& mode, int intervalMs) {
     detIntervalMs_.store(clampDetectionIntervalMs(intervalMs));
     detThrottleGen_.fetch_add(1, std::memory_order_release);
     const auto current = detThrottleMode_.load();
-    rklog::logInfo(
+    vflog::logInfo(
         "Engine",
         "updateDetectionThrottle",
         rk_accel::formatSelfCheckLine({
@@ -554,7 +555,7 @@ void Engine::updateRecognitionThrottle(const std::string& mode, int intervalMs) 
     recThrottleMode_.store(parseInferenceThrottleMode(mode));
     recIntervalMs_.store(clampRecognitionIntervalMs(intervalMs));
     const auto current = recThrottleMode_.load();
-    rklog::logInfo(
+    vflog::logInfo(
         "Engine",
         "updateRecognitionThrottle",
         rk_accel::formatSelfCheckLine({
@@ -591,12 +592,12 @@ bool Engine::initCommon(const std::string& cascadePath, const std::string& stora
     this->storagePath_ = base + "cache/";
 
     if (!Storage::ensureDirectory(this->storagePath_)) {
-        rklog::logError("Engine", __func__, "Failed to init storage: " + rklog::basenameForLog(this->storagePath_));
+        vflog::logError("Engine", __func__, "Failed to init storage: " + vflog::basenameForLog(this->storagePath_));
         return false;
     }
-    Storage::cleanupOldData(this->storagePath_, rk_core::config::OFFLINE_CACHE_DAYS);
+    Storage::cleanupOldData(this->storagePath_, vf_core::config::OFFLINE_CACHE_DAYS);
     if (!bioAuth_->initialize(cascadePath)) {
-        rklog::logError("Engine", __func__, "Failed to init BioAuth with cascade: " + rklog::basenameForLog(cascadePath));
+        vflog::logError("Engine", __func__, "Failed to init BioAuth with cascade: " + vflog::basenameForLog(cascadePath));
         return false;
     }
     // 安装后的工作目录通常没有 tests/metrics；与其他运行数据一起使用应用私有存储。
@@ -604,7 +605,7 @@ bool Engine::initCommon(const std::string& cascadePath, const std::string& stora
     if (Storage::ensureDirectory(metricsDirectory)) {
         perfReporter_ = std::make_unique<pipeline::PerfReporter>(metricsDirectory);
     } else {
-        rklog::logWarn("Engine", __func__, "性能CSV目录不可用，保留标准输出统计");
+        vflog::logWarn("Engine", __func__, "性能CSV目录不可用，保留标准输出统计");
     }
     return true;
 }
@@ -612,18 +613,18 @@ bool Engine::initCommon(const std::string& cascadePath, const std::string& stora
 bool Engine::initialize(int cameraId, const std::string& cascadePath, const std::string& storagePath) {
     std::lock_guard<std::mutex> lock(initMu_);
     if (initialized_.load()) {
-        rklog::logWarn("Engine", __func__, "Engine 已经初始化，跳过重复调用");
+        vflog::logWarn("Engine", __func__, "Engine 已经初始化，跳过重复调用");
         return true;
     }
     if (!initCommon(cascadePath, storagePath)) return false;
     if (cameraId >= 0) {
         if (initCancelRequested_.load()) return false;
         if (!videoManager_->open(cameraId)) {
-            rklog::logError("Engine", __func__, "Failed to open camera " + std::to_string(cameraId));
+            vflog::logError("Engine", __func__, "Failed to open camera " + std::to_string(cameraId));
             return false;
         }
     } else {
-        rklog::logInfo("Engine", __func__, "cameraId<0：跳过 VideoManager 相机打开（预期用于外部帧输入）");
+        vflog::logInfo("Engine", __func__, "cameraId<0：跳过 VideoManager 相机打开（预期用于外部帧输入）");
     }
     performAccelSelfCheck();
     initialized_.store(true);
@@ -633,18 +634,18 @@ bool Engine::initialize(int cameraId, const std::string& cascadePath, const std:
 bool Engine::initialize(const std::string& filePath, const std::string& cascadePath, const std::string& storagePath) {
     std::lock_guard<std::mutex> lock(initMu_);
     if (initialized_.load()) {
-        rklog::logWarn("Engine", __func__, "Engine 已经初始化，跳过重复调用");
+        vflog::logWarn("Engine", __func__, "Engine 已经初始化，跳过重复调用");
         return true;
     }
     if (!initCommon(cascadePath, storagePath)) return false;
     if (initCancelRequested_.load()) return false;
     if (filePath.empty()) {
-        rklog::logError("Engine", __func__, "Failed to open mock file: empty path");
+        vflog::logError("Engine", __func__, "Failed to open mock file: empty path");
         return false;
     }
     if (!videoManager_->open(filePath)) {
         // S-SEC-B07-002：mock 文件路径可能是含 userinfo 的 URL，日志输出前脱敏
-        rklog::logError("Engine", __func__, "Failed to open mock file reason=" + videoManager_->getLastMockRejectReason());
+        vflog::logError("Engine", __func__, "Failed to open mock file reason=" + videoManager_->getLastMockRejectReason());
         return false;
     }
     if (initCancelRequested_.load()) {
@@ -696,7 +697,7 @@ void Engine::run() {
     auto backoffOnError = [&]() {
         if (++consecutiveErrors >= kErrorBackoffThreshold) {
             if (consecutiveErrors == kErrorBackoffThreshold) {
-                rklog::logWarn("Engine", "run",
+                vflog::logWarn("Engine", "run",
                     "连续异常退避: 连续 " + std::to_string(kErrorBackoffThreshold) +
                     " 次异常，此后每次异常间 sleep " + std::to_string(kErrorBackoffSleepMs) + "ms");
             }
@@ -704,7 +705,7 @@ void Engine::run() {
         }
     };
 
-    rklog::logInfo("Engine", "run", "Engine started.");
+    vflog::logInfo("Engine", "run", "Engine started.");
 
     if (externalInput_) externalInput_->reopen();
     while (isRunning_) {
@@ -728,7 +729,7 @@ void Engine::run() {
                         decodeMs = 0.0;  // 外部帧不计解码耗时
                         processed = true;
                     } else {
-                        rklog::logWarn("Engine", __func__, "外部帧转换失败: " + err + " / " + ef.brief());
+                        vflog::logWarn("Engine", __func__, "外部帧转换失败: " + err + " / " + ef.brief());
                     }
                 }
             }
@@ -768,10 +769,10 @@ void Engine::run() {
                 break;
             }
         } catch (const std::exception& e) {
-            rklog::logError("Engine", __func__, "处理循环异常被捕获: " + std::string(e.what()));
+            vflog::logError("Engine", __func__, "处理循环异常被捕获: " + std::string(e.what()));
             backoffOnError();
         } catch (...) {
-            rklog::logError("Engine", __func__, "处理循环未知异常被捕获");
+            vflog::logError("Engine", __func__, "处理循环未知异常被捕获");
             backoffOnError();
         }
     }
@@ -876,7 +877,7 @@ bool Engine::setRealtimePipeline(std::shared_ptr<RealtimeFacePipeline> pipeline)
     }
     trackLock.unlock();
     performAccelSelfCheck();
-    rklog::logInfo("Engine", __func__,
+    vflog::logInfo("Engine", __func__,
                    std::string("实时推理管线") + (enabled ? "已注入/启用" : "已清除，回退兼容路径") +
                    (changed ? "" : "（同对象重复注入，幂等跳过撤销）"));
     return true;
@@ -906,9 +907,9 @@ void Engine::setRealtimeReason(const std::string& reason) {
     }
     // 仅在状态变化时记录：模型缺失等失败 reason 显式可观测（任务12 禁止静默）。
     if (!reason.empty() && reason != "ok") {
-        rklog::logWarn("Engine", __func__, "实时路径 reason=" + reason);
+        vflog::logWarn("Engine", __func__, "实时路径 reason=" + reason);
     } else if (reason == "ok" && !prev.empty()) {
-        rklog::logInfo("Engine", __func__, "实时路径恢复 ok（此前 reason=" + prev + "）");
+        vflog::logInfo("Engine", __func__, "实时路径恢复 ok（此前 reason=" + prev + "）");
     }
 }
 
@@ -928,7 +929,7 @@ void Engine::noteEmbedError(const char* site, const std::string& err) {
         if (!embedErrLimiter_.tryAcquire(steadyNowMs())) return;
     }
     // 锁外记录：不持锁做 I/O。
-    rklog::logWarn("Engine", site, "人脸特征路径失败 err=" + err);
+    vflog::logWarn("Engine", site, "人脸特征路径失败 err=" + err);
 }
 
 bool Engine::applyGalleryUpdate(std::shared_ptr<const FaceSearchLinearIndex> gallery,
@@ -966,7 +967,7 @@ bool Engine::applyGalleryUpdate(std::shared_ptr<const FaceSearchLinearIndex> gal
         revokeTrackIdentitiesLocked(keepIds);
     }
     // 仅记录条目数与有效身份数，绝不含身份/模板内容（安全红线）。
-    rklog::logInfo("Engine", __func__,
+    vflog::logInfo("Engine", __func__,
                    "实时图库覆盖已更新并精准撤销身份 count=" + std::to_string(count) +
                    " keep=" + std::to_string(keepIds.size()));
     return true;
@@ -1484,8 +1485,8 @@ void Engine::assignRealtimeIdentities(const cv::Mat& frame,
 }
 
 bool Engine::preprocessFrame(const cv::Mat& frame) {
-    if (frame.cols != rk_core::config::FRAME_WIDTH || frame.rows != rk_core::config::FRAME_HEIGHT) {
-        cv::resize(frame, processedFrame_, cv::Size(rk_core::config::FRAME_WIDTH, rk_core::config::FRAME_HEIGHT),
+    if (frame.cols != vf_core::config::FRAME_WIDTH || frame.rows != vf_core::config::FRAME_HEIGHT) {
+        cv::resize(frame, processedFrame_, cv::Size(vf_core::config::FRAME_WIDTH, vf_core::config::FRAME_HEIGHT),
                    0.0, 0.0, cv::INTER_AREA);
     } else {
         processedFrame_ = frame;
@@ -1566,9 +1567,9 @@ void Engine::renderResults() {
         snapshotIdentityVer = identityVersion_.load(std::memory_order_acquire);
     }
     // 测试接缝：在「快照拷贝后、发布前」窗口内可插入受控同步。生产构建**不定义**
-    // RK_ENABLE_TEST_SEAMS → 无此调用、无虚函数、无 vptr（零开销）；仅 core_gtest_tests 定义该宏
+    // VF_ENABLE_TEST_SEAMS → 无此调用、无虚函数、无 vptr（零开销）；仅 core_gtest_tests 定义该宏
     //（其编译 test_engine.cpp 的 BarrierEngine 覆写此钩子）。
-#if defined(RK_ENABLE_TEST_SEAMS)
+#if defined(VF_ENABLE_TEST_SEAMS)
     onBeforeRenderPublish();
 #endif
 
@@ -1599,7 +1600,7 @@ void Engine::renderResults() {
         // 任何代码**，标记在门之前构造其实等价——**不要**把这里的顺序当作某个真实窗口的屏障
         //（A1 审计指出先前的注释作了一条不承重的「构造顺序 ⇒ 反向析构」论证）。
         IdentityEmitGateScope emitScope;
-#if defined(RK_ENABLE_TEST_SEAMS)
+#if defined(VF_ENABLE_TEST_SEAMS)
         // 测试接缝：钉在发射临界区内（见 onBeforePublishLocked 注释）。
         onBeforePublishLocked();
 #endif
@@ -1652,7 +1653,7 @@ void Engine::stop() {
 void Engine::setMode(MonitoringMode mode) {
     RKLOG_ENTER("Engine");
     currentMode_ = mode;
-    rklog::logInfo("Engine", "setMode",
+    vflog::logInfo("Engine", "setMode",
         std::string("Switched to mode: ") + (mode == MonitoringMode::CONTINUOUS ? "Continuous" : "Motion"));
 }
 
@@ -1662,7 +1663,7 @@ void Engine::setExternalInputEnabled(bool enabled) {
     if (externalInput_ && !enabled) {
         externalInput_->clear();
     }
-    rklog::logInfo("Engine", __func__, std::string("外部帧输入通道 ") + (enabled ? "已启用" : "已禁用"));
+    vflog::logInfo("Engine", __func__, std::string("外部帧输入通道 ") + (enabled ? "已启用" : "已禁用"));
 }
 
 void Engine::configureExternalInput(FrameBackpressureMode mode, std::size_t capacity) {
@@ -1671,7 +1672,7 @@ void Engine::configureExternalInput(FrameBackpressureMode mode, std::size_t capa
         externalInput_ = std::make_unique<FrameInputChannel>();
     }
     externalInput_->configure(mode, capacity);
-    rklog::logInfo("Engine", __func__, "外部帧背压配置: mode=" + std::to_string(static_cast<int>(mode)) +
+    vflog::logInfo("Engine", __func__, "外部帧背压配置: mode=" + std::to_string(static_cast<int>(mode)) +
         " capacity=" + std::to_string(externalInput_->capacity()));
 }
 
@@ -1801,7 +1802,7 @@ std::vector<rk_accel::AccelContractStatus> Engine::accelerationStatuses() const 
     const std::string embedder = snapshot && snapshot->embedder ? snapshot->embedder->name() : "none";
     const bool ncnnBackend = detector.find("ncnn") != std::string::npos || embedder.find("ncnn") != std::string::npos;
     const bool ncnnRequested = pipeline && (!snapshot || ncnnBackend);
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     const bool ncnnEffective = ncnnBackend && snapshot && snapshot->requested && snapshot->effective &&
         snapshot->reason == "ok" && snapshot->detector && snapshot->embedder;
     const std::string ncnnReason = ncnnEffective ? "ok" :
@@ -1818,7 +1819,7 @@ std::vector<rk_accel::AccelContractStatus> Engine::accelerationStatuses() const 
     const bool mppEffective = mppRequested && videoManager_->mppEffective();
 #if defined(_WIN32)
     const std::string mppReason = "unsupported_platform";
-#elif defined(RK_HAVE_MPP) && RK_HAVE_MPP
+#elif defined(VF_HAVE_MPP) && VF_HAVE_MPP
     const std::string mppReason = mppEffective ? "ok" : (mppRequested ? "runtime_init_failed" : "build_disabled");
 #else
     const std::string mppReason = mppRequested ? "missing_dependency" : "build_disabled";
@@ -1826,15 +1827,15 @@ std::vector<rk_accel::AccelContractStatus> Engine::accelerationStatuses() const 
     statuses.push_back({"mpp", mppRequested, mppEffective, mppReason,
         "decoded_frames=" + std::to_string(videoManager_ ? videoManager_->mppDecodedFrames() : 0)});
 
-    const bool qualcommRequested = getEnvBool("RK_USE_QUALCOMM");
-#if defined(RK_HAVE_QUALCOMM) && RK_HAVE_QUALCOMM
+    const bool qualcommRequested = getEnvBoolCompat("VF_USE_QUALCOMM", "RK_USE_QUALCOMM");
+#if defined(VF_HAVE_QUALCOMM) && VF_HAVE_QUALCOMM
     const std::string qualcommReason = qualcommRequested ? "runtime_init_failed" : "build_disabled";
 #else
     const std::string qualcommReason = qualcommRequested ? "missing_dependency" : "build_disabled";
 #endif
     statuses.push_back({"qualcomm", qualcommRequested, false, qualcommReason, "runtime_backend=not_implemented"});
 
-    const bool oclRequested = getEnvBool("RK_USE_OPENCL");
+    const bool oclRequested = getEnvBoolCompat("VF_USE_OPENCL", "RK_USE_OPENCL");
     const bool oclEffective = cv::ocl::useOpenCL();
     const bool oclHave = cv::ocl::haveOpenCL();
     std::string oclEvidence = "useOpenCL=" + std::to_string(oclEffective) +
@@ -1844,17 +1845,17 @@ std::vector<rk_accel::AccelContractStatus> Engine::accelerationStatuses() const 
             const cv::ocl::Device device = cv::ocl::Device::getDefault();
             oclEvidence += " device=" + device.name() + " vendor=" + device.vendorName();
         } catch (const std::exception& error) {
-            rklog::logWarn("Engine", "performAccelSelfCheck", "OpenCL device info 获取异常: " + std::string(error.what()));
+            vflog::logWarn("Engine", "performAccelSelfCheck", "OpenCL device info 获取异常: " + std::string(error.what()));
         } catch (...) {
-            rklog::logWarn("Engine", "performAccelSelfCheck", "OpenCL device info 获取异常 (unknown)");
+            vflog::logWarn("Engine", "performAccelSelfCheck", "OpenCL device info 获取异常 (unknown)");
         }
     }
     statuses.push_back({"opencl", oclRequested, oclEffective,
         oclEffective ? "ok" : (oclRequested ? "missing_dependency" : "build_disabled"),
         oclEvidence});
 
-    const bool libyuvRequested = getEnvBool("RK_USE_LIBYUV");
-#if defined(RK_HAVE_LIBYUV) && RK_HAVE_LIBYUV
+    const bool libyuvRequested = getEnvBoolCompat("VF_USE_LIBYUV", "RK_USE_LIBYUV");
+#if defined(VF_HAVE_LIBYUV) && VF_HAVE_LIBYUV
     const bool libyuvEffective = libyuvRequested && isRunning_.load() && externalInputEnabled_.load() && libyuvLastEffective_.load();
     const std::string libyuvReason = libyuvEffective ? "ok" : (libyuvRequested ? "unsupported_input" : "build_disabled");
 #else

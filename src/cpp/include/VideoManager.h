@@ -19,7 +19,7 @@
 
 class MppDecoder;
 
-namespace rk_core {
+namespace vf_core {
 
 class VideoManager {
 public:
@@ -163,4 +163,4 @@ private:
     mutable std::mutex mockMetaMutex_;
 };
 
-} // namespace rk_core
+} // namespace vf_core

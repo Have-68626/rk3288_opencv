@@ -16,7 +16,7 @@
 namespace cv { class Mat; }
 #endif
 
-namespace rk_core {
+namespace vf_core {
 
 class Storage {
 public:
@@ -59,4 +59,4 @@ public:
     static bool hasEnoughSpace(const std::string& path, size_t minBytes = 1024 * 1024 * 50);
 };
 
-} // namespace rk_core
+} // namespace vf_core

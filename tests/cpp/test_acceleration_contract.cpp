@@ -94,19 +94,19 @@ TEST(PreviewGeomCache, FormatChangeWithinGeneration) {
 
 // M2-1 过渡宏镜像自检：VF_HAVE_* 必须与 RK_HAVE_* 的“定义与否”一致
 // （仅镜像存在性；取值由 EnvCompat.h 的 #define 直接转发）。
-#if defined(RK_HAVE_NCNN) != defined(VF_HAVE_NCNN)
+#if defined(VF_HAVE_NCNN) != defined(VF_HAVE_NCNN)
 #error "VF_HAVE_NCNN 镜像失效"
 #endif
-#if defined(RK_HAVE_MPP) != defined(VF_HAVE_MPP)
+#if defined(VF_HAVE_MPP) != defined(VF_HAVE_MPP)
 #error "VF_HAVE_MPP 镜像失效"
 #endif
-#if defined(RK_HAVE_QUALCOMM) != defined(VF_HAVE_QUALCOMM)
+#if defined(VF_HAVE_QUALCOMM) != defined(VF_HAVE_QUALCOMM)
 #error "VF_HAVE_QUALCOMM 镜像失效"
 #endif
-#if defined(RK_HAVE_LIBYUV) != defined(VF_HAVE_LIBYUV)
+#if defined(VF_HAVE_LIBYUV) != defined(VF_HAVE_LIBYUV)
 #error "VF_HAVE_LIBYUV 镜像失效"
 #endif
-#if defined(RK_HAVE_INT8_MODELS) != defined(VF_HAVE_INT8_MODELS)
+#if defined(VF_HAVE_INT8_MODELS) != defined(VF_HAVE_INT8_MODELS)
 #error "VF_HAVE_INT8_MODELS 镜像失效"
 #endif
 

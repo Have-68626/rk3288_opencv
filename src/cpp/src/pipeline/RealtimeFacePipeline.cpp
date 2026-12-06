@@ -19,12 +19,12 @@
 #include "Embedder.h"
 #include "FaceDetector.h"
 #include "adapters/ArcFaceAdapter.h"
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 #include "adapters/ScrfdNcnnAdapter.h"
 #endif
 #endif
 
-namespace rk_core {
+namespace vf_core {
 
 namespace {
 
@@ -136,7 +136,7 @@ std::string reasonFromVerifyError(const std::string& err) {
 
 #if !defined(RK_SKIP_OPENCV)
 
-// 桥接 rk_core::Embedder → IRealtimeEmbedder（生产识别句柄）。
+// 桥接 vf_core::Embedder → IRealtimeEmbedder（生产识别句柄）。
 class EmbedderRealtimeAdapter final : public IRealtimeEmbedder {
 public:
     explicit EmbedderRealtimeAdapter(std::shared_ptr<Embedder> inner) : inner_(std::move(inner)) {}
@@ -157,7 +157,7 @@ private:
     std::shared_ptr<Embedder> inner_;
 };
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 // 桥接 ScrfdNcnnAdapter（FaceDetector）→ IRealtimeDetector（生产检测句柄）。
 // RealtimeFaceBox 有意不复用 FaceDetection，避免头文件引入 cv::Point2f。
 class ScrfdRealtimeAdapter final : public IRealtimeDetector {
@@ -189,7 +189,7 @@ public:
 private:
     std::shared_ptr<ScrfdNcnnAdapter> inner_;
 };
-#endif  // RK_HAVE_NCNN
+#endif  // VF_HAVE_NCNN
 
 #endif  // !RK_SKIP_OPENCV
 
@@ -205,7 +205,7 @@ private:
 //        `!defined(RK_SKIP_OPENCV)` 为假；
 //      · job `windows` 的 CMake configure 只传 OPENCV_ROOT / OPENCV_CONTRIB_ROOT /
 //        BUILD_LIST，**未传 `-DRK_ENABLE_NCNN=ON`**，而该选项默认 OFF（CMakeLists.txt）⇒
-//        `RK_HAVE_NCNN=0` ⇒ 命中 `RK_HAVE_NCNN` 为假。
+//        `VF_HAVE_NCNN=0` ⇒ 命中 `VF_HAVE_NCNN` 为假。
 //    又因两个 `load*` 钩子只被本函数（默认构造函数）与 bridge_runtime.cpp 的生产装配
 //    引用，**无任何测试调用默认钩子的这两个 lambda**（测试一律注入自定义钩子）。
 //    ⇒ 「manifest → SCRFD/ArcFace 装配」这段真实接线在 CI 内**零覆盖**。
@@ -224,7 +224,7 @@ RealtimePipelineHooks makeDefaultRealtimePipelineHooks() {
     // （节点名/decodeMode/anchorsPerPos/outputLayout/阈值）接入运行路径。
     h.loadDetector = [](const FaceRuntimeProfile& profile, const std::string& baseDir,
                         std::string& err) -> std::shared_ptr<IRealtimeDetector> {
-#if !defined(RK_SKIP_OPENCV) && defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if !defined(RK_SKIP_OPENCV) && defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
         const std::string paramPath =
             (std::filesystem::path(baseDir) / profile.detectorParam.relativePath).string();
         const std::string binPath =
@@ -272,7 +272,7 @@ RealtimePipelineHooks makeDefaultRealtimePipelineHooks() {
     // load/推理失败（自检通不过 → 管线无法发布）。
     h.loadEmbedder = [](const FaceRuntimeProfile& profile, const std::string& baseDir,
                         std::string& err) -> std::shared_ptr<IRealtimeEmbedder> {
-#if !defined(RK_SKIP_OPENCV) && defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if !defined(RK_SKIP_OPENCV) && defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
         const std::string paramPath =
             (std::filesystem::path(baseDir) / profile.embedderParam.relativePath).string();
         // 缺口2：与检测侧 loadDetector 对称 —— 检测侧同时消费 detectorParam + detectorBin 并把
@@ -630,4 +630,4 @@ bool RealtimeFacePipeline::embed(const cv::Mat& alignedFaceBgr, std::vector<floa
     return snap->embedder->embed(alignedFaceBgr, out, err);
 }
 
-}  // namespace rk_core
+}  // namespace vf_core

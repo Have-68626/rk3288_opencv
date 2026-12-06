@@ -10,7 +10,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace rk_core::internal {
+namespace vf_core::internal {
 
 struct DnnSsdDetectorCore::Impl {
     DnnSsdDetectorConfig cfg{};
@@ -70,15 +70,15 @@ bool DnnSsdDetectorCore::initialize(const DnnSsdDetectorConfig& cfg, std::string
         return false;
     }
 
-    std::string hash = rk_wcfr::calculateSHA256(impl_->cfg.modelPath);
+    std::string hash = vf_core::calculateSHA256(impl_->cfg.modelPath);
     if (hash.empty()) {
-        rklog::logError("DnnSsdFaceDetector", __func__,
-                        "Failed to read DNN model: " + rklog::basenameForLog(impl_->cfg.modelPath.string()));
-        rklog::logError("DnnSsdFaceDetector", __func__,
+        vflog::logError("DnnSsdFaceDetector", __func__,
+                        "Failed to read DNN model: " + vflog::basenameForLog(impl_->cfg.modelPath.string()));
+        vflog::logError("DnnSsdFaceDetector", __func__,
                         "Please download the model and place it in the correct directory.");
     } else {
-        rklog::logInfo("DnnSsdFaceDetector", __func__,
-                       "Loaded DNN model: " + rklog::basenameForLog(impl_->cfg.modelPath.string()) + " | SHA256: " + hash);
+        vflog::logInfo("DnnSsdFaceDetector", __func__,
+                       "Loaded DNN model: " + vflog::basenameForLog(impl_->cfg.modelPath.string()) + " | SHA256: " + hash);
     }
 
     try {
@@ -141,4 +141,4 @@ std::vector<DnnSsdDetection> DnnSsdDetectorCore::detect(const cv::Mat& bgr, doub
     return Impl::parseSsdOutput(out, bgr.cols, bgr.rows, impl_->cfg.confThreshold);
 }
 
-}  // namespace rk_core::internal
+}  // namespace vf_core::internal

@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
 class ncnn_net_holder;  // 前向声明，隐藏 ncnn 头（RK_SKIP_OPENCV 构建无 ncnn）
 #endif
 
@@ -55,7 +55,7 @@ struct ScrfdNcnnConfig {
 };
 
 /**
- * ncnn SCRFD 适配器（rk_core::FaceDetector 实现）。
+ * ncnn SCRFD 适配器（vf_core::FaceDetector 实现）。
  *
  * - 未编译 ncnn → load 返回 err="build_disabled"；
  * - 模型文件缺失 → err="missing_model"；
@@ -121,9 +121,9 @@ private:
     ScrfdNcnnConfig cfg_;
     bool loaded_ = false;
     bool effective_ = false;
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     std::unique_ptr<ncnn_net_holder> ncnn_;
 #endif
 };
 
-}  // namespace rk_core
+}  // namespace vf_core

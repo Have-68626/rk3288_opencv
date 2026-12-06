@@ -3,7 +3,7 @@
 #include "NativeLog.h"
 #include "NcnnParamGuard.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <filesystem>
 
@@ -31,7 +31,7 @@ bool MobileFaceNetAdapter::load(const std::string& modelPath, std::string& err) 
         loaded_ = false;
     }
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     std::string paramPath;
     std::string binPath;
     std::string ext = std::filesystem::path(modelPath).extension().string();
@@ -51,7 +51,7 @@ bool MobileFaceNetAdapter::load(const std::string& modelPath, std::string& err) 
     // S-SEC-B10-001：ncnn 20260113 受 CVE-2026-50144（.param 负 id 越界堆写）影响，
     // 前置文本校验拒绝恶意 .param，再交给 ncnn 解析（镜像上游修复语义）
     std::string paramErr;
-    if (!rk_core::validateNcnnParamFile(paramPath.c_str(), paramErr)) {
+    if (!vf_core::validateNcnnParamFile(paramPath.c_str(), paramErr)) {
         err = "mobilefacenet: param 被拒绝: " + paramErr;
         return false;
     }
@@ -73,11 +73,11 @@ bool MobileFaceNetAdapter::load(const std::string& modelPath, std::string& err) 
         currentName_ = "mobilefacenet_ncnn";
         loaded_ = true;
     }
-    rklog::logInfo("MobileFaceNetAdapter", "load", "Loaded ncnn model: " + paramPath);
+    vflog::logInfo("MobileFaceNetAdapter", "load", "Loaded ncnn model: " + paramPath);
     return true;
 #else
     (void)modelPath;
-    err = "mobilefacenet: ncnn not available (RK_HAVE_NCNN=0)";
+    err = "mobilefacenet: ncnn not available (VF_HAVE_NCNN=0)";
     return false;
 #endif
 }
@@ -99,7 +99,7 @@ std::optional<std::vector<float>> MobileFaceNetAdapter::embed(const cv::Mat& ali
         expected = expectedDim_;
     }
 
-#if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
     cv::Mat resized;
     cv::resize(alignedFaceBgr, resized, cv::Size(inputW_, inputH_), 0, 0, cv::INTER_LINEAR);
 
@@ -172,7 +172,7 @@ std::optional<std::vector<float>> MobileFaceNetAdapter::embed(const cv::Mat& ali
     (void)inName;
     (void)outName;
     (void)expected;
-    err = "mobilefacenet: ncnn not available (RK_HAVE_NCNN=0)";
+    err = "mobilefacenet: ncnn not available (VF_HAVE_NCNN=0)";
     return std::nullopt;
 #endif
 }

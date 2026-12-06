@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace rk_core {
+namespace vf_core {
 namespace gallery_detail {
 
 inline bool readFileBytes(const std::filesystem::path& p,
@@ -146,4 +146,4 @@ inline bool loadGalleryDir(const std::string& dir,
     return true;
 }
 
-}  // namespace rk_core
+}  // namespace vf_core

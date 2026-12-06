@@ -42,7 +42,7 @@ TEST(FileHash, KnownContent) {
 
     // SHA256 of "hello world"
     std::string expected = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
-    std::string actual = rk_wcfr::calculateSHA256(tempPath);
+    std::string actual = vf_core::calculateSHA256(tempPath);
 
     EXPECT_EQ(actual, expected);
 }
@@ -59,7 +59,7 @@ TEST(FileHash, EmptyFile) {
 
     // SHA256 of empty string
     std::string expected = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-    std::string actual = rk_wcfr::calculateSHA256(tempPath);
+    std::string actual = vf_core::calculateSHA256(tempPath);
 
     EXPECT_EQ(actual, expected);
 }
@@ -72,7 +72,7 @@ TEST(FileHash, InvalidPath) {
         std::filesystem::remove(invalidPath);
     }
 
-    std::string actual = rk_wcfr::calculateSHA256(invalidPath);
+    std::string actual = vf_core::calculateSHA256(invalidPath);
 
     EXPECT_EQ(actual, "");
 }
@@ -107,7 +107,7 @@ TEST(FileHash, BoundaryLengths) {
             }
         }
 
-        std::string actual = rk_wcfr::calculateSHA256(tempPath);
+        std::string actual = vf_core::calculateSHA256(tempPath);
         EXPECT_EQ(actual, c.digest) << "size=" << c.size;
     }
 }

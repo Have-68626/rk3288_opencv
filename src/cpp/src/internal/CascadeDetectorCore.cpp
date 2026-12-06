@@ -4,7 +4,7 @@
 
 #include <opencv2/imgproc.hpp>
 
-namespace rk_core::internal {
+namespace vf_core::internal {
 
 bool CascadeDetectorCore::loadCascade(const std::string& cascadePath) {
     std::lock_guard<std::mutex> lock(mu_);
@@ -26,4 +26,4 @@ std::vector<cv::Rect> CascadeDetectorCore::detect(const cv::Mat& bgr, int minFac
     return faces;
 }
 
-}  // namespace rk_core::internal
+}  // namespace vf_core::internal

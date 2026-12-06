@@ -1,8 +1,10 @@
 #pragma once
 
+#include "NamespaceCompat.h"
+
 #include <cstdio>
 
-namespace rk_core {
+namespace vf_core {
 
 // Task 1.3b（P-CPP-03）：std::FILE* 的 RAII 守卫。
 // 禁用拷贝、支持移动；析构与 reset 关闭非空句柄，避免裸 fopen/fclose 配对遗漏。
@@ -44,4 +46,4 @@ private:
     std::FILE* fp_ = nullptr;
 };
 
-}  // namespace rk_core
+}  // namespace vf_core
