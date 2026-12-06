@@ -229,11 +229,11 @@ set(RK_FACE_INFER_CORE_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/src/VideoManager.cpp
 )
 
-# 跨平台 bridge 文件（位于 src/win/ 但被 Android 使用）
+# 跨平台 bridge 文件（位于 src/service/ 但被 Android 使用）
 set(RK_WIN_BRIDGE_SOURCES
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/win/src/FaceDetector.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/win/src/LbphEmbedder.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/win/src/DnnSsdFaceDetector.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/service/src/FaceDetector.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/service/src/LbphEmbedder.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/service/src/DnnSsdFaceDetector.cpp
 )
 
 # Adapter 文件
@@ -381,7 +381,7 @@ windows:
   if: github.event_name == 'pull_request' || github.event_name == 'push'
   # 不再限于 Windows 关键词；改用路径过滤避免不必要的触发
   paths:
-    - 'src/win/**'
+    - 'src/service/**'
     - 'CMakeLists.txt'
     - '.github/workflows/ci.yml'
 ```
@@ -580,7 +580,7 @@ git commit -m "fix(jni): nativeInferFaceFromImage 添加 try/catch 保护（P0.5
 ### Task 3.1: FramePipeline 花括号修复
 
 **Files:**
-- Modify: `src/win/src/FramePipeline.cpp`
+- Modify: `src/service/src/FramePipeline.cpp`
 
 - [ ] **Step 1: 检查并补全 57-59 行花括号**
 
@@ -596,13 +596,13 @@ if (!logger_.open(...)) {
 
 ```bash
 # 用编译器警告检查
-g++ -fsyntax-only -Wall -Wextra src/win/src/FramePipeline.cpp 2>&1 | grep -i "brace\|missing\|expected"
+g++ -fsyntax-only -Wall -Wextra src/service/src/FramePipeline.cpp 2>&1 | grep -i "brace\|missing\|expected"
 ```
 
 - [ ] **Step 3: 提交**
 
 ```bash
-git add src/win/src/FramePipeline.cpp
+git add src/service/src/FramePipeline.cpp
 git commit -m "fix: FramePipeline.cpp 花括号缺陷修复（P0.2）"
 ```
 

@@ -246,10 +246,10 @@ as_of=2026-12-04
 |---|---|---|
 | `../web/README.md` | living | Web SPA 构建、测试与产物路径 |
 | `../tests/fixtures/rtmp/README.md` | living | Android RTMP 合成边界行为测试、精准变异与验收范围 |
-| `../src/win/third_party/civetweb/LEDGER.md` | living | CivetWeb 供应链台账 |
+| `../src/service/third_party/civetweb/LEDGER.md` | living | CivetWeb 供应链台账 |
 | `../deps/qualcomm_snpe/README.md` | — | 第三方依赖说明（**豁免**元数据要求） |
 | `../deps/rk_mpp/README.md` | — | 第三方依赖说明（**豁免**元数据要求） |
-| `../src/win/third_party/civetweb/LICENSE.md` | — | 第三方许可证（**豁免**元数据要求） |
+| `../src/service/third_party/civetweb/LICENSE.md` | — | 第三方许可证（**豁免**元数据要求） |
 
 ## 工具配置（豁免元数据要求）
 

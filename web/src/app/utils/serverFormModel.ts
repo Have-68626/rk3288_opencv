@@ -16,7 +16,7 @@ import { diffPatch } from './diffPatch'
 export type ServerFormModel = Omit<ServerSettingsDoc, 'schemaVersion' | '_error'>
 
 // ServerSettingsDoc 的段名清单，顺序与后端 buildSettingsJson
-//   （src/win/src/WinJsonConfig.cpp 的 toSettingsDocObject）写入顺序一致。
+//   （src/service/src/WinJsonConfig.cpp 的 toSettingsDocObject）写入顺序一致。
 // 用途：文档健全性判据（见 isSettingsDocComplete）。
 export const SETTINGS_SECTIONS = [
   'camera',
@@ -45,14 +45,14 @@ export function isSettingsDocComplete(doc: ServerSettingsDoc | undefined): boole
   return SETTINGS_SECTIONS.every((section) => doc[section] != null)
 }
 
-// 后端脱敏哨兵（src/win/src/WinJsonConfig.cpp 的 kMaskedSentinel）：GET **与 PUT** 的响应体都经
+// 后端脱敏哨兵（src/service/src/WinJsonConfig.cpp 的 kMaskedSentinel）：GET **与 PUT** 的响应体都经
 //   WinJsonConfigStore::currentRedactedJsonPretty（redacted=true，见 JsonEndpointHandlers 的
 //   handleGetSettings / handlePutSettings）⇒ 前端从任意一侧拿到的 poster.postUrl 都是该字面量，
 //   前端据此判断"看到的是掩码而非真值"（生产路径下 masked 因此恒为 true）。
 const MASKED_SENTINEL = '***'
 
 // 把后端文档映射为表单模型。
-// ⚠️ 兜底默认值与 src/win/include/rk_win/WinConfig.h 的 AppConfig 成员初始化值**并非整体一致**：
+// ⚠️ 兜底默认值与 src/service/include/vf_service/WinConfig.h 的 AppConfig 成员初始化值**并非整体一致**：
 //   旧措辞称"除路径字段外一致"，不成立——例外是**成类**的，按本函数的两种写法划分：
 //   · 字符串字段一律 `String(… ?? '')` ⇒ 凡 AppConfig 里默认**非空**的字符串都退化为空串
 //     （model 段的 detection / recognition / backend / detectorBackend / recognitionBackend，

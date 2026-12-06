@@ -52,7 +52,7 @@ import { ServiceNetworkSection } from './settings/ServiceNetworkSection'
 //   width / height / fps，不写。
 //
 // 后端本来就把**每一段**都列为 settings 的对外字段（docs/windows-web-spa/openapi.yaml 与
-//   config.schema.json，以及与之一一对应的 src/win/src/JsonSchemaValidator.cpp 的
+//   config.schema.json，以及与之一一对应的 src/service/src/JsonSchemaValidator.cpp 的
 //   buildSettingsDocSchema）。本表单只是前端**便利层**：PUT /api/v1/settings 从不因
 //   「某段没在本表单建模」而拒绝任何一段。
 //
@@ -63,7 +63,7 @@ import { ServiceNetworkSection } from './settings/ServiceNetworkSection'
 // 值域：各 InputNumber 的 min/max 是**手工镜像**，镜像对象不止一份（见下 ①–③）；
 //   各 section 组件里的 min/max 是其中**唯一没人替它把关**的一份。改任一处值域，都必须把下列三处与
 //   对应控件一同改：
-//   ① **事实源** —— src/win/src/JsonSchemaValidator.cpp 的 buildSettingsDocSchema（PUT 时真正判 400 的
+//   ① **事实源** —— src/service/src/JsonSchemaValidator.cpp 的 buildSettingsDocSchema（PUT 时真正判 400 的
 //      运行时 schema；见 WinJsonConfig.cpp 的 updateFromJsonBody 里那句 JsonSchemaValidator::validate）；
 //   ② docs/windows-web-spa/config.schema.json；
 //   ③ docs/windows-web-spa/openapi.yaml（如 CameraSettings 的 width/height/fps）。
@@ -74,7 +74,7 @@ import { ServiceNetworkSection } from './settings/ServiceNetworkSection'
 //   ⚠️ 真正的残余缺口是**各 section 组件这一份**：UI 自己的 min/max 不在该用例射程内（它只抽上述三处，
 //   不读 UI）⇒"UI 放行了后端会拒的值（点保存才撞 400）"或"UI 与三处悄悄分叉"仍不会被 CI 拦住，
 //   只能靠人工在改三处时一并改控件。
-// 路径字段（分两档，依据 src/win/src/WinConfig.cpp 的 checkConfigPath 两处调用）：
+// 路径字段（分两档，依据 src/service/src/WinConfig.cpp 的 checkConfigPath 两处调用）：
 //   · **写型**（recognition.databasePath、log.logDir）：PUT 时以 Strict 校验，相对路径含 `..`
 //     段会被 400 拒绝且**整次 PUT 都不生效**；绝对路径被允许（本机既有官方用法）。
 //   · **读型**（recognition.cascadePath / arcFaceModelPath、dnn.modelPath / configPath）：

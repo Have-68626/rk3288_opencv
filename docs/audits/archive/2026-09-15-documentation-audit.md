@@ -129,7 +129,7 @@ as_of=2026-09-15
 
 ### 3.4 时点性文档豁免
 
-新增 `TIMEPOINT_DOC_PATTERNS`，对 `docs/superpowers/`、`docs/research/`、`deps/`、`src/win/third_party/`、`CHANGELOG.md` 与根目录审计快照，不做滞后与路径存在性检查 —— 这些文档按定义就是「某日的快照」，要求它们跟随代码窗口是范畴错误。
+新增 `TIMEPOINT_DOC_PATTERNS`，对 `docs/superpowers/`、`docs/research/`、`deps/`、`src/service/third_party/`、`CHANGELOG.md` 与根目录审计快照，不做滞后与路径存在性检查 —— 这些文档按定义就是「某日的快照」，要求它们跟随代码窗口是范畴错误。
 
 ---
 

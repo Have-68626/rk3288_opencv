@@ -8,7 +8,7 @@ model: inherit
 
 ## 职责与边界
 - 只改 `src/cpp/` 与 `tests/cpp/` 范围内代码（核心算法、Pipeline、JNI 接口）。
-- 不触碰 `src/win/`、`app/`、`web/` —— 需要跨子系统时报告主会话。
+- 不触碰 `src/service/`、`app/`、`web/` —— 需要跨子系统时报告主会话。
 - 入口契约：实时 `Engine::initialize()` / `Engine::run()`；单图 `runFaceInferOnce()`。
 
 ## 构建与测试

@@ -269,7 +269,7 @@ paths:
       summary: 人脸识别结果 SSE 流（版本化路径）
       description: |
         /api/v1/faces/stream 为 /api/faces/stream 的版本化别名，同样由 StreamSessionRunner
-        旁路处理（见 src/win/src/StreamSession.cpp 的 isStreamRequest），事件体同构。
+        旁路处理（见 src/service/src/StreamSession.cpp 的 isStreamRequest），事件体同构。
       responses:
         "200":
           description: SSE 事件流

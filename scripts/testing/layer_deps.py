@@ -1,10 +1,10 @@
-"""契约 6：禁止核心层（src/cpp/）反向包含服务层（rk_win/）头文件。"""
+"""契约 6：禁止核心层（src/cpp/）反向包含服务层（vf_service/）头文件。"""
 from pathlib import Path
 import re
 
 SCAN_ROOT = 'src/cpp'
 SUFFIXES = ('.cc', '.cpp', '.cxx', '.h', '.hpp')
-INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]rk_win/')
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]vf_service/')
 
 
 def strip_comments(text):

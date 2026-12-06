@@ -6,8 +6,8 @@ import sys
 from audit._common import Parser
 from testing.raii import scan
 
-SCAN_ROOTS = ("src/cpp/", "src/win/")
-SKIP_PREFIXES = ("src/win/third_party/",)
+SCAN_ROOTS = ("src/cpp/", "src/service/")
+SKIP_PREFIXES = ("src/service/third_party/",)
 
 
 def main():

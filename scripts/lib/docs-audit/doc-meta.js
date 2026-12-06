@@ -15,15 +15,15 @@ const { safeExec, shouldSkipVersionPath } = require("./version-freshness");
 // 防止清单里再长出指向已删除文件的死条目（历史上有两条根级工作台账已不存在）。
 const DOC_META_EXEMPT_PATTERNS = [
   "deps/",
-  "src/win/third_party/",
+  "src/service/third_party/",
   ".claude/agents/",
 ];
 
 
-// 「例外优先」于整树豁免：`src/win/third_party/**` 整树豁免，但本仓自撰的台账
+// 「例外优先」于整树豁免：`src/service/third_party/**` 整树豁免，但本仓自撰的台账
 // `civetweb/LEDGER.md` 仍需元数据块（docs/DOC_STANDARD.md §1.4 明确点名，type=security）。
 const DOC_META_EXEMPT_UNLESS = [
-  "src/win/third_party/civetweb/LEDGER.md",
+  "src/service/third_party/civetweb/LEDGER.md",
 ];
 
 

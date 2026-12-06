@@ -289,7 +289,7 @@ struct FaceBaselineCliArgs {
 
 int runFaceBaselineCli(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "Usage: rk3288_cli --face-baseline <imagePath|dir> "
+        std::cerr << "Usage: vf_cli --face-baseline <imagePath|dir> "
                      "[--warmup 5] [--repeat 50] [--detect-stride 1] [--include-load 0|1] "
                      "[--out-dir tests/reports/face_baseline] [--out-prefix face_baseline] [--max-images 0] "
                      "[--yolo-backend opencv] [--yolo-model <path>] [--yolo-config <path>] [--yolo-framework <name>] [--yolo-output-name <name>] "

@@ -246,7 +246,7 @@ ncnn issue [#3662](https://github.com/Tencent/ncnn/issues/3662) 记录：有人�
 
 | 核查项 | 结果 |
 |---|---|
-| 源码中的活体/防伪标识（`src/cpp`、`src/java`、`src/win`、`app/src`、`web/src`） | **零命中** |
+| 源码中的活体/防伪标识（`src/cpp`、`src/java`、`src/service`、`app/src`、`web/src`） | **零命中** |
 | `models/` 下的模型 | 仅检测（`scrfd_face_detect_ncnn`、`yolo_face_int8_ncnn`）与识别（`arcface_*`、`mobilefacenet_*`），**无活体模型** |
 | `docs/capability-matrix.md` 的能力条目 | 相机预览、检测/识别、八样本注册、加速能力文本、RTMP——**无活体** |
 | `--fake-detect` / `--fake-embedding` 参数 | **不是防伪**：`FaceInferStages.cpp` 中它们分别合成居中检测框与假特征，是**测试注入开关** |

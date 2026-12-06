@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-04
+as_of=2026-12-07
 -->
 
 # 全仓技术债治理与架构重构实施计划（原子化执行 SOP 版）
@@ -36,7 +36,7 @@ ctest --test-dir cache/builds/core-tests -R '^core_unit_tests$' --output-on-fail
 # [2] Windows 服务与选定 C++ 测试（PowerShell / VS2022 x64 多配置）
 cmake -S . -B cache/builds/windows-tests -G 'Visual Studio 17 2022' -A x64 `
   -DOPENCV_ROOT='path/to/opencv' -DOPENCV_CONTRIB_ROOT='path/to/opencv_contrib'
-cmake --build cache/builds/windows-tests --config Release --target core_unit_tests core_gtest_tests win_unit_tests face_infer_unit_tests rk3288_cli
+cmake --build cache/builds/windows-tests --config Release --target core_unit_tests core_gtest_tests win_unit_tests face_infer_unit_tests vf_cli
 ctest --test-dir cache/builds/windows-tests -C Release -R '^(core_unit_tests|core_gtest_tests|win_unit_tests|face_infer_unit_tests|engine_run_reentry_behavior)$' --output-on-failure
 ```
 
@@ -46,7 +46,7 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export OPENCV_ROOT="${OPENCV_ROOT:-$HOME/opencv/opencv-4.10.0}"
 export OPENCV_CONTRIB_ROOT="${OPENCV_CONTRIB_ROOT:-$HOME/opencv/opencv_contrib-4.10.0}"
 cmake --preset linux
-cmake --build --preset linux -j "$(nproc)" --target core_unit_tests core_gtest_tests face_infer_unit_tests rk3288_cli linux_local_service
+cmake --build --preset linux -j "$(nproc)" --target core_unit_tests core_gtest_tests face_infer_unit_tests vf_cli linux_local_service
 ctest --preset linux -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior|linux_service_smoke' --output-on-failure
 ```
 
@@ -74,7 +74,7 @@ node scripts/docs-sync-audit.js
 - **严禁**执行 `git add -A`、`git reset --hard` 或暂存/覆盖其他会话未提交文件，**严禁**把本地模型权重、构建缓存与临时测试报告纳入提交（`models/` 下 `manifest.json`/`LICENSE.txt`/`NOTICE.txt` 与 `cache/README.md` 为合法受跟踪文件，仅在明确任务要求时修改）。
 - **严禁**未经用户明确授权执行 `git commit`、`git push` 或任何分支合并操作。
 - **严禁**在任何仓库 `.md` 文档内写入本机绝对路径链接（如 `file://` 协议或盘符/WSL 绝对路径，必须使用仓库相对链接或反引号路径）。
-- **严禁**在 `Stage 4–6` 期间私自引入新第三方依赖库、使用 C++20 语法（全仓固定 **C++17**）或提前重命名 `src/win/` 目录。
+- **严禁**在 `Stage 4–6` 期间私自引入新第三方依赖库、使用 C++20 语法（全仓固定 **C++17**）或提前重命名 `src/service/` 目录。
 
 ### 0.4 熔断与上报条件（Stop & Escalate）
 
@@ -127,7 +127,7 @@ node scripts/docs-sync-audit.js
 | `P-ARCH-01` | 双轨实时管线分裂（`Engine` vs `FramePipeline`） | **长期演进（`§4`）** | `Stage 4–6` 不强行合并宿主 |
 | `P-ARCH-02` | 横切基础设施（JSON / 日志）三端重复建设 | **长期演进（`§4`）** | 同上 |
 | `P-ARCH-03` | 配置契约“多处镜像”与 `enableLibyuv` 伪开关 | **长期演进（`§4`）** | 同上 |
-| `P-ARCH-04` | `src/win/` 目录与 `rk_win` 命名语义倒挂 | **长期演进（`§4`）** | `Stage 4–6` 严禁搬家 |
+| `P-ARCH-04` | `src/service/` 目录与 `rk_win` 命名语义倒挂 | **长期演进（`§4`）** | `Stage 4–6` 严禁搬家 |
 
 ---
 
@@ -189,7 +189,7 @@ flowchart TD
 | **工厂化先行** | `Task 4a-1` + `Task 5a` + `Task 5c-1` → `Task 5c-2` | `ScopedFile`、`ScopedFd` 与 `SocketGuard` 均已完成静态工厂化，`raii.py` 扩展扫描（4 族，排除 `third_party/` 与 `tests/`）在生产目录实测 `0` 违规 |
 | **多目标对齐** | `Task 4b` / `Task 4c` 与 PR #501 补充 | `cmake/windows.cmake`（含补充 `win_face_database_perf`）与 `cmake/linux.cmake` 已同步接线全部拆分子单元与 `NativeLog.cpp` |
 | **旧 Win UI 联动** | `Task 4a-2` + `Task 6.3` + `AGENTS.md` | 代码、测试、前端 tooltip、7 份契约/指南与协作规则均已统一维持 `kLogFileSetCount = 4`（3 核心 + 1 预留）向后兼容口径 |
-| **硬件/长期留白** | `Task 5a` 实机部分 & `§4` 架构演进 | V4L2/ARM/systemd 真机验收因无硬件阻塞未声称通过；`src/win/` 重命名与双轨内核融合留待 `§4` 单独立项，不在本轮实施 |
+| **硬件/长期留白** | `Task 5a` 实机部分 & `§4` 架构演进 | V4L2/ARM/systemd 真机验收因无硬件阻塞未声称通过；`src/service/` 重命名与双轨内核融合留待 `§4` 单独立项，不在本轮实施 |
 
 ---
 
@@ -224,7 +224,7 @@ flowchart TD
 | `Task 5c-1` | `2eaf992` | 11 文件：`ScopedFile`/`ScopedFd` 新增静态 `open` 工厂与 `release()` 并迁移 6 处调用点；`raii.py` 扩展 `FILE_HANDLE`/`POSIX_FD` 与 `.`/`->`/`::` 识别；`check-raii-violations.py` 收敛到生产目录且 0 违规 |
 | `Task 5c-2` | `96528dc` | 5 文件：`SocketGuard` 增加 `createTcp`/`acceptFrom` 工厂并迁移 `HttpFacesServer.cpp`/`AbcTestRunner.cpp`；`raii.py` 开启 `BARE_SOCKET_HANDLE` 扫描及 `closeSocket` 包装函数豁免，0 违规 |
 | `Task 5d (1/2)` | `73ce658` | 移除根级重复 `original_civetweb.c`，重建 `graphify-out/` 图谱至 `96528dca` |
-| `Task 5d (2/2)` | `d5ee945` | `.github/workflows/ci.yml` 将 `check_native_lib_compile`（11 个 JNI 源）与 `build_rk3288_cli` 转正为阻断门禁；修 `bridge_enrollment.cpp` 非 `__ANDROID__` 分支与 NDK r27 宏兼容性；同步 `ci-local-mapping.md` |
+| `Task 5d (2/2)` | `d5ee945` | `.github/workflows/ci.yml` 将 `check_native_lib_compile`（11 个 JNI 源）与 `build_vf_cli` 转正为阻断门禁；修 `bridge_enrollment.cpp` 非 `__ANDROID__` 分支与 NDK r27 宏兼容性；同步 `ci-local-mapping.md` |
 | `Task 6.1` | `46760f2` | 2 文件：消除 `CHANGELOG.md` 与 `CREDITS.md` 真实失效 `refpath` 告警 |
 | `Task 6.2` | `bbf05aa` | 17 文件：归档 7 份 2026-07 快照与 4 份已完结 2026-10 计划至 `docs/plans/archive/`，同步 `docs/index.md` 与入链 |
 | `Task 6.3` | `7ed1297` | 7 文件：更新 `capability-matrix.md`、`deploy_and_rollback.md`、`face-db-encryption.md`、`architecture.md`、`feature_parity.md`、`config.schema.json`、`openapi.yaml` 下线旧 Win UI 并固化分母 4 口径 |
@@ -248,7 +248,7 @@ flowchart TD
 - **契约变更声明**：本任务新增公开只读查询 `bool isInitialized() const`（读取 `initialized_`）并实装 `maxFrames_` 循环上限退出语义（不调 `stop()`，保留初始化态与通道复用）；**不依赖** `Task 1.3e` 的原子快照语义。
 - **实现摘要**：删除 `lastDetStartMs_`/`lastRecStartMs_`；`maxFrames_` 原子化；`Engine::run()` 将 `MOTION_TRIGGERED` 的 `WAITING` 分支并入计帧（基线 `:735–743` 改为 `if/else`），达上限置 `isRunning_=false` + `break`；`main.cpp` `argv[4]` 严格纯数字解析，非法返回 `2`；`test_engine.cpp` 通过 `isInitialized()` 与通道复用断言验证。
 - **标准验证命令**：VS2022 须传 `--config Release` / `-C Release`（Ninja 可省略）：
-  - `cmake --build <build-dir> --config Release --target core_unit_tests core_gtest_tests rk3288_cli`
+  - `cmake --build <build-dir> --config Release --target core_unit_tests core_gtest_tests vf_cli`
   - `ctest --test-dir <build-dir> -C Release -R '^(core_unit_tests|core_gtest_tests)$' --output-on-failure`
 
 #### Task 1.2：核心引擎高危缺陷止血与 `detThrottleMode_` 接线 `[已完成 @ a4eee8e]`
@@ -295,7 +295,7 @@ flowchart TD
 
 ### Stage 3：Web SPA 前端修复（归档卡 `[已完成 @ e98bb70 + 617511a，禁止重复执行]`）
 
-- **Allowlist（实改含 SEC-15/audit 修复）**：`web/vite.config.ts`、`web/src/main.tsx`、`web/src/App.tsx`、`web/src/app/pages/ServerSettingsTab.tsx`、`web/src/app/pages/settings/{ServiceNetworkSection,ModelThresholdSection,CameraUploadSection,SecurityCredentialSection}.tsx`、`src/win/app/webroot/`、`docs/security/supply-chain-ledger.md`、`web/package.json`、`web/pnpm-lock.yaml`。
+- **Allowlist（实改含 SEC-15/audit 修复）**：`web/vite.config.ts`、`web/src/main.tsx`、`web/src/App.tsx`、`web/src/app/pages/ServerSettingsTab.tsx`、`web/src/app/pages/settings/{ServiceNetworkSection,ModelThresholdSection,CameraUploadSection,SecurityCredentialSection}.tsx`、`src/service/app/webroot/`、`docs/security/supply-chain-ledger.md`、`web/package.json`、`web/pnpm-lock.yaml`。
 - **实装修正纪要**：
   1. `web/vite.config.ts`：使用 Vite 8 / Rolldown `build.rolldownOptions.output.manualChunks`；因实测将 `antd` 拆为单一 vendor chunk 会把懒加载页面组件提升至首屏导致 eager 达 `943–1068 KB > 700 KB`，**仅保留 `vendor-react`**（实测 `609.8 KB PASS`）。
   2. `web/src/main.tsx` & `web/src/App.tsx`：将 `setNotify(...)` 移至 `main.tsx` 挂载前一次性绑定，按 `prefs.language` 动态 `import()` antd locale 并使用 `useMemo` 稳定路由子树。
@@ -307,7 +307,7 @@ flowchart TD
 ### Stage 4：Windows / Linux 共用服务重构与旧 Win UI 停用（归档卡 `[全部已完成 @ 8d06dbd～1a54533 + PR #501 补修]`）
 
 #### Task 4a-1：服务端全量 RAII 补齐 `[已完成 @ 8d06dbd]`
-- **Allowlist**：`src/win/src/HttpFacesServer.cpp`、`src/win/src/Platform.cpp`、`src/win/src/HttpFacesPoster.cpp`。
+- **Allowlist**：`src/service/src/HttpFacesServer.cpp`、`src/service/src/Platform.cpp`、`src/service/src/HttpFacesPoster.cpp`。
 - **实现摘要**：
   1. `HttpFacesServer.cpp`：监听/stop/accept 全路径已由 `SocketGuard` 接管，线程启动成功后调用 `release()` 移交所有权。
   2. `Platform.cpp`（POSIX `#else` 分支）：`atomicReplaceFile` 已引入 `rk_core::ScopedFd` 并严格维持先 `fsync` 与关闭 fd 再 `rename` 的精确顺序（`Task 5c-1` 随后收口为 `ScopedFd::open`）。
@@ -318,15 +318,15 @@ flowchart TD
 - **Allowlist 与执行结果**：
   - 删除已退役源码与头文件：win_camera_face_recognition_main.cpp、D3D11Renderer.{h,cpp}、RenderMetricsLogger.{h,cpp}（已随 `15c448c` 从仓库移除）。
   - 修改 CMake：`CMakeLists.txt`、`cmake/windows.cmake`（移除旧 Win UI 目标及 `win_unit_tests` 中的 RenderMetricsLogger 源与 `dxgi` 链接）、`cmake/core.cmake`。
-  - 修改注释与前端：`src/win/include/rk_win/{WinConfig.h,LogRotation.h,EventLogger.h,FramePipeline.h}`、`src/cpp/cli/cmd_baseline.cpp`、`web/src/app/pages/settings/ServiceNetworkSection.tsx`、`web/src/app/pages/ServerSettingsTab.tsx` 并重新生成 `src/win/app/webroot/`。
+  - 修改注释与前端：`src/service/include/vf_service/{WinConfig.h,LogRotation.h,EventLogger.h,FramePipeline.h}`、`src/cpp/cli/cmd_baseline.cpp`、`web/src/app/pages/settings/ServiceNetworkSection.tsx`、`web/src/app/pages/ServerSettingsTab.tsx` 并重新生成 `src/service/app/webroot/`。
   - 同步 3 处强耦合测试：`tests/scripts/test_build_cmake_contract.py`、`tests/win/test_log_rotation.cpp`、`tests/win/win_unit_tests_main.cpp`、`tests/win/test_win_json_config.cpp`（保留 `64 MiB` 与分母 `4` 断言）。
 
 #### Task 4b：拆分 `WinJsonConfig.cpp` 与服务日志收敛 `StructuredLogger` `[已完成 @ 1c4a8fd + PR #501 补修]`
-- **Allowlist**：`src/win/src/WinJsonConfig.cpp`、`src/win/src/ConfigFileOps.cpp`、`src/win/src/ConfigCryptoCodec.cpp`、`src/win/src/ConfigValidator.cpp`、`src/win/include/rk_win/WinJsonConfigInternal.h`、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/test_win_json_config.cpp`、`tests/win/test_win_json_config_common.h`、`tests/win/test_win_json_config_{validate,recovery,crypto}.cpp`、`tests/win/test_face_database_encryption.cpp`、`src/win/src/{DnnSsdFaceDetector,FaceRecognizer,ArcFaceWinRecognizer,FaceDatabase}.cpp`。
+- **Allowlist**：`src/service/src/WinJsonConfig.cpp`、`src/service/src/ConfigFileOps.cpp`、`src/service/src/ConfigCryptoCodec.cpp`、`src/service/src/ConfigValidator.cpp`、`src/service/include/vf_service/WinJsonConfigInternal.h`、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/test_win_json_config.cpp`、`tests/win/test_win_json_config_common.h`、`tests/win/test_win_json_config_{validate,recovery,crypto}.cpp`、`tests/win/test_face_database_encryption.cpp`、`src/service/src/{DnnSsdFaceDetector,FaceRecognizer,ArcFaceWinRecognizer,FaceDatabase}.cpp`。
 - **实现摘要**：已拆分配置三域与 4 份单测文件（52 条用例全保留）；4 个检测/识别/建库模块日志已收敛至 `rklog`；Windows 5 个配置消费目标及 `cmake/linux.cmake` 已接线；PR #501 联调补齐 `cmake/windows.cmake` `win_face_database_perf` 对 `src/cpp/src/NativeLog.cpp` 的链接。
 
 #### Task 4c：解耦 `FramePipeline.cpp` `[已完成 @ 1a54533]`
-- **Allowlist**：`src/win/src/FramePipeline.cpp`、`src/win/src/CameraSwitchCoordinator.cpp`、`src/win/src/RuntimeReloadCoordinator.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`。
+- **Allowlist**：`src/service/src/FramePipeline.cpp`、`src/service/src/CameraSwitchCoordinator.cpp`、`src/service/src/RuntimeReloadCoordinator.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`。
 - **实现摘要**：`FramePipeline.h` 接口零变化，剥离 `CameraSwitchCoordinator.cpp` 与 `RuntimeReloadCoordinator.cpp` 并同步接入 Windows/Linux 三消费目标。
 
 ---
@@ -334,7 +334,7 @@ flowchart TD
 ### Stage 5：Linux 实机验收、工具链模块化与 CI 渐进收口（归档卡 `[代码/工具链/部分门禁已完成；Task 5a 实机阻塞]`）
 
 #### Task 5a：Linux V4L2/systemd 前置修复与实机验收 `[代码已完成 @ e0f6b86；实机/ARM/systemd 阻塞未验收]`
-- **Allowlist**：`docs/guides/linux-service/rk-wcfr.service`、`docs/guides/linux-service-deploy.md`、`src/win/src/CameraSource.cpp`。
+- **Allowlist**：`docs/guides/linux-service/rk-wcfr.service`、`docs/guides/linux-service-deploy.md`、`src/service/src/CameraSource.cpp`。
 - **实际交付与限制**：
   1. `rk-wcfr.service` 已追加 `SupplementaryGroups=video`，`linux-service-deploy.md` 已同步权限检查与“未在实机核对枚举结果”边界。
   2. `CameraSource.cpp` Linux 分支已实现基于 `rk_core::ScopedFd` 的 `VIDIOC_QUERYCAP` 采集节点过滤与 `VIDIOC_ENUM_FMT`/`VIDIOC_ENUM_FRAMESIZES`/`VIDIOC_ENUM_FRAMEINTERVALS` 格式帧率枚举。
@@ -345,16 +345,16 @@ flowchart TD
 - **实现摘要**：完成 `docs-sync-audit.js`（4 个内部模块）与 `clean-repo-junk.js`（2 个内部模块）拆解；`auditRefPaths` 已支持文档所在目录相对解析；`check-plan-freshness.js` 已删除个人路径默认值并改 `--plan` 必填。
 
 #### Task 5c-1：RAII 静态工厂收口与 `raii.py` 扩展扫描 `fopen` / `open` `[已完成 @ 2eaf992]`
-- **Allowlist**：`src/cpp/include/ScopedFile.h`、`src/cpp/include/ScopedFd.h`、`src/cpp/src/pipeline/PerfReporter.cpp`、`src/cpp/src/MppDecoder.cpp`、`src/cpp/src/NativeLog.cpp`、`src/win/src/Platform.cpp`、`src/win/src/CameraSource.cpp`、`src/win/src/HttpFacesServerPath.cpp`、`scripts/testing/raii.py`、`scripts/check-raii-violations.py`、`tests/scripts/test_raii_scanner.py`。
-- **实现摘要**：`ScopedFile`/`ScopedFd` 新增静态 `open` 工厂与 `release()` 并迁移生产调用点；`raii.py` 支持 `.`/`->`/`::` 成员识别与 `FILE_HANDLE`/`POSIX_FD` 同族作用域放行；扫描目录收紧为 `src/cpp/` 与 `src/win/`（跳过 `src/win/third_party/`），0 违规。
+- **Allowlist**：`src/cpp/include/ScopedFile.h`、`src/cpp/include/ScopedFd.h`、`src/cpp/src/pipeline/PerfReporter.cpp`、`src/cpp/src/MppDecoder.cpp`、`src/cpp/src/NativeLog.cpp`、`src/service/src/Platform.cpp`、`src/service/src/CameraSource.cpp`、`src/service/src/HttpFacesServerPath.cpp`、`scripts/testing/raii.py`、`scripts/check-raii-violations.py`、`tests/scripts/test_raii_scanner.py`。
+- **实现摘要**：`ScopedFile`/`ScopedFd` 新增静态 `open` 工厂与 `release()` 并迁移生产调用点；`raii.py` 支持 `.`/`->`/`::` 成员识别与 `FILE_HANDLE`/`POSIX_FD` 同族作用域放行；扫描目录收紧为 `src/cpp/` 与 `src/service/`（跳过 `src/service/third_party/`），0 违规。
 
 #### Task 5c-2：`SocketGuard` 工厂化与 `raii.py` 开启 `socket` 扫描 `[已完成 @ 96528dc]`
-- **Allowlist**：`src/win/src/HttpFacesServer.cpp`、旧 `AbcTestRunner.cpp`（已随旧 Win32 UI 删除）、`scripts/testing/raii.py`、`scripts/check-raii-violations.py`、`tests/scripts/test_raii_scanner.py`。
+- **Allowlist**：`src/service/src/HttpFacesServer.cpp`、旧 `AbcTestRunner.cpp`（已随旧 Win32 UI 删除）、`scripts/testing/raii.py`、`scripts/check-raii-violations.py`、`tests/scripts/test_raii_scanner.py`。
 - **实现摘要**：`SocketGuard` 新增 `createTcp` / `acceptFrom` 静态工厂；`raii.py` 开启 `BARE_SOCKET_HANDLE` 与 `FUNCTION_WRAPPER_FAMILIES`（`closeSocket`）规则，0 违规。
 
 #### Task 5d：重复资产清理、图谱刷新与 CI 渐进转正 `[阶段性完成 @ 73ce658, d5ee945；后续转正待实机/E2E 稳定]`
 - **Allowlist**：`original_civetweb.c`（已删除）、`graphify-out/`、`.github/workflows/ci.yml`、`docs/guides/ci-local-mapping.md`、`src/cpp/jni/bridge_enrollment.cpp`。
-- **实现摘要**：`73ce658` 删除根级重复 `original_civetweb.c` 并更新 `graphify-out/` 至 `96528dca`；`d5ee945`（PR #501 获正式授权保留）已取消 `check_native_lib_compile`（11 个 JNI 源）与 `build_rk3288_cli` 的 `continue-on-error: true` 并修复 `bridge_enrollment.cpp` 宿主检查分支；PR #501 远端 `android-build-test` 新门禁已首测通过，`31197b4` 已补 `win_face_database_perf` 的 `NativeLog.cpp` 链接，待下一轮 CI 复核。`linux`/`linux-arm-cross`/Web E2E 转正仍留待后续硬件与环境稳定后另行推进。
+- **实现摘要**：`73ce658` 删除根级重复 `original_civetweb.c` 并更新 `graphify-out/` 至 `96528dca`；`d5ee945`（PR #501 获正式授权保留）已取消 `check_native_lib_compile`（11 个 JNI 源）与 `build_vf_cli` 的 `continue-on-error: true` 并修复 `bridge_enrollment.cpp` 宿主检查分支；PR #501 远端 `android-build-test` 新门禁已首测通过，`31197b4` 已补 `win_face_database_perf` 的 `NativeLog.cpp` 链接，待下一轮 CI 复核。`linux`/`linux-arm-cross`/Web E2E 转正仍留待后续硬件与环境稳定后另行推进。
 
 ---
 
@@ -365,7 +365,7 @@ flowchart TD
   2. **`Task 6.2 [已完成 @ bbf05aa]`**：已将 7 份 2026-07 `snapshot` 计划与 4 份已完结 2026-10 计划移入 `docs/plans/archive/`，并同步 `docs/index.md`、`DEVELOP.md`、`docs/guides/build-coordination.md` 等入链，根目录保留 11 份计划文件（含本文件）。
   3. **`Task 6.3 [已完成 @ 7ed1297 + 本批收口]`**：`7ed1297` 已更新 `docs/capability-matrix.md`、`docs/security/face-db-encryption.md`、`docs/windows-web-spa/architecture.md`、`docs/windows-web-spa/feature_parity.md`、`docs/guides/windows-service/deploy_and_rollback.md`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`，移除旧 Win UI 入口并固化 3 核心 + 1 预留分母 4 口径；本批同步完成 `AGENTS.md`、`docs/architecture/ARCHITECTURE.md` 与本计划文档收口，全量 `docs-sync-audit` 维持 `high: 0, medium: 0` 且本计划 `refpath` 告警归零。
 - **PR #501 联动补修（已提交 `31197b4`～`d3081b5`，Windows 本机验证通过）**：
-  - `web/package.json`、`web/vite.config.ts`、`web/src/__tests__/App.routes.test.tsx`：`31197b4` 升级 `react-router-dom` 至 `^7.18.7` 修复 `GHSA-x8j4-g9rr-8j87`（High）；随后在 Windows PowerShell 完成 `pnpm install`、audit、`lint`、`test`、`build`（刷新 `src/win/app/webroot/`）与 `bundle:check`，并与 `cmake/windows.cmake` 及文档收口一并提交。
+  - `web/package.json`、`web/vite.config.ts`、`web/src/__tests__/App.routes.test.tsx`：`31197b4` 升级 `react-router-dom` 至 `^7.18.7` 修复 `GHSA-x8j4-g9rr-8j87`（High）；随后在 Windows PowerShell 完成 `pnpm install`、audit、`lint`、`test`、`build`（刷新 `src/service/app/webroot/`）与 `bundle:check`，并与 `cmake/windows.cmake` 及文档收口一并提交。
 
 ---
 
@@ -378,6 +378,6 @@ flowchart TD
 | **`P-ARCH-01` 双轨实时管线分裂** | 强行用 `Engine` 替代 `FramePipeline`（两者宿主生命周期与外部帧/HTTP 模型差异大，重写风险高） | **无状态内核下沉复用**：保持 `Engine` 与 `FramePipeline` 各自宿主外壳不变，先将 `ProfileWinRecognizer` 迁移复用 `rk_core::FaceSearchLinearIndex`，再让 `FrameProcessor` 接入 `rk_core::TrackCoordinator` 与 `InferenceThrottle`，统一两端防抖与节流语义 |
 | **`P-ARCH-02` JSON 与日志重复建设** | 引入新第三方 JSON 库（增加供应链/编译/许可审查成本），或强行跨 C++/Java 共享同一日志库 | **先在 C++ 内部收敛**：待服务层稳定后，将现有无外部依赖的 `JsonLite` 下沉至 `src/cpp/` 替代手写 JSON 解析；Android 侧在 `MainActivity.JsonText` 独立后评估切向内置 `org.json.JSONObject`。日志保持三端门面，以静态门禁封堵 `cerr`/`cout`/`printStackTrace` 旁路 |
 | **`P-ARCH-03` 配置多处镜像与伪开关** | 人工持续同步四处文档与代码 | **单一事实源 + 契约校验**：将 `acceleration.enableLibyuv` 等伪开关在 Schema/Web UI 显式降级为只读状态展示（或移除可写项）；以 `docs/windows-web-spa/config.schema.json` 为唯一事实源，扩展 `config-contract.test.js` 自动校验前后端字段对齐 |
-| **`P-ARCH-04` `src/win/` 命名倒挂** | 当前直接重命名 `src/win/` → `src/service/`（会与 Stage 4/5 大量改动冲突并失效历史链接） | **稳定后双步迁移**：待 Linux 实机验收（`Stage 5a`）与文档归档（`Stage 6`）完成后，先引入 `rk_service` 命名空间别名与过渡头，再分批迁移目录并同步更新 CMake 与文档索引 |
+| **`P-ARCH-04` `src/service/` 命名倒挂** | 当前直接重命名 `src/service/` → `src/service/`（会与 Stage 4/5 大量改动冲突并失效历史链接） | **稳定后双步迁移**：待 Linux 实机验收（`Stage 5a`）与文档归档（`Stage 6`）完成后，先引入 `rk_service` 命名空间别名与过渡头，再分批迁移目录并同步更新 CMake 与文档索引 |
 
 > 后续执行：PR #501 收口与 Post-Stage 6 演进见 [2026-12-04 执行手册](2026-12-04-pr501-closure-and-post-stage6-evolution-plan.md)。

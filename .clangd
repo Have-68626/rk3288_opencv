@@ -4,12 +4,12 @@ CompileFlags:
 
 ---
 If:
-  PathMatch: '.*[\\/]+src[\\/]+win[\\/]+.*'
+  PathMatch: '.*[\\/]+src[\\/]+service[\\/]+.*'
 CompileFlags:
   Add:
     - -I../include
     - -I../../cpp/include
-    - -Isrc/win/include
+    - -Isrc/service/include
     - -Isrc/cpp/include
     - -DNOMINMAX
     - -DWIN32_LEAN_AND_MEAN

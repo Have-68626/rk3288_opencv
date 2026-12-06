@@ -62,9 +62,9 @@ TEST(EventManager, UniqueId) {
 }
 
 // ── FACE-CLEAN-021 回归守卫：生产头文件不得依赖 googletest ──
-// 为什么需要它：`src/cpp/include/**` 下的头文件会被**生产 target**（rk3288_cli / native-lib /
+// 为什么需要它：`src/cpp/include/**` 下的头文件会被**生产 target**（vf_cli / native-lib /
 // win_* 等）包含，而这些 target 没有 googletest 包含路径。历史上 `EventManager.h` 为支持一条
-// FRIEND_TEST 而 `#include <gtest/gtest_prod.h>`，直接导致 `rk3288_cli` 编译失败（C1083），
+// FRIEND_TEST 而 `#include <gtest/gtest_prod.h>`，直接导致 `vf_cli` 编译失败（C1083），
 // 且因 CI 的 windows job 不构建该 target 而**长期静默**。本用例把这条边界变成可执行断言。
 //
 // 这是**结构式测试**（读源码文本），同仓既有做法——见 `test_checked_arith.cpp` 对
@@ -132,10 +132,10 @@ TEST(EventManager, ProductionHeadersDoNotDependOnGtestOrGmock) {
     namespace fs = std::filesystem;
 
     // 扫描范围（含 A1/A2 双代理指出的盲区修正）：这三处头文件目录都会被**生产 target** 包含
-    // （`rk3288_cli` / `native-lib` / `win_*`），而它们都没有 gtest/gmock 的包含路径。
+    // （`vf_cli` / `native-lib` / `win_*`），而它们都没有 gtest/gmock 的包含路径。
     const fs::path roots[] = {
         fs::path(RK_TEST_SOURCE_ROOT) / "src" / "cpp" / "include",
-        fs::path(RK_TEST_SOURCE_ROOT) / "src" / "win" / "include",
+        fs::path(RK_TEST_SOURCE_ROOT) / "src" / "service" / "include",
         fs::path(RK_TEST_SOURCE_ROOT) / "src" / "cpp" / "jni",
     };
     const char* const kExts[] = {".h", ".hpp", ".inl", ".ipp"};

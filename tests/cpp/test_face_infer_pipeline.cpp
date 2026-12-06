@@ -12,7 +12,7 @@ using namespace vf_core;
 #include "adapters/ScrfdNcnnAdapter.h"
 #include "adapters/YoloFaceAdapter.h"
 #include "ncnn_test_models.h"
-#include "rk_win/JsonLite.h"
+#include "vf_service/JsonLite.h"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>

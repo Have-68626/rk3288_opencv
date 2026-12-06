@@ -166,14 +166,14 @@ if(RK_ENABLE_LIBYUV)
 
     if(libyuv_SOURCE_DIR)
         file(GLOB libyuv_sources CONFIGURE_DEPENDS "${libyuv_SOURCE_DIR}/source/*.cc")
-        add_library(rk_libyuv STATIC ${libyuv_sources})
-        target_include_directories(rk_libyuv PUBLIC ${libyuv_SOURCE_DIR}/include)
+        add_library(vf_libyuv STATIC ${libyuv_sources})
+        target_include_directories(vf_libyuv PUBLIC ${libyuv_SOURCE_DIR}/include)
         if(MSVC)
-            target_compile_options(rk_libyuv PRIVATE /utf-8)
+            target_compile_options(vf_libyuv PRIVATE /utf-8)
         endif()
 
         set(RK_HAVE_LIBYUV ON)
-        set(RK_LIBYUV_TARGET rk_libyuv)
+        set(RK_LIBYUV_TARGET vf_libyuv)
     endif()
 endif()
 

@@ -53,7 +53,7 @@ void ModelRegistry::ensureBuiltinRegistered() {
     //    ⇒ **不要擅自改该默认**，要改须同步改这 5 条断言并说明理由。
     //    生产侧唯一注入点是 manifest 驱动的 `RealtimeFacePipeline::loadEmbedder`。
     //    另：本条与下方 `mobilefacenet` 在生产源码中**无 createEmbedder 消费者**
-    //    （`createEmbedder("arcface")` 零调用）。这两个条目的元数据在生产侧只有 `rk3288_cli
+    //    （`createEmbedder("arcface")` 零调用）。这两个条目的元数据在生产侧只有 `vf_cli
     //    --list-models` 经 `listAll()` 消费；`getEntry()` **在生产代码中无任何调用点**（仅测试用），
     //    而 REST 的 `/api/v1/models` 读的是 `RuntimeBootstrap` 的 `ModelSnapshot`、**不经本注册表**
     //    ⇒ 属 **catalog-only** 条目。

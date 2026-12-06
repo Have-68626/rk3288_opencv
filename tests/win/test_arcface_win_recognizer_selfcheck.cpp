@@ -27,7 +27,7 @@
 // ⚠️ 前置缺失时的取向：两个固定件与 cascade 都在库内/仓内，缺失即**真错** ⇒ 报错并返回 false，
 //    **不静默跳过**（与「模型缺失可跳过」那类不同）。
 
-#include "rk_win/ArcFaceWinRecognizer.h"
+#include "vf_service/ArcFaceWinRecognizer.h"
 
 #include <filesystem>
 #include <iostream>

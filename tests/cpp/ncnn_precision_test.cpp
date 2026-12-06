@@ -17,7 +17,7 @@
 #include "NcnnParamGuard.h"
 #include "NcnnPrecisionGuard.h"
 #include "adapters/ScrfdNcnnAdapter.h"
-#include "rk_win/JsonLite.h"
+#include "vf_service/JsonLite.h"
 
 namespace {
 namespace fs = std::filesystem;

@@ -1,6 +1,6 @@
-#include "rk_win/RuntimeBootstrap.h"
-#include "rk_win/IRecognizer.h"  // threshold()：BootstrapResult::recognizer 是 unique_ptr<IRecognizer>，需完整类型
-#include "rk_win/WinConfig.h"
+#include "vf_service/RuntimeBootstrap.h"
+#include "vf_service/IRecognizer.h"  // threshold()：BootstrapResult::recognizer 是 unique_ptr<IRecognizer>，需完整类型
+#include "vf_service/WinConfig.h"
 #include "FileHash.h"  // rk_wcfr::calculateSHA256：与 RuntimeBootstrap 同源哈希实现
 
 #include <filesystem>

@@ -16,7 +16,7 @@ describe('模型状态跨边界契约', () => {
   })
 
   it('运行时实际生成的 disabled 状态有客户端契约', () => {
-    expect(read('../../src/win/src/RuntimeBootstrap.cpp')).toMatch(/\.status\s*=\s*"disabled"/)
+    expect(read('../../src/service/src/RuntimeBootstrap.cpp')).toMatch(/\.status\s*=\s*"disabled"/)
     expect(read('../src/app/api/types.ts').match(/status:([^\n]+)/)[1]).toContain("'disabled'")
   })
 })

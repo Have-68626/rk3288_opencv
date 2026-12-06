@@ -11,8 +11,8 @@
 // 密钥文件路径约定：<数据库路径>.key.dpapi（DPAPI 保护 base64(32B AES 主密钥)，
 // 与 WinJsonConfig 的 config.key.dpapi 布局一致），统一经 FaceDatabase::keyPathFor() 计算。
 
-#include "rk_win/FaceDatabase.h"
-#include "rk_win/WinCrypto.h"
+#include "vf_service/FaceDatabase.h"
+#include "vf_service/WinCrypto.h"
 
 #include <opencv2/core/persistence.hpp>
 

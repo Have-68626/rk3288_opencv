@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-03
+as_of=2026-12-07
 -->
 
 # 致谢与许可证（CREDITS）
@@ -160,8 +160,8 @@ CameraX 的传递依赖（已解析）：
 
 | 依赖 | 版本 | 用途 | 许可证 | 位置 |
 |:-----|:-----|:-----|:-------|:-----|
-| [CivetWeb](https://github.com/civetweb/civetweb) | 1.16 | 未编入目标的第三方源码与许可证归档快照 | MIT | `src/win/third_party/civetweb/` |
-| └─ MD5 实现 | — | L. Peter Deutsch 实现 | zlib | `src/win/third_party/civetweb/src/md5.inl` |
+| [CivetWeb](https://github.com/civetweb/civetweb) | 1.16 | 未编入目标的第三方源码与许可证归档快照 | MIT | `src/service/third_party/civetweb/` |
+| └─ MD5 实现 | — | L. Peter Deutsch 实现 | zlib | `src/service/third_party/civetweb/src/md5.inl` |
 
 ### Web 前端
 

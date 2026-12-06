@@ -66,7 +66,7 @@ struct YoloFaceCliArgs {
 
 int runYoloFaceDetect(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "Usage: rk3288_cli --yolo-face <imagePath> --model <model.onnx> [--backend opencv|ncnn] [--out-dir <dir>] [--out-prefix <name>]" << std::endl;
+        std::cerr << "Usage: vf_cli --yolo-face <imagePath> --model <model.onnx> [--backend opencv|ncnn] [--out-dir <dir>] [--out-prefix <name>]" << std::endl;
         return 2;
     }
 
@@ -262,7 +262,7 @@ struct FaceInferCliArgs {
 
 int runFaceInferCli(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "Usage: rk3288_cli --face-infer <imagePath> "
+        std::cerr << "Usage: vf_cli --face-infer <imagePath> "
                      "[--yolo-backend opencv] [--yolo-model <path>] [--yolo-config <path>] [--yolo-framework <name>] [--yolo-output-name <name>] "
                      "[--yolo-w 320] [--yolo-h 320] [--yolo-score 0.25] [--yolo-nms 0.45] [--yolo-kps5 1|0] [--yolo-letterbox 1|0] "
                      "[--yolo-swap-rb 1|0] [--yolo-scale 0.0039215686] [--yolo-mean-b 0] [--yolo-mean-g 0] [--yolo-mean-r 0] "

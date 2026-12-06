@@ -334,7 +334,7 @@ std::string buildOutcomeJson(const FaceInferOutcomeJsonInput& in) {
     //     API 层直接构造它的调用方可给出**任意**维度（例如 128）——新语义在那种情形下同样自洽。
     //   ★ 破坏性评估（**限定必须一并引用**，2026-09-28 对抗性代理 A2 修正）：
     //     · **仓内**：除本批同步改过的 `tests/cpp/test_face_infer_outcome_json.cpp` 那条断言外，
-    //       **无**代码消费该字段 —— OpenAPI / `web/src` / 已入库前端产物 `src/win/app/webroot/` /
+    //       **无**代码消费该字段 —— OpenAPI / `web/src` / 已入库前端产物 `src/service/app/webroot/` /
     //       `scripts/` / `.github/` 实测零命中。
     //     · ⚠️ 我原先写的「全仓**没有**任何消费方 ⇒ 不构成破坏性变更」**不成立**，两处错：
     //       ① 它漏了测试断言自身；② 它依赖一个带**转义盲区**的检索式（`git grep '"dim"'`

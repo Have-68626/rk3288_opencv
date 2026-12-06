@@ -62,7 +62,7 @@ thread_local bool t_inEnrollmentCaptureCallback = false;
 // ②标记是**进程级 thread_local**、非 per-Engine，同线程多 Engine 时会误拒另一个实例的调用。
 // 详见 Engine.h 中 identityEmitMu_ 的完整条目。
 // 该路径当前**生产不可达**（Android onNativeResult 仅 runOnUiThread 投递、不同步回入 Engine；
-// src/win/ 未注册结果回调），故此举把「将来会死锁」变成「立刻得到明确错误」，对现有使用者零行为变化。
+// src/service/ 未注册结果回调），故此举把「将来会死锁」变成「立刻得到明确错误」，对现有使用者零行为变化。
 thread_local bool t_insideIdentityEmitGate = false;
 
 // RAII：进入发射临界区即置位、退出**恢复原值**（异常/提前返回均安全）。

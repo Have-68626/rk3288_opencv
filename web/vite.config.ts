@@ -7,7 +7,7 @@ import istanbul from 'vite-plugin-istanbul'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   // 说明：
-  // - Windows 本地服务（HttpFacesServer）会把仓库的 src/win/app/webroot 当作静态目录托管；
+  // - Windows 本地服务（HttpFacesServer）会把仓库的 src/service/app/webroot 当作静态目录托管；
   // - 因此这里将构建产物直接输出到该目录，避免“再拷贝一份”导致版本错乱。
   // - base 使用 ./ 以兼容“非根路径/文件协议/被嵌入子目录”等场景（相对路径更稳）。
   const devProxyTarget = env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:8080'
@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      outDir: '../src/win/app/webroot',
+      outDir: '../src/service/app/webroot',
       emptyOutDir: true,
       // Vite 8 / Rolldown：按函数形式拆第三方依赖。
       // ⚠️ 只拆 react 三件套：计划原文还要求把 antd/rc-* 归入单一 'vendor-antd'，但实测（Vite 8 /

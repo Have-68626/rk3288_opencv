@@ -8,8 +8,8 @@ model: inherit
 
 ## 职责与边界
 - 只改 `web/` 范围内代码（src、tests、配置）。
-- 不触碰 `src/win/`、`app/`、`src/cpp/` —— 需要跨子系统时报告主会话。
-- **重要**：`web/` 源码变更后必须 `pnpm -C web build`，产物输出到 `src/win/app/webroot/`（该目录受 PostToolUse 钩子监控，变更必须同步）。
+- 不触碰 `src/service/`、`app/`、`src/cpp/` —— 需要跨子系统时报告主会话。
+- **重要**：`web/` 源码变更后必须 `pnpm -C web build`，产物输出到 `src/service/app/webroot/`（该目录受 PostToolUse 钩子监控，变更必须同步）。
 
 ## 构建与测试
 - `pnpm -C web install` → `pnpm -C web lint` → `pnpm -C web build`

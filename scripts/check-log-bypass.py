@@ -7,8 +7,8 @@ import sys
 from audit._common import Parser
 from testing.log_bypass import scan
 
-SCAN_ROOTS = ('src/cpp/', 'src/win/', 'src/java/')
-SKIP_PREFIXES = ('src/win/third_party/',)
+SCAN_ROOTS = ('src/cpp/', 'src/service/', 'src/java/')
+SKIP_PREFIXES = ('src/service/third_party/',)
 SUFFIXES = ('.cc', '.cpp', '.cxx', '.h', '.hpp', '.inl', '.mm', '.java')
 
 

@@ -135,7 +135,7 @@ def test_score_rejects_bad_baseline_and_existing_output(tmp_path):
 
 def test_review_map_is_only_assignment_and_handles_spaces(tmp_path):
     source = tmp_path / 'tracked.txt'
-    source.write_text('src/cpp/src/Engine.cpp\ndocs/my guide.md\nsrc/win/third_party/x.c\n', encoding='utf-8')
+    source.write_text('src/cpp/src/Engine.cpp\ndocs/my guide.md\nsrc/service/third_party/x.c\n', encoding='utf-8')
     output = tmp_path / 'review.csv'
     result = run('generate-review-map.py', '--files', source, '--output', output)
     assert result.returncode == 0, result.stderr

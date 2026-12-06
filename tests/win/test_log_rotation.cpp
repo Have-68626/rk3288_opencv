@@ -1,8 +1,8 @@
 // tests/win/test_log_rotation.cpp
 //
 // 本批（日志轮转两件套）的判别用例。两组互相独立的被测面：
-//   A. vf_service::pruneShrunkGenerations —— 纯文件系统原语（src/win/include/rk_win/LogRotation.h）
-//   B. vf_service::StructuredLogger 轮转（src/win/src/StructuredLogger.cpp）
+//   A. vf_service::pruneShrunkGenerations —— 纯文件系统原语（src/service/include/vf_service/LogRotation.h）
+//   B. vf_service::StructuredLogger 轮转（src/service/src/StructuredLogger.cpp）
 // EventLogger 的**代数收缩清理**面在 tests/win/test_event_logger.cpp 内追加（复用其 TempLogDir /
 // pathExists，勿在此重复定义）。
 //
@@ -13,8 +13,8 @@
 // ⚠️ 注释里的判别点全部以**符号名**指代加坏点（不写行号），且只登记**代码事实**——不得声称
 //    「必然红在某条共享冲突上」（见 B3 的双面登记的成因分析）。
 
-#include "rk_win/LogRotation.h"
-#include "rk_win/StructuredLogger.h"
+#include "vf_service/LogRotation.h"
+#include "vf_service/StructuredLogger.h"
 
 #include "NativeLog.h"  // A10：通用日志身份掩码（rklog::maskSensitiveData）
 

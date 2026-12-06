@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # HTTP 认证授权模型（S-SEC-B09-001）
@@ -16,8 +16,8 @@ as_of=2026-11-06
 Windows 本地服务（`win_local_service`，HttpFacesServer，Winsock）提供的 REST API
 当前**全匿名**可达：
 
-- `EndpointRegistry::dispatch`（`src/win/src/EndpointRegistry.cpp:9-24`）无鉴权；
-- 注册点 `registerAllHttpApi`（`src/win/src/JsonEndpointHandlers.cpp`）中的写操作
+- `EndpointRegistry::dispatch`（`src/service/src/EndpointRegistry.cpp:9-24`）无鉴权；
+- 注册点 `registerAllHttpApi`（`src/service/src/JsonEndpointHandlers.cpp`）中的写操作
   （PUT settings、POST actions）与流式端点（SSE/MJPEG，经
   `HttpFacesServer.cpp:758-759` StreamSessionRunner 旁路）均匿名可达；
   （该引用只到符号级、**不写行号**：`JsonEndpointHandlers.cpp` 的行数随本批 485→538 的改动
@@ -133,7 +133,7 @@ Bearer token 只阻止"无凭据"请求，无法阻止"浏览器自动携带凭�
 缺失、重复、非回环名称或格式非法均返回 403，不分发静态资源、API 或流。
 DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过这道门禁。
 
-**来源判定函数**：`HttpFacesServer::csrfCheckPasses`（`src/win/src/HttpFacesServer.cpp`），
+**来源判定函数**：`HttpFacesServer::csrfCheckPasses`（`src/service/src/HttpFacesServer.cpp`），
 在 Host 门禁通过后，仅对**写方法（POST/PUT/DELETE）**生效；读方法与 GET 放行。
 
 决策树（按序判定，命中即返回）：
@@ -227,7 +227,7 @@ DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过
 > 本项在认证/CSRF 收口之上，为流式端点（SSE/MJPEG）叠加**每会话资源配额**，
 > 防止单个/多个流会话消耗无界 CPU / 字节 / 时长。机制与边界冻结于此。
 
-**背景**：全局 `ConnectionQuota=64`（HttpFacesServer，`src/win/src/HttpFacesServer.cpp`）
+**背景**：全局 `ConnectionQuota=64`（HttpFacesServer，`src/service/src/HttpFacesServer.cpp`）
 只限制**并发连接数**，不限制单个流会话的**持续消耗**：
 - MJPEG 可被恶意客户端迫使按源帧率（30+ fps）连续 JPEG 编码（CPU 无界）；
 - SSE/MJPEG 会话可被**无限期持有**（线程占用，且与全局配额争夺全部 64 个连接槽位）。
@@ -246,8 +246,8 @@ DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过
 - 三者共同约束：单会话总产出 ≤ 字节配额、每流编码速率 ≤ FPS 预算、会话存活 ≤
   时长配额 —— 64 连接攻击下**总工作有界**（连接数 × 每流预算）。
 
-**实现位置**：`src/win/include/rk_win/StreamSessionRunner.h`（`StreamLimits` 结构，
-生产默认值带 WHY 注释）与 `src/win/src/StreamSessionRunner.cpp`（`writeRaw` 字节记账、
+**实现位置**：`src/service/include/vf_service/StreamSessionRunner.h`（`StreamLimits` 结构，
+生产默认值带 WHY 注释）与 `src/service/src/StreamSessionRunner.cpp`（`writeRaw` 字节记账、
 `sessionExpired` 时长判定、`runSse`/`runMjpeg` 循环内超时检查、`runMjpeg` FPS 节流）。
 HttpFacesServer 构造 runner 时使用默认预算，无需改接线（配额完全内聚于 StreamSessionRunner）。
 

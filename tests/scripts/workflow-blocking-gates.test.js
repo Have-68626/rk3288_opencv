@@ -1,6 +1,6 @@
 "use strict";
 
-// 阻断属性契约：check_native_lib_compile / build_rk3288_cli 一旦转正为门禁，
+// 阻断属性契约：check_native_lib_compile / build_vf_cli 一旦转正为门禁，
 // 不允许被静默加回 continue-on-error；失败可见化步骤必须能在 failure() 下运行。
 // 现有 workflow-annotation-titles.test.js 只守注解 title，不守这些成败语义。
 
@@ -12,7 +12,7 @@ const test = require("node:test");
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const CI_YML = path.join(REPO_ROOT, ".github", "workflows", "ci.yml");
 
-const BLOCKING_IDS = ["check_native_lib_compile", "build_rk3288_cli", "raii_scan", "layer_deps_scan"];
+const BLOCKING_IDS = ["check_native_lib_compile", "build_vf_cli", "raii_scan", "layer_deps_scan"];
 
 function collectSteps(text) {
   const steps = [];
@@ -43,7 +43,7 @@ function auditBlocking(text) {
   }
   const warnNames = [
     "Warn if JNI sources failed",
-    "Warn if rk3288_cli failed",
+    "Warn if vf_cli failed",
     "RAII scan failed",
     "Warn if layer dependency scan failed",
   ];
@@ -61,8 +61,8 @@ function auditBlocking(text) {
     if (/Warn if JNI sources failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
       problems.push("JNI 失败可见化步骤缺少 failure() 条件");
     }
-    if (/Warn if rk3288_cli failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
-      problems.push("rk3288_cli 失败可见化步骤缺少 failure() 条件");
+    if (/Warn if vf_cli failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
+      problems.push("vf_cli 失败可见化步骤缺少 failure() 条件");
     }
     if (/RAII scan failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
       problems.push("RAII 失败可见化步骤缺少 failure() 条件");
@@ -112,10 +112,10 @@ test("阻断属性：删掉失败可见化的 failure() 必须被测试抓住", 
       - name: Warn if JNI sources failed to compile
         if: steps.check_native_lib_compile.outcome == 'failure'
         run: echo warn
-      - name: Compile rk3288_cli (blocking)
-        id: build_rk3288_cli
+      - name: Compile vf_cli (blocking)
+        id: build_vf_cli
         run: echo ok
-      - name: Warn if rk3288_cli failed
+      - name: Warn if vf_cli failed
         if: failure()
         run: echo warn
 `;
@@ -130,13 +130,13 @@ test("阻断属性：门禁 id 或可见化步骤被改名必须被测试抓住"
       - name: Warn if JNI sources failed to compile
         if: failure()
         run: echo warn
-      - name: Compile rk3288_cli (blocking)
-        id: build_rk3288_cli
+      - name: Compile vf_cli (blocking)
+        id: build_vf_cli
         run: echo ok
 `;
   const problems = auditBlocking(fixture).join("\n");
   assert.match(problems, /check_native_lib_compile: 门禁 step 不存在/);
-  assert.match(problems, /Warn if rk3288_cli failed: 失败可见化步骤不存在/);
+  assert.match(problems, /Warn if vf_cli failed: 失败可见化步骤不存在/);
 });
 
 test("阻断属性：RAII 转阻断后加回 continue-on-error 必须被抓住", () => {

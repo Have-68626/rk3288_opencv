@@ -16,7 +16,7 @@ export type ApiEnvelope<T> = ApiOk<T> | ApiErr
 
 export type ServerSettingsSchemaVersion = 1
 
-// 对齐后端 WinJsonConfigStore::buildSettingsJson() 的输出（见 src/win/src/WinJsonConfig.cpp）。
+// 对齐后端 WinJsonConfigStore::buildSettingsJson() 的输出（见 src/service/src/WinJsonConfig.cpp）。
 // 注意：这里是“脱敏输出”版本；敏感字段（例如 poster.postUrl）在后端可能会被脱敏/加密落盘。
 export interface ServerSettingsDoc {
   schemaVersion: ServerSettingsSchemaVersion
@@ -164,7 +164,7 @@ export interface ReloadResult {
 }
 
 // --- GET /api/v1/health ---
-// 对齐后端 handleGetHealth 的输出（src/win/src/JsonEndpointHandlers.cpp:337）。
+// 对齐后端 handleGetHealth 的输出（src/service/src/JsonEndpointHandlers.cpp:337）。
 // ⚠️ `configStatus`（配置装载）与 `status`（运行时装配）是**不同的量**，并存且互不覆盖。
 export type HealthConfigStatus = 'ok' | 'degraded' | 'rejected' | 'unknown'
 export type HealthRuntimeStatus = 'ok' | 'degraded' | 'starting'
@@ -186,7 +186,7 @@ export interface HealthData {
 }
 
 // --- GET /api/v1/faces（当前帧人脸快照，**不套 Envelope**）---
-// 对齐 src/win/src/FacesJson.cpp buildFacesJson()。⚠️ 不含 personId 等身份字段。
+// 对齐 src/service/src/FacesJson.cpp buildFacesJson()。⚠️ 不含 personId 等身份字段。
 export interface FaceBox {
   x: number
   y: number

@@ -1,4 +1,4 @@
-"""契约 6：禁止核心层（src/cpp/）反向包含服务层（rk_win/）头文件。"""
+"""契约 6：禁止核心层（src/cpp/）反向包含服务层（vf_service/）头文件。"""
 from pathlib import Path
 import sys
 

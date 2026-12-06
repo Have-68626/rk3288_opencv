@@ -1029,12 +1029,12 @@ if __name__ == "__main__":
 
 2) YOLO 离线图片检测（输出 JSON 到 stdout，并落盘到 `tests/metrics/` 或 `ErrorLog/`）：
 ```bash
-./rk3288_cli --yolo-face <image.jpg> --backend opencv --model <yolo_face.onnx> --w 320 --h 320 --score 0.40 --nms 0.45
+./vf_cli --yolo-face <image.jpg> --backend opencv --model <yolo_face.onnx> --w 320 --h 320 --score 0.40 --nms 0.45
 ```
 
 3) YOLO+ArcFace 识别闭环（输出事件 JSON + 审计落盘）：
 ```bash
-./rk3288_cli --face-infer <image.jpg> \
+./vf_cli --face-infer <image.jpg> \
   --yolo-backend opencv --yolo-model <yolo_face.onnx> --yolo-w 320 --yolo-h 320 \
   --arc-backend opencv --arc-model <arcface.onnx> --arc-w 112 --arc-h 112 \
   --gallery-dir <gallery_dir> --topk 5 --threshold 0.35 --consecutive 1
@@ -1043,7 +1043,7 @@ if __name__ == "__main__":
 4) 性能基线采集（自动产出 raw/summary CSV + Markdown 报告）：
 - 报告模板：`tests/reports/face_baseline/REPORT_TEMPLATE.md`
 ```bash
-./rk3288_cli --face-baseline <imagePath|dir> \
+./vf_cli --face-baseline <imagePath|dir> \
   --warmup 5 --repeat 50 --detect-stride 1 --include-load 0 \
   --yolo-backend opencv --yolo-model <yolo_face.onnx> --yolo-w 320 --yolo-h 320 \
   --arc-backend opencv --arc-model <arcface.onnx> --arc-w 112 --arc-h 112 \

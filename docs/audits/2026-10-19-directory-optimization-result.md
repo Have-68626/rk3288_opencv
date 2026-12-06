@@ -73,7 +73,7 @@ Windows完整重建14个目标，最终CTest筛选5/5通过；Android真实双AB
 | cache/builds/android-gradle-mock/app/outputs/apk/debug/app-debug.apk | CI桩通道APK，仅作开发验证，勿代替真实包 |
 | cache/builds/android-native-real、android-native-mock | 分离原生树；real中的1o35ad6g为最终启用ncnn树，1gh2c4h1为关闭ncnn的首次诊断树，后者保留但不算验收产物 |
 | cache/dependency-sources/googletest/58d77fa8 | release-1.12.1固定提交58d77fa8070e8cec2dc1ed015d66b454c8d78850；无硬链接本地克隆、官方origin，最终Windows配置不再绑定旧构建源 |
-| src/win/app/webroot | Web正式受控分发产物，保持既有契约 |
+| src/service/app/webroot | Web正式受控分发产物，保持既有契约 |
 | cache/reports/directory-optimization-2026-10-19 | 本轮脱敏命令日志、JUnit汇总、产物摘要、失败/变异及恢复证据；本地证据，不作为正式文档的稳定引用 |
 
 Android新输出位置由本轮本地Gradle init脚本形成，未改生产Gradle默认app/build及.cxx。真实与mock输出不互相覆盖。工具规定名称、ABI、模型节点与历史身份保持。可复用构建含工作区修改和构建时间，不能承诺跨次字节相同。

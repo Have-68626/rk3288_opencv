@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-04
+as_of=2026-12-07
 -->
 
 # PR #501 收口修复与 Post-Stage 6 后续演进任务执行手册（面向弱执行模型 SOP 版）
@@ -105,7 +105,7 @@ flowchart TD
 | **Track A-1（CI 收口）** | `A1-1`..`A1-4` | **A1-4 可独立开 PR**；`A1-1` 等 `C3` 合并稳定；`A1-2` 等 `C1` 合并稳定；`A1-3` 等 `linux-build-test` 连续绿 | PR #501 已合并 | 与 `Phase E1`、`Phase E2` 互不冲突，可各自独立短 PR 并行；`A1-1..A1-3` 均改 `.github/workflows/ci.yml`，同文件建议合并为 1 个或串行提交 |
 | **Track A-2（Task 5a 硬件）** | `A2-1` | **外部硬件门控，随时独立进行** | 目标 Linux/ARM 硬件 + 真实 USB V4L2 摄像头 | 与 `E1`–`E3` 无文件阻塞；为 `E4` 目录大迁移的推荐前置信号 |
 | **Phase E1（`P-ARCH-03`）** | `E1-1` → `E1-2` | **可与 `Track A-1`、`E2` 并行（独立短 PR）**；内部建议 `E1-1 → E1-2` 同 PR 串行 | PR #501 已合并 | **推荐成为 Post-PR #501 第 1 个架构演进 PR**（改动可控、机械检查立竿见影） |
-| **Phase E2（`P-ARCH-02`）** | `E2-1`、`E2-2`、`E2-3` | `E2-1` 与 `E2-2` 可同阶段或分两个独立小 PR 并行；`E2-3` 属于 Android 线，与 C++ 完全解耦可并行 | PR #501 已合并 | **`E2-1` 是 `Phase E4` 的硬前置**（先消掉 `src/cpp/` 对 `rk_win/JsonLite.h` 的 2 处反向依赖） |
+| **Phase E2（`P-ARCH-02`）** | `E2-1`、`E2-2`、`E2-3` | `E2-1` 与 `E2-2` 可同阶段或分两个独立小 PR 并行；`E2-3` 属于 Android 线，与 C++ 完全解耦可并行 | PR #501 已合并 | **`E2-1` 是 `Phase E4` 的硬前置**（先消掉 `src/cpp/` 对 `vf_service/JsonLite.h` 的 2 处反向依赖） |
 | **Phase E3（`P-ARCH-01`）** | `E3-1` → `E3-2` | **内部严格 `E3-1 → E3-2` 串行（拆 2 个短 PR）**；勿与 `E4` 并行 | PR #501 已合并（建议 `E2-1` 后启动） | 均触及 Windows/Linux 管线与 CMake 目标清单，必须先完 `E3-1` 并跑完基准性能与服务单测，再开 `E3-2` |
 | **Phase E4（`P-ARCH-04`）** | `E4-1` → `E4-2` → `E4-3` | **严格最后执行，内部三步绝对串行** | **硬前置：`E2-1` + `E3-2` 已合入**；软前置：`A2-1` 实机通过 | 触及 ~104 个 `rk_win` 引用与全部构建/CI 路径过滤，严禁与任何其它 C++/CMake PR 并发 |
 
@@ -122,7 +122,7 @@ flowchart TD
 - **Allowlist（仅允许修改以下路径）**：
   - `web/src/App.tsx`
   - `web/src/__tests__/App.routes.test.tsx`
-  - `src/win/app/webroot/`（由 Windows `pnpm -C web build` 自动重写，禁止手工编辑）
+  - `src/service/app/webroot/`（由 Windows `pnpm -C web build` 自动重写，禁止手工编辑）
 
 - [x] **Step 1：通读 Allowlist 与关联页面确认现状**
   - 读取 `web/src/App.tsx`、`web/src/__tests__/App.routes.test.tsx:85-165, 380-469` 及 `web/src/app/pages/SplashPage.tsx:14-30`。
@@ -137,7 +137,7 @@ flowchart TD
   - 将 `web/src/App.tsx:56` 的 `useState<Locale | undefined>(undefined)` 改为 `useState<Locale>(EMPTY_LOCALE)`。禁止改动 `useMemo(..., [])`、`useEffect` 取消门和路由表。
 - [x] **Step 5：全量 Web 验证与 E2E 复核（Windows PowerShell，严禁在 WSL 跑）**
   - 命令 1（构建与包预算）：`pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`
-  - 预期 1：lint 退出码 0；Vitest 13 个文件 **全部通过**；build 成功更新 `src/win/app/webroot/`；`bundle:check` 输出 PASS 且 `≤ 700 KB`（较之前 ~643 KB 应几乎零增长）。
+  - 预期 1：lint 退出码 0；Vitest 13 个文件 **全部通过**；build 成功更新 `src/service/app/webroot/`；`bundle:check` 输出 PASS 且 `≤ 700 KB`（较之前 ~643 KB 应几乎零增长）。
   - 命令 2（Cypress 34 条 E2E 实测）：`pwsh -NoProfile -File scripts/run-web-e2e.ps1`
   - 预期 2：`app.cy.ts` **34/34 通过，0 失败**（重点确认那 3 条缓存用例全部通过），`coverage:report` 正常生成。
 - [x] **Step 6：产出验收汇总并等待确认**
@@ -152,12 +152,12 @@ flowchart TD
   2. `CameraSource.cpp:115-130` `G_FMT` 回退未检查 `format.fmt.pix.pixelformat == pixelFormat`，会跨像素格式错配分辨率与帧率，且 `:134-143` `v4l2_fmtdesc desc{}` 在循环外声明未每次清零保留字（`Important #2`）；
   3. `CameraFormatEnumeration.h:136-138, 168-176` 离散分支重复调用 `enumSize(0, first)`，且 `addForSize` 未提前拦截 `<=0` 尺寸（`Minor #1`）。
 - **Allowlist（仅允许修改以下路径）**：
-  - `src/win/src/CameraSource.cpp`
-  - `src/win/include/rk_win/CameraFormatEnumeration.h`
+  - `src/service/src/CameraSource.cpp`
+  - `src/service/include/vf_service/CameraFormatEnumeration.h`
   - `tests/cpp/test_camera_format_enumeration.cpp`
 
 - [x] **Step 1：通读 Allowlist 全部源码**
-  - 完整读取 `src/win/src/CameraSource.cpp`、`src/win/include/rk_win/CameraFormatEnumeration.h`、`tests/cpp/test_camera_format_enumeration.cpp`。
+  - 完整读取 `src/service/src/CameraSource.cpp`、`src/service/include/vf_service/CameraFormatEnumeration.h`、`tests/cpp/test_camera_format_enumeration.cpp`。
 - [x] **Step 2：先在 `tests/cpp/test_camera_format_enumeration.cpp` 补两条失败回归测试（RED）**
   - 用例 1（`DiscreteSizeDoesNotCallIndexZeroTwice`）：构造返回 2 个离散尺寸的 `enumSize` 并在回调内统计每个 `index` 的调用次数；断言 `buildCameraFormats(...)` 后 `index == 0` 调用次数**精确为 `1`**（改前 `CameraFormatEnumeration.h:169` 和 `:172` 各调 1 次，会是 `2` 次并 **FAIL**）。
   - 用例 2（`NonPositiveSizeSkipsIntervalEnumeration`）：`enumSize` 返回 `width = 0, height = 480`（或负数），记录 `enumInterval` 调用计数并断言 `enumInterval` **调用次数为 `0`**（改前 `addForSize` 会继续进入 `enumInterval` 并转 `uint32_t`，导致 **FAIL**）。
@@ -167,10 +167,10 @@ flowchart TD
   - 运行：`ctest --preset linux -R '^core_gtest_tests$' --output-on-failure`（或 `--gtest_filter=CameraFormatEnumeration.*`）。
   - 预期：新增 2 条用例失败。
 - [x] **Step 4：实施 `CameraFormatEnumeration.h` 与 `CameraSource.cpp` 最小修复（GREEN）**
-  - 修改 `src/win/include/rk_win/CameraFormatEnumeration.h`：
+  - 修改 `src/service/include/vf_service/CameraFormatEnumeration.h`：
     1. 在 `addForSize(int width, int height)` 开头加早退守卫：`if (width <= 0 || height <= 0) return;`；
     2. 在 `Discrete` 分支，先直接调用 `addForSize(first.width, first.height);`，随后循环改为 `for (unsigned index = 1;; ++index)` 枚举剩余尺寸，避免重复触发 `enumSize(0, ...)`。
-  - 修改 `src/win/src/CameraSource.cpp`：
+  - 修改 `src/service/src/CameraSource.cpp`：
     1. 第 257–262 行：`const int savedErrno = errno;` 后，仅当 `savedErrno != ENOENT` 时才调用 `rklog::logWarn(...)`，节点不存在直接 `continue`；
     2. 第 115–130 行：`source.current` lambda 捕获 `pixelFormat`，调用 `VIDIOC_G_FMT` 后立即校对 `if (format.fmt.pix.pixelformat != pixelFormat) return false;`，避免跨像素格式张冠李戴；
     3. 第 134–143 行：`appendFormats` 循环体内每轮构造全新 `v4l2_fmtdesc desc{}; desc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; desc.index = index;` 再调用 `xioctl(fd, VIDIOC_ENUM_FMT, &desc)`（满足 V4L2 UAPI 保留字清零要求）；并在循环结束后检查：若所有已枚举像素格式均未产出任何条目（`out.empty()`），再单独读一次 `VIDIOC_G_FMT` + `VIDIOC_G_PARM` 按实际 `format.fmt.pix.pixelformat` 做一次设备级兜底追加（仅在 `width > 0 && height > 0 && fps > 0` 时追加）。
@@ -218,7 +218,7 @@ flowchart TD
 - [x] **Step 5：运行回归与全仓 RAII 扫描（Windows PowerShell，严禁跳过）**
   - 命令 1：`python -m pytest -q tests/scripts/test_raii_scanner.py`
   - 命令 2：`python scripts/check-raii-violations.py`
-  - 预期：全部测试用例通过；全仓 `src/cpp/` 与 `src/win/`（含新增覆盖）保持 `violations=0`。
+  - 预期：全部测试用例通过；全仓 `src/cpp/` 与 `src/service/`（含新增覆盖）保持 `violations=0`。
 - [x] **Step 6：产出验收汇总并等待确认**
   - 建议提交信息：`fix(scripts): 改用声明间隙白名单修补 RAII 扫描器五类漏报`
 
@@ -307,7 +307,7 @@ flowchart TD
   - 核查 `jni_engine_exception_probe` 源码列表（`CMakeLists.txt:460-471`）在非 Windows 下是否完全不引用任何 OpenSSL 符号。
 - [x] **Step 2：修改 `CMakeLists.txt`**
   - 将第 367 行与第 459 行的条件改为：`if(NOT CMAKE_CROSSCOMPILING AND DEFINED ENV{JAVA_HOME} AND EXISTS "$ENV{JAVA_HOME}/include/jni.h")`。
-  - 删除第 494–497 行非 Windows 下的 `elseif(NOT CMAKE_CROSSCOMPILING) find_package(OpenSSL REQUIRED) target_link_libraries(jni_engine_exception_probe OpenSSL::Crypto)`（保留第 410–416 行 `core_gtest_tests` 的 `OpenSSL::Crypto`，因为它真实编译 `src/win/src/WinCrypto.cpp`）。
+  - 删除第 494–497 行非 Windows 下的 `elseif(NOT CMAKE_CROSSCOMPILING) find_package(OpenSSL REQUIRED) target_link_libraries(jni_engine_exception_probe OpenSSL::Crypto)`（保留第 410–416 行 `core_gtest_tests` 的 `OpenSSL::Crypto`，因为它真实编译 `src/service/src/WinCrypto.cpp`）。
 - [x] **Step 3：WSL Linux 构建 + ARM 交叉编译配置验证（先净化 PATH，失败 2 次即停）**
   - 验证 1（本机 Linux，需有效 `JAVA_HOME`）：
     - `export PATH=/usr/bin:/bin:/usr/sbin:/sbin`
@@ -340,11 +340,11 @@ flowchart TD
 - [ ] **Step 4：运行全量本地 CI（所有命令不得跳步）**
   - **Windows PowerShell**：
     1. Web 审计（CI 等价 high/critical 门禁）+ `lint` + `test` + `build` + `bundle:check` + `pwsh -NoProfile -File scripts/run-web-e2e.ps1`；
-    2. VS2022 Release：`cmake --build cache/builds/windows-tests --config Release --target core_unit_tests core_gtest_tests win_unit_tests face_infer_unit_tests rk3288_cli win_face_database_perf`，设置 `$env:TEMP`/`$env:TMP` 后运行 `ctest --test-dir cache/builds/windows-tests -C Release -R '^(core_unit_tests|core_gtest_tests|win_unit_tests|face_infer_unit_tests|engine_run_reentry_behavior)$' --output-on-failure`；
+    2. VS2022 Release：`cmake --build cache/builds/windows-tests --config Release --target core_unit_tests core_gtest_tests win_unit_tests face_infer_unit_tests vf_cli win_face_database_perf`，设置 `$env:TEMP`/`$env:TMP` 后运行 `ctest --test-dir cache/builds/windows-tests -C Release -R '^(core_unit_tests|core_gtest_tests|win_unit_tests|face_infer_unit_tests|engine_run_reentry_behavior)$' --output-on-failure`；
     3. Android 桩通道：`.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:checkApkFaceModels :app:testDebugUnitTest :app:lintDebug`；
     4. 脚本与文档审计：`node --test tests/scripts/*.test.js`、`python -m pytest tests/scripts/test_build_cmake_contract.py tests/scripts/test_raii_scanner.py tests/scripts/test_quantize_ncnn_int8_pairing.py -q`、`python scripts/check-raii-violations.py`、`node scripts/docs-sync-audit.js`（全量含链接校验，必须 `high: 0, medium: 0` 且本批改动文档 `refpath` 为 0）。
   - **WSL Linux（净化 PATH）**：
-    - `cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target core_unit_tests core_gtest_tests face_infer_unit_tests jni_engine_exception_probe rk3288_cli opencv_verify_cli inference_bench_cli linux_local_service`
+    - `cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target core_unit_tests core_gtest_tests face_infer_unit_tests jni_engine_exception_probe vf_cli opencv_verify_cli inference_bench_cli linux_local_service`
     - `ctest --preset linux -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior|jni_engine_exception_probe|linux_service_smoke' --output-on-failure`
 - [ ] **Step 5：检查工作区纯洁度并生成提交 & PR #501 正文更新草案**
   - 确认 `git status` 只有允许修改的 2–3 份文档与未动的 `M CLAUDE.md`；建议提交信息：`docs: 统一 PR #501 最终执行账本与 ARCHITECTURE 契约现状`
@@ -410,33 +410,33 @@ flowchart TD
 - **关键避坑**：不得破坏已有用户本地 `config.json` 与旧 INI 迁移的向后兼容性（服务端读取旧文件中含 `enableLibyuv: true/false` **不得报错拒绝**）。
 
 - [ ] **Task E1-1：将 `acceleration.enableLibyuv` 从“假开关”显式降级为只读说明/弃用兼容字段**
-  - **Allowlist**：`web/src/app/pages/settings/CameraUploadSection.tsx`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`、`src/win/app/webroot/`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`。
+  - **Allowlist**：`web/src/app/pages/settings/CameraUploadSection.tsx`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`、`src/service/app/webroot/`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`。
   - **关键改动**：
     1. 在 `CameraUploadSection.tsx:115-121` 禁止继续让用户误以为拨动开关能启用运行时 libyuv：将 `enableLibyuv` 控件设为 `disabled`（或替换为带“仅兼容保留；运行期请看构建宏 `RK_ENABLE_LIBYUV` 与环境变量 `RK_USE_LIBYUV`”说明的只读状态展示），确保表单 `diffPatch` 提交不产生伪开关误导；
     2. 同步更新 `docs/windows-web-spa/config.schema.json:210-213` 与 `docs/windows-web-spa/openapi.yaml:1120-1131` 字段描述标注 `deprecated / read-only compat`；保持 `WinJsonConfig.cpp`/`JsonSchemaValidator.cpp` 允许接收布尔值以维持 `additionalProperties: false` 向后兼容；
     3. Windows PowerShell 重新执行 `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（刷新 `webroot/`）及 `pwsh -NoProfile -File scripts/run-web-e2e.ps1`。
 - [ ] **Task E1-2：扩展 `tests/scripts/config-contract.test.js` 实现四端自动化全字段校验**
   - **Allowlist**：`tests/scripts/config-contract.test.js`、`tests/scripts/openapi-mirror.test.js`（只读核查是否已有重叠后决定是否动）。
-  - **关键改动**：先写失败测试——验证目前不仅对拍 `recognition` 锚键，还要解析 `src/win/src/JsonSchemaValidator.cpp` 中 `buildSettingsDocSchema()` 注册的全部段与全部属性键，与 `config.schema.json`、`openapi.yaml`、`web/src/app/api/types.ts` 做 **100% 集合相等断言**（新增/删除任一字段而四端漏改一处即自动 RED）；跑 `node --test tests/scripts/config-contract.test.js tests/scripts/openapi-mirror.test.js tests/scripts/web-contract.test.js` 全部通过。
+  - **关键改动**：先写失败测试——验证目前不仅对拍 `recognition` 锚键，还要解析 `src/service/src/JsonSchemaValidator.cpp` 中 `buildSettingsDocSchema()` 注册的全部段与全部属性键，与 `config.schema.json`、`openapi.yaml`、`web/src/app/api/types.ts` 做 **100% 集合相等断言**（新增/删除任一字段而四端漏改一处即自动 RED）；跑 `node --test tests/scripts/config-contract.test.js tests/scripts/openapi-mirror.test.js tests/scripts/web-contract.test.js` 全部通过。
 
 ---
 
 ### Phase E2：`P-ARCH-02` JSON 解析下沉 `src/cpp/` 与日志旁路静态门禁 `[与 E1 并行；E2-1 为 E4 硬前置]`
 
-- **并行/顺序**：PR #501 合入后立即可开；**`E2-1` 是 `Phase E4` 的硬技术前置**（实测当前 `src/cpp/src/FaceRuntimeProfile.cpp:4` 与 `src/cpp/src/FaceProfileRequest.cpp:3` 反向 `#include "rk_win/JsonLite.h"`，不清理就不能安全搬动 `src/win/`）；`E2-2` 可单独或随 `E2-1` 后跟进；`E2-3` 属于 Android 独立重构，先做短设计评审再动手。
+- **并行/顺序**：PR #501 合入后立即可开；**`E2-1` 是 `Phase E4` 的硬技术前置**（实测当前 `src/cpp/src/FaceRuntimeProfile.cpp:4` 与 `src/cpp/src/FaceProfileRequest.cpp:3` 反向 `#include "vf_service/JsonLite.h"`，不清理就不能安全搬动 `src/service/`）；`E2-2` 可单独或随 `E2-1` 后跟进；`E2-3` 属于 Android 独立重构，先做短设计评审再动手。
 - **关键避坑**：**严禁引入新第三方 JSON 解析库（如 nlohmann/json）**，继续复用零依赖的 `JsonLite`。
 
 - [ ] **Task E2-1：将 `JsonLite` 下沉至 `src/cpp/` 消除 `src/cpp/` 反向依赖**
-  - **Allowlist**：`src/win/include/rk_win/JsonLite.h`、`src/win/src/JsonLite.cpp`、`src/cpp/include/` 下新建 JsonLite.h、`src/cpp/src/` 下新建 JsonLite.cpp（迁移写入后清理 `src/win/src/JsonLite.cpp`——直接改 13 处 CMake 引用比留两个 .cpp 更干净，无 ODR 风险）、`src/cpp/src/FaceRuntimeProfile.cpp`、`src/cpp/src/FaceProfileRequest.cpp`、`CMakeLists.txt`、`cmake/core.cmake`、`cmake/android.cmake`、`cmake/windows.cmake`、`cmake/linux.cmake`。
+  - **Allowlist**：`src/service/include/vf_service/JsonLite.h`、`src/service/src/JsonLite.cpp`、`src/cpp/include/` 下新建 JsonLite.h、`src/cpp/src/` 下新建 JsonLite.cpp（迁移写入后清理 `src/service/src/JsonLite.cpp`——直接改 13 处 CMake 引用比留两个 .cpp 更干净，无 ODR 风险）、`src/cpp/src/FaceRuntimeProfile.cpp`、`src/cpp/src/FaceProfileRequest.cpp`、`CMakeLists.txt`、`cmake/core.cmake`、`cmake/android.cmake`、`cmake/windows.cmake`、`cmake/linux.cmake`。
   - **关键改动**：
     1. 先将 `JsonValue` / `parseJson` 迁入 `src/cpp/include/` 下的 JsonLite.h 与 `src/cpp/src/` 下的 JsonLite.cpp（建议置于 `rk_core` 命名空间）；
-    2. `src/win/include/rk_win/JsonLite.h` 改为极简转发头：`#pragma once` + `#include "JsonLite.h"` + `namespace rk_win { using rk_core::JsonValue; using rk_core::parseJson; ... }`（保持 `src/win/` 现有 10+ 处调用零改动即可通过编译）；
+    2. `src/service/include/vf_service/JsonLite.h` 改为极简转发头：`#pragma once` + `#include "JsonLite.h"` + `namespace rk_win { using rk_core::JsonValue; using rk_core::parseJson; ... }`（保持 `src/service/` 现有 10+ 处调用零改动即可通过编译）；
     3. 修改 `src/cpp/src/FaceRuntimeProfile.cpp` 与 `src/cpp/src/FaceProfileRequest.cpp` 改为 `#include "JsonLite.h"` 与 `rk_core::`；
     4. 全局替换 `CMakeLists.txt`（5 处）、`cmake/core.cmake`（1 处）、`cmake/android.cmake`（1 处）、`cmake/windows.cmake`（5 处）、`cmake/linux.cmake`（1 处）中的 `JsonLite.cpp` 源路径（共 13 处）；
-    5. **验收**：Windows + WSL Linux + Android Gradle 桩与 JNI 11 源语法检查全部通过，且 `git grep -n "rk_win/JsonLite.h" -- src/cpp/` 返回 **0 命中**。
+    5. **验收**：Windows + WSL Linux + Android Gradle 桩与 JNI 11 源语法检查全部通过，且 `git grep -n "vf_service/JsonLite.h" -- src/cpp/` 返回 **0 命中**。
 - [ ] **Task E2-2：增加生产日志旁路静态扫描（禁绕过 `rklog` / `AppLog`）**
   - **Allowlist**：`scripts/` 下扫描脚本与对应 `tests/scripts/` 单测、`tests/scripts/workflow-blocking-gates.test.js`、`.github/workflows/ci.yml`（先在 `repo-hygiene` 加非阻断观测，或由作者批准直接接阻断）。
-  - **关键改动**：仅扫描生产目录（排除 `tests/`、`third_party/` 与显式白名单 CLI 入口 `src/cpp/main.cpp`、`src/cpp/cli/`、`src/cpp/tools/`、`src/win/tools/`、`win_local_service_main.cpp`）；拦截 C++ 生产库中的裸 `std::cerr` / `std::cout` / `fprintf(stderr` 以及 `src/java/` 生产代码中的 `printStackTrace(`，补全正反例单测后实测全仓 0 违规。
+  - **关键改动**：仅扫描生产目录（排除 `tests/`、`third_party/` 与显式白名单 CLI 入口 `src/cpp/main.cpp`、`src/cpp/cli/`、`src/cpp/tools/`、`src/service/tools/`、`win_local_service_main.cpp`）；拦截 C++ 生产库中的裸 `std::cerr` / `std::cout` / `fprintf(stderr` 以及 `src/java/` 生产代码中的 `printStackTrace(`，补全正反例单测后实测全仓 0 违规。
 - [ ] **Task E2-3 `[需短设计评审]`：Android `JsonText` 与 `AndroidEnrollmentRepository.java` 评估拆解**
   - **说明**：在独立的 Android 小设计中评估：① 将自研 `JsonText`（`Task 2.1a` 已从 `MainActivity` 剥离）稳妥替换为 Android 内置 `org.json.JSONObject`/`JSONArray`；② 将仍达 1,637 行的 `AndroidEnrollmentRepository.java` 按读写/密码学/目录管理拆分（注意遵守 `FeaturePlaintextCopyZeroingStructureTest.java` 等安全红线测试）。
 
@@ -448,15 +448,15 @@ flowchart TD
 - **关键架构事实（防止链接炸雷）**：实测当前 `src/cpp/src/FaceSearch.cpp` 与 `src/cpp/src/pipeline/TrackCoordinator.cpp` **仅接入在 `CMakeLists.txt` 与 `cmake/core.cmake` 中，并未接入 `cmake/windows.cmake` 与 `cmake/linux.cmake`！** 在 `E3-1`/`E3-2` 中修改前必须先在 CMake 目标中补齐对应 `.cpp` 编译接线。
 
 - [ ] **Task E3-1 `[需短设计评审]`：`ProfileWinRecognizer` 迁移复用 `FaceSearchLinearIndex`**
-  - **Allowlist**：`src/win/include/rk_win/ProfileWinRecognizer.h`、`src/win/src/ProfileWinRecognizer.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/test_profile_runtime.cpp`、`tests/win/test_face_database_perf.cpp`。
+  - **Allowlist**：`src/service/include/vf_service/ProfileWinRecognizer.h`、`src/service/src/ProfileWinRecognizer.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/test_profile_runtime.cpp`、`tests/win/test_face_database_perf.cpp`。
   - **关键设计要点**：
-    1. 将 `src/cpp/src/FaceSearch.cpp` 加入 `RK_WINDOWS_PROFILE_SOURCES`（`cmake/windows.cmake:426`）与 `RK_LINUX_PROFILE_SOURCES`（`cmake/linux.cmake:12`），**同时必须确保不将 `src/win/include/rk_win` 混入 Linux 适配器的 `FaceDetector.h` 解析冲突**（保持 `cmake/linux.cmake:69` 注释规则）；
+    1. 将 `src/cpp/src/FaceSearch.cpp` 加入 `RK_WINDOWS_PROFILE_SOURCES`（`cmake/windows.cmake:426`）与 `RK_LINUX_PROFILE_SOURCES`（`cmake/linux.cmake:12`），**同时必须确保不将 `src/service/include/vf_service` 混入 Linux 适配器的 `FaceDetector.h` 解析冲突**（保持 `cmake/linux.cmake:69` 注释规则）；
     2. 在 `ProfileWinRecognizer` 内部以 `std::shared_ptr<const FaceSearchLinearIndex>` 持有当前只读图库快照，仅在 `initialize()`、`enrollFromFrame()`、`clearDb()` 成功后原子重建索引（消除目前 `ProfileWinRecognizer.cpp:98-106` 每帧对全库逐人重新 `normalizeEmbedding` 与标量点积的开销）；
     3. **红线**：必须保留 `templateSpaceId` 目录空间隔离（`face_spaces/<space>/`）与 `FaceDatabase` 加密落盘语义，**严禁自动迁移或删除旧模板库**；
     4. 验证：`win_unit_tests`（含 `test_profile_runtime`）、`win_face_database_perf`（对比重构前后吞吐指标）、Linux `linux_local_service` 构建全部通过。
 - [ ] **Task E3-2 `[需短设计评审]`：`FrameProcessor` 接入 `rk_core::TrackCoordinator` 与 `InferenceThrottle`**
   - **硬前置**：**`Task E3-1` 已完成合并**（同改服务端核心管线与 CMake）。
-  - **Allowlist**：`src/win/include/rk_win/FrameProcessor.h`、`src/win/src/FrameProcessor.cpp`、`src/win/src/FramePipeline.cpp`（如配置透传需同步）、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/` 对应管线单测、`tests/cpp/test_track_coordinator.cpp`。
+  - **Allowlist**：`src/service/include/vf_service/FrameProcessor.h`、`src/service/src/FrameProcessor.cpp`、`src/service/src/FramePipeline.cpp`（如配置透传需同步）、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/` 对应管线单测、`tests/cpp/test_track_coordinator.cpp`。
   - **关键设计要点**：
     1. 先将 `src/cpp/src/pipeline/TrackCoordinator.cpp` 加入 `win_local_service`、`win_unit_tests` 与 `linux_local_service`；
     2. 先写 `FrameProcessor` 行为测试：按现有 `ControlCommand::detectStride` / `InferenceThrottleMode`（`auto/manual/off`）与 `TrackCoordinator::update(...)` 验证跨帧追踪稳定与节流跳过语义（注意保留无识别器或空帧的边界语义）；
@@ -464,22 +464,22 @@ flowchart TD
 
 ---
 
-### Phase E4：`P-ARCH-04` `src/win/` 目录与 `rk_win` 命名语义迁移 `[需短设计评审 | 严格最后执行 | 三步绝对串行]`
+### Phase E4：`P-ARCH-04` `src/service/` 目录与 `rk_win` 命名语义迁移 `[需短设计评审 | 严格最后执行 | 三步绝对串行]`
 
 - **硬前置（缺一不可）**：
-  1. **`Task E2-1` 已合并**（`src/cpp/` 对 `rk_win/JsonLite.h` 2 处依赖已归零）；
+  1. **`Task E2-1` 已合并**（`src/cpp/` 对 `vf_service/JsonLite.h` 2 处依赖已归零）；
   2. **`Phase E3` 已收口**；
   3. **强烈建议 `Track A-2`（Task 5a 实机）稳定后再开**，以免迁移路径冲突；
   4. **内部 `E4-1 → E4-2 → E4-3` 严格三步串行、拆 3 个 PR**（当前 `rk_win` 涉及约 104 个源码与测试文件，禁止单步一把梭）。
 
-- [ ] **Task E4-1 `[需短设计评审]`：消除 `src/cpp/` 对 `src/win/` 仅剩的 3 处适配器反向依赖**
+- [ ] **Task E4-1 `[需短设计评审]`：消除 `src/cpp/` 对 `src/service/` 仅剩的 3 处适配器反向依赖**
   - **前置**：`Task E2-1` 已合入（否则还留着 `JsonLite.h` 依赖）。
   - **Allowlist**：`src/cpp/include/adapters/CascadeAdapter.h`、`src/cpp/include/adapters/DnnSsdAdapter.h`、`src/cpp/include/adapters/LbphAdapter.h`（及对应底层实现头文件或迁移方案）、`CMakeLists.txt`、`cmake/core.cmake`、`tests/cpp/`。
-  - **关键改动**：分析这 3 个适配器引用的 `rk_win/FaceDetector.h`、`rk_win/DnnSsdFaceDetector.h`、`rk_win/LbphEmbedder.h`：把纯核心检测/特征提取实现下沉进 `src/cpp/` 或改成接口注入，使 `git grep -n -E "rk_win" -- src/cpp/` 彻底返回 **0 命中**。
+  - **关键改动**：分析这 3 个适配器引用的 `vf_service/FaceDetector.h`、`vf_service/DnnSsdFaceDetector.h`、`vf_service/LbphEmbedder.h`：把纯核心检测/特征提取实现下沉进 `src/cpp/` 或改成接口注入，使 `git grep -n -E "rk_win" -- src/cpp/` 彻底返回 **0 命中**。
 - [ ] **Task E4-2：引入 `rk_service` 命名空间别名与过渡包含体系**
   - **硬前置**：`Task E4-1` 已合入。
   - **关键改动**：在不搬动目录的前提下引入 `namespace rk_service = rk_win;` 别名与兼容过渡头文件，分批将生产及测试调用从 `rk_win::` 平滑切换为 `rk_service::`（先保证 Windows/Linux 全目标零中断编译通过）。
-- [ ] **Task E4-3：分批迁移 `src/win/` 至目标服务目录并同步全仓构建、CI、脚本与图谱**
+- [ ] **Task E4-3：分批迁移 `src/service/` 至目标服务目录并同步全仓构建、CI、脚本与图谱**
   - **硬前置**：`Task E4-2` 已合入。
   - **关键改动（开工时按实操盘点锁定完整 Allowlist）**：
     1. 将原服务源码与头文件迁移到目标服务目录（目标命名如服务层目录 `src/service`，创建前在文档中勿写未落地反引号路径以免误触 `refpath`），清理 `rk_win` 兼容层；
@@ -493,7 +493,7 @@ flowchart TD
 
 - [ ] 本次是否仅改了**单张任务卡 Allowlist 内**的文件，且保留了 `M CLAUDE.md` 原样未动？
 - [ ] 代码卡片是否严格做过 **先写失败测试（RED）→ 最小修复（GREEN）**，没有删除或放宽既有断言？
-- [ ] 涉及 Web 是否全部在 **Windows PowerShell（pnpm 10.33.0）** 运行并同步刷新 `src/win/app/webroot/`，没有在 WSL 跑 `pnpm install`？
+- [ ] 涉及 Web 是否全部在 **Windows PowerShell（pnpm 10.33.0）** 运行并同步刷新 `src/service/app/webroot/`，没有在 WSL 跑 `pnpm install`？
 - [ ] 涉及文档改动是否已通过 `node scripts/docs-sync-audit.js --skip-links`（`high: 0, medium: 0`，新增/编辑文件 `refpath: 0`）且无 `file://` / 本机绝对路径？
 - [ ] 遇到两次同错是否已立即按 `§0.3` 熔断上报，没有第三次盲猜？
 - [ ] 汇报中是否只写了本次实测通过的命令与输出，没有把未运行、缺资产跳过或 Windows 通过写成跨平台/硬件已验收？

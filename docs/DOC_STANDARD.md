@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-12-03
+as_of=2026-12-07
 -->
 
 # 文档规范
@@ -76,10 +76,10 @@ as_of=2026-09-15
 以下文件不受元数据要求约束（它们是第三方内容或工具配置，不是项目文档）：
 
 - `deps/**` —— 第三方依赖的附带说明
-- `src/win/third_party/**` —— 第三方源码树
+- `src/service/third_party/**` —— 第三方源码树
 - `.claude/agents/**` —— agent 工具配置
 
-`src/win/third_party/civetweb/LEDGER.md` 例外：它是本仓库自撰的台账，**需要**元数据块（`type=security`）。
+`src/service/third_party/civetweb/LEDGER.md` 例外：它是本仓库自撰的台账，**需要**元数据块（`type=security`）。
 
 ---
 

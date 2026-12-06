@@ -30,7 +30,7 @@ as_of=2026-11-06
 ## CI 与文档
 
 - `unit-tests`：移除 job 级 `continue-on-error`，钉 `ubuntu-24.04`（与本地 WSL 同代），重写注释说明职责边界；job 名与 id 不变（仍是远端必需检查）。
-- 新增 `linux` / `linux-build-test`：源码拉取并缓存 OpenCV 4.10 + contrib，`-DCMAKE_BUILD_TYPE=Release`，构建 `core_unit_tests`、`core_gtest_tests`、`face_infer_unit_tests`、`rk3288_cli`、`opencv_verify_cli`、`inference_bench_cli`，运行 `ctest -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior'`。**当前不是必需检查**；转门禁须改远端分支保护与 ruleset，另行授权。
+- 新增 `linux` / `linux-build-test`：源码拉取并缓存 OpenCV 4.10 + contrib，`-DCMAKE_BUILD_TYPE=Release`，构建 `core_unit_tests`、`core_gtest_tests`、`face_infer_unit_tests`、`vf_cli`、`opencv_verify_cli`、`inference_bench_cli`，运行 `ctest -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior'`。**当前不是必需检查**；转门禁须改远端分支保护与 ruleset，另行授权。
 - `CMakePresets.json` 新增 `linux` 预设（`cache/builds/linux-gcc13`，Release）。
 - 新增 `linux-arm-cross`：armhf / aarch64 矩阵，用 `cmake/toolchains/linux-{armhf,aarch64}.cmake` 交叉构建同批目标，只编不跑，并用 `file` 断言产物架构；job 级非阻断、非必需检查。
 - 同步 `AGENTS.md`（开发目标、入口表、构建约束、CI 表）、`README.md`、[构建与测试](../guides/build-and-test.md#linux-wsl)、[CI 本地映射](../guides/ci-local-mapping.md)、[构建统筹](../guides/build-coordination.md)（Linux 不在 `run-builds.py` 配置内）。

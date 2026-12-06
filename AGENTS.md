@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-12-06
+as_of=2026-12-07
 -->
 
 # 项目 AI 助手协作指南
@@ -47,10 +47,10 @@ merge_strategy=squash_and_merge
 | 领域 | 源码与运行入口 | 验证入口 |
 |---|---|---|
 | Android | Gradle 装配 `app/`，生产 Java `src/java/`；JNI 在 `src/cpp/native-lib.cpp`、`src/cpp/jni/`，由 `JniMethodRegistry` 注册 | Java 单测 `tests/unit/java/` 经 Gradle；真实/桩通道分别验收 |
-| Windows | `src/win/app/win_local_service_main.cpp`；旧 Win32 相机 UI（`win_camera_face_recognition`）已下线 | CMake 显式构建目标后，按名称筛选 CTest |
+| Windows | `src/service/app/win_local_service_main.cpp`；旧 Win32 相机 UI（`win_camera_face_recognition`）已下线 | CMake 显式构建目标后，按名称筛选 CTest |
 | Web | `web/src/`；Vite 开发代理，Windows 服务托管生产 webroot | lint、Vitest、build、Cypress 与覆盖率 |
 | C++ 核心 | 实时 `Engine::initialize()` / `Engine::run()`；单图 `runFaceInferOnce()` | `core_unit_tests`、`face_infer_unit_tests` 等；不要混淆是否需要 OpenCV |
-| Linux | `src/cpp` 的核心与 CLI；Linux 运行时服务初版复用 `src/win` 服务源码，经 `cmake/linux.cmake` 装配为 `linux_local_service`（未实机验收） | `linux` job；本地 WSL 命令见[构建与测试](docs/guides/build-and-test.md#linux-wsl) |
+| Linux | `src/cpp` 的核心与 CLI；Linux 运行时服务初版复用 `src/service` 服务源码，经 `cmake/linux.cmake` 装配为 `linux_local_service`（未实机验收） | `linux` job；本地 WSL 命令见[构建与测试](docs/guides/build-and-test.md#linux-wsl) |
 
 模块关系见 [DEVELOP](DEVELOP.md)及[架构契约](docs/architecture/ARCHITECTURE.md)。`Engine` 仍持有状态，已有 `TrackCoordinator` / `ResultPublisher` / `PerfReporter` 拆分不代表整体纯函数化；Windows 的 `RuntimeBootstrap` / `FrameProcessor` / `SideEffectSink` 和 HTTP 路由/流式边界也须按现行源码判断。不要引用已不存在的 `EngineRuntime` / `FrameSource`。
 
@@ -69,7 +69,7 @@ merge_strategy=squash_and_merge
 | ABI 与 RK3288 | 标准 Gradle 构建包含 `armeabi-v7a` / `arm64-v8a`；x86_64 需显式启用。RK3288 本身为 Cortex-A17 / ARMv7，须 NEON，不因多 ABI 包获得 ARM64 能力 |
 | FFmpegKit | 可选消费入口固定为 `app/libs/ffmpeg-kit.aar`，缺失禁用推流；当前本地 x264 构建为 GPL。源码 ZIP 不能当 AAR；固定来源、摘要与重建见[工具说明](scripts/ffmpegkit/README.md) |
 | 其他加速 | 标准 Android Gradle 显式禁用 libyuv；CMake 默认值不能代表 Gradle 实际值。MPP、SNPE、OpenCL 依赖与有效状态须分别核验 |
-| Web | CI 固定 Node 22 / pnpm 10.33.0，冻结锁文件安装；显式准备 Cypress 二进制。不擅自重建原依赖目录。产物 `src/win/app/webroot/` 受 Git 跟踪，更新须核对差异 |
+| Web | CI 固定 Node 22 / pnpm 10.33.0，冻结锁文件安装；显式准备 Cypress 二进制。不擅自重建原依赖目录。产物 `src/service/app/webroot/` 受 Git 跟踪，更新须核对差异 |
 | Python | 文件文本显式 UTF-8；CLI 中文标准流不能依赖宿主区域编码。新增工具回归覆盖非 UTF-8 默认环境，避免仅在本机中文环境通过 |
 | Linux | Ubuntu 24.04 + GCC 13；OpenCV 仍按源码 `add_subdirectory` 构建，不使用系统 `libopencv-dev`。Ninja 单配置必须显式 `-DCMAKE_BUILD_TYPE=Release`，否则 OpenCV 自带的 libjpeg-turbo 脚本在 configure 阶段报错。WSL 本地构建须净化 `PATH`，避免把 Windows 侧包（如 Anaconda 的 OpenJPEG/tiff）当成本机依赖；步骤见[构建与测试](docs/guides/build-and-test.md#linux-wsl)。Linux 服务目标 `linux_local_service` 另需 OpenSSL 与 libcurl 开发包，配置走 XDG、密钥文件 0600（无 DPAPI 等价物） |
 
@@ -94,9 +94,9 @@ merge_strategy=squash_and_merge
 
 修改加速路径须核对实际生效状态与失败原因，不假定所有调用方都实现“请求与有效值不符即拒绝”。行为测试入口为 `tests/cpp/test_acceleration_contract.cpp`；单个 bench 的覆盖范围按其实际后端分支判断，不能推广到全部加速器。
 
-[架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 6 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`、WinHTTP/libcurl 句柄、`malloc`/`calloc`/`realloc`/`free`，仅扫描生产目录 `src/cpp/` 与 `src/win/`，当前 0 违规）；该检查已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。获取动作须收敛进包装类安全工厂（如 `ScopedFd::open`、`CurlEasyGuard::init`）。`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
+[架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 6 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`、WinHTTP/libcurl 句柄、`malloc`/`calloc`/`realloc`/`free`，仅扫描生产目录 `src/cpp/` 与 `src/service/`，当前 0 违规）；该检查已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。获取动作须收敛进包装类安全工厂（如 `ScopedFd::open`、`CurlEasyGuard::init`）。`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
 
-生产日志另有非阻断词法扫描 `scripts/check-log-bypass.py`：拦截 `src/cpp/`、`src/win/` 与 `src/java/` 生产目录中绕过 `rklog`/`AppLog`/`StructuredLogger` 的裸 `std::cerr`、`std::cout`、`fprintf(stderr` 与 Java `printStackTrace(`；CLI/工具入口与日志实现本体按文件放行，必要例外须加 `LOG_BYPASS_OK: <原因>` 行级标记。它只做词法判据（注释/字符串已剔除），不追踪别名、包装宏或代码生成路径，也不证明日志真的可达。
+生产日志另有非阻断词法扫描 `scripts/check-log-bypass.py`：拦截 `src/cpp/`、`src/service/` 与 `src/java/` 生产目录中绕过 `rklog`/`AppLog`/`StructuredLogger` 的裸 `std::cerr`、`std::cout`、`fprintf(stderr` 与 Java `printStackTrace(`；CLI/工具入口与日志实现本体按文件放行，必要例外须加 `LOG_BYPASS_OK: <原因>` 行级标记。它只做词法判据（注释/字符串已剔除），不追踪别名、包装宏或代码生成路径，也不证明日志真的可达。
 
 ## 测试和证据判读
 
@@ -140,7 +140,7 @@ merge_strategy=squash_and_merge
 | `docs-audit` | high=0 且 medium=0；纯文档也运行。独立工作流另先执行审计器单测 |
 | `web` / `web-build-test` | pnpm 10.33.0 冻结安装、漏洞审计、lint、Vitest、build、显式安装 Cypress；E2E与覆盖率仍为非阻断步骤，须另读结果 |
 | `android` / `android-build-test` | Java 21 的桩 APK、模型禁入检查、单测、lint；11 个 JNI 源文件语法检查已为阻断门禁（附失败可见化），不等于真实后端或真机验收 |
-| `windows` / `windows-build-test` | 仅 PR/push 且非纯文档；源码构建 OpenCV 和静态 CRT ncnn，构建选定目标、CTest、全目录 `tests/scripts/` 回归。独立 `rk3288_cli` 编译已为阻断门禁；按变更触发的 INT8 量化/精度步骤仍非阻断 |
+| `windows` / `windows-build-test` | 仅 PR/push 且非纯文档；源码构建 OpenCV 和静态 CRT ncnn，构建选定目标、CTest、全目录 `tests/scripts/` 回归。独立 `vf_cli` 编译已为阻断门禁；按变更触发的 INT8 量化/精度步骤仍非阻断 |
 
 纯文档时，主 CI 的分类与文档 job 保留，其他 job 跳过；独立文档工作流按自身触发规则执行。手动触发时 Windows job 不运行，不能把一次手动 workflow 全绿写成 Windows 检查通过。
 

@@ -1046,10 +1046,10 @@ endif()
 # Windows 专用配置
 if(WIN32)
     add_executable(win_local_service
-        src/win/app/win_local_service_main.cpp
-        src/win/src/FramePipeline.cpp
-        src/win/src/HttpFacesServer.cpp
-        src/win/src/JsonEndpointHandlers.cpp
+        src/service/app/win_local_service_main.cpp
+        src/service/src/FramePipeline.cpp
+        src/service/src/HttpFacesServer.cpp
+        src/service/src/JsonEndpointHandlers.cpp
         # ... 其余 Windows 源文件
     )
     target_link_libraries(win_local_service

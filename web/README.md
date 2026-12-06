@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-18
+as_of=2026-12-07
 -->
 
 ﻿# Web SPA 前端
@@ -19,7 +19,7 @@ pnpm install
 # 开发模式（代理 /api → http://127.0.0.1:8080）
 pnpm dev
 
-# 构建（输出到 src/win/app/webroot/）
+# 构建（输出到 src/service/app/webroot/）
 pnpm build
 
 # 代码检查
@@ -40,7 +40,7 @@ pnpm e2e:run
 
 ## 构建输出
 
-- `pnpm build` 产出写入 `../src/win/app/webroot/`
+- `pnpm build` 产出写入 `../src/service/app/webroot/`
 - 这些文件被 git 跟踪（CMake 构建时会复制到 exe 同级的 `webroot/`）
 - 开发代理目标可通过 `VITE_DEV_PROXY_TARGET` 环境变量覆盖
 

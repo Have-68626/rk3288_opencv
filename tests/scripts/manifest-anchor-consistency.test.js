@@ -17,8 +17,8 @@ const CASCADE = "app/src/main/assets/lbpcascade_frontalface.xml";
 // Task 4c 起 manifest 自检（checkModelManifestsLocked）位于 RuntimeReloadCoordinator.cpp；
 // 保留 FramePipeline.cpp 作为候选，断言两处合计仍只有一个期望值。
 const MANIFEST_SOURCES = [
-  path.join(REPO_ROOT, "src", "win", "src", "FramePipeline.cpp"),
-  path.join(REPO_ROOT, "src", "win", "src", "RuntimeReloadCoordinator.cpp"),
+  path.join(REPO_ROOT, "src", "service", "src", "FramePipeline.cpp"),
+  path.join(REPO_ROOT, "src", "service", "src", "RuntimeReloadCoordinator.cpp"),
 ];
 
 function git(args) {

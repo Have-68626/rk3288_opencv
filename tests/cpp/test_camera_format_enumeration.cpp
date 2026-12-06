@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "rk_win/CameraFormatEnumeration.h"
+#include "vf_service/CameraFormatEnumeration.h"
 
 #include <algorithm>
 #include <cerrno>

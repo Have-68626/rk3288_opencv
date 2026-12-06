@@ -10,7 +10,7 @@ find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
 
 set(RK_LINUX_PROFILE_SOURCES
-    "src/win/src/ProfileWinRecognizer.cpp"
+    "src/service/src/ProfileWinRecognizer.cpp"
     "src/cpp/src/FaceSearch.cpp"
     "src/cpp/src/FaceRuntimeProfile.cpp"
     "src/cpp/src/FaceAlign.cpp"
@@ -22,54 +22,54 @@ set(RK_LINUX_PROFILE_SOURCES
     "src/cpp/src/adapters/ArcFaceAdapter.cpp")
 
 add_executable(linux_local_service
-    "src/win/app/win_local_service_main.cpp"
-    "src/win/src/Platform.cpp"
-    "src/win/src/PlatformNet.cpp"
-    "src/win/src/CameraSource.cpp"
-    "src/win/src/WinConfig.cpp"
+    "src/service/app/win_local_service_main.cpp"
+    "src/service/src/Platform.cpp"
+    "src/service/src/PlatformNet.cpp"
+    "src/service/src/CameraSource.cpp"
+    "src/service/src/WinConfig.cpp"
     "src/cpp/src/JsonLite.cpp"
-    "src/win/src/WinCrypto.cpp"
-    "src/win/src/WinJsonConfig.cpp"
-    "src/win/src/ConfigFileOps.cpp"
-    "src/win/src/ConfigCryptoCodec.cpp"
-    "src/win/src/ConfigValidator.cpp"
-    "src/win/src/JsonSchemaValidator.cpp"
-    "src/win/src/StructuredLogger.cpp"
+    "src/service/src/WinCrypto.cpp"
+    "src/service/src/WinJsonConfig.cpp"
+    "src/service/src/ConfigFileOps.cpp"
+    "src/service/src/ConfigCryptoCodec.cpp"
+    "src/service/src/ConfigValidator.cpp"
+    "src/service/src/JsonSchemaValidator.cpp"
+    "src/service/src/StructuredLogger.cpp"
     "src/cpp/src/internal/CascadeDetectorCore.cpp"
     "src/cpp/src/internal/LbphEmbedderCore.cpp"
-    "src/win/src/FaceDatabase.cpp"
-    "src/win/src/FaceRecognizer.cpp"
-    "src/win/src/ArcFaceWinRecognizer.cpp"
+    "src/service/src/FaceDatabase.cpp"
+    "src/service/src/FaceRecognizer.cpp"
+    "src/service/src/ArcFaceWinRecognizer.cpp"
     "src/cpp/src/ArcFaceEmbedder.cpp"
     "src/cpp/src/internal/DnnSsdDetectorCore.cpp"
-    "src/win/src/OverlayRenderer.cpp"
-    "src/win/src/FacesJson.cpp"
-    "src/win/src/HttpFacesServer.cpp"
-    "src/win/src/StreamSessionRunner.cpp"
-    "src/win/src/StreamSession.cpp"
-    "src/win/src/HttpFacesServerPath.cpp"
-    "src/win/src/HttpFacesPoster.cpp"
-    "src/win/src/FramePipeline.cpp"
-    "src/win/src/CameraSwitchCoordinator.cpp"
-    "src/win/src/RuntimeReloadCoordinator.cpp"
-    "src/win/src/FrameProcessor.cpp"
-    "src/win/src/SideEffectSink.cpp"
-    "src/win/src/RuntimeBootstrap.cpp"
-    "src/win/src/EndpointRegistry.cpp"
-    "src/win/src/EventLogger.cpp"
-    "src/win/src/JsonEndpointHandlers.cpp"
+    "src/service/src/OverlayRenderer.cpp"
+    "src/service/src/FacesJson.cpp"
+    "src/service/src/HttpFacesServer.cpp"
+    "src/service/src/StreamSessionRunner.cpp"
+    "src/service/src/StreamSession.cpp"
+    "src/service/src/HttpFacesServerPath.cpp"
+    "src/service/src/HttpFacesPoster.cpp"
+    "src/service/src/FramePipeline.cpp"
+    "src/service/src/CameraSwitchCoordinator.cpp"
+    "src/service/src/RuntimeReloadCoordinator.cpp"
+    "src/service/src/FrameProcessor.cpp"
+    "src/service/src/SideEffectSink.cpp"
+    "src/service/src/RuntimeBootstrap.cpp"
+    "src/service/src/EndpointRegistry.cpp"
+    "src/service/src/EventLogger.cpp"
+    "src/service/src/JsonEndpointHandlers.cpp"
     "src/cpp/src/FileHash.cpp"
     "src/cpp/src/NativeLog.cpp"
     ${RK_LINUX_PROFILE_SOURCES}
 )
 
 target_include_directories(linux_local_service PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/win/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/include/adapters
 )
-# 不要把 src/win/include/rk_win 加进来：ScrfdNcnnAdapter.h 的 "FaceDetector.h" 必须解析到
-# src/cpp/include/FaceDetector.h（rk_core 接口），而不是 rk_win/FaceDetector.h（Windows 实现）。
+# 不要把 src/service/include/vf_service 加进来：ScrfdNcnnAdapter.h 的 "FaceDetector.h" 必须解析到
+# src/cpp/include/FaceDetector.h（vf_core 接口），而不是 vf_service/FaceDetector.h（Windows 实现）。
 
 target_compile_definitions(linux_local_service PRIVATE RK_HAVE_NCNN=0 RK_HAVE_MPP=0 VF_HAVE_NCNN=0 VF_HAVE_MPP=0)
 
@@ -82,7 +82,7 @@ target_link_libraries(linux_local_service
 
 add_custom_command(TARGET linux_local_service POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/win/app/webroot
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/service/app/webroot
             $<TARGET_FILE_DIR:linux_local_service>/webroot
     COMMENT "Copy webroot for Linux HTTP static hosting"
 )

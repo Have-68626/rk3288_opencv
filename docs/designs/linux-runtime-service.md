@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # Linux 运行时服务设计
@@ -43,7 +43,7 @@ as_of=2026-11-06
 
 | 步骤 | 状态（2026-11-05） |
 |---|---|
-| 4a 平台层（socket/路径/env/UTF/原子替换/信号） | **初版完成**：`rk_win/platform::*`、`rk_win/net::*`；Windows 与 Linux 均编译 |
+| 4a 平台层（socket/路径/env/UTF/原子替换/信号） | **初版完成**：`vf_service/platform::*`、`vf_service/net::*`；Windows 与 Linux 均编译 |
 | 4b 相机（`ICameraSource` 抽出 + V4L2 适配） | **初版完成**：`CameraSource.h` + `CameraSource.cpp`（VideoCapture(CAP_V4L2)/NullCamera） |
 | 4c 配置与加密（XDG、0600、OpenSSL） | **初版完成**：XDG 路径、密钥 0600、OpenSSL AES-256-GCM、base64、`RAND_bytes` |
 | 4d 服务入口（`linux_local_service`） | **初版完成**：`cmake/linux.cmake`，冒烟 `/api/v1/health` 200、SIGTERM 退出码 0 |

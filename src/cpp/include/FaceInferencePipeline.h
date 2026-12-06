@@ -94,7 +94,7 @@ struct FaceInferRequest {
     // INT8 意图标志（§I3 起语义已变，旧「触发同路径 INT8 候选回落链」的行为已删除）。
     //   · **谁该设**：profile 模式由 `applyFaceProfileToRequest` 按 manifest 双 precision 派生
     //     （detector 与 embedder 均为 `int8` ⇒ true）；直接构造 FaceInferRequest 的调用方
-    //     （`rk3288_cli --face-infer` 的 `--int8 1|0`、测试）也可显式设置。
+    //     （`vf_cli --face-infer` 的 `--int8 1|0`、测试）也可显式设置。
     //   · **语义**：**不再是**「先试 INT8 再回落 FP32」的开关 —— 装配集中在 `runFaceInferOnce`，
     //     检测/嵌入适配器各由 `detectorId`/`embedderId` 唯一选定，**不做盲试式回落**。本字段只
     //     作为「期望精度」被装配缓存 key 与一致性判据（`int8Enabled=true` 只允许 ncnn 且量化资产）
