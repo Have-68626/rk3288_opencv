@@ -94,7 +94,7 @@ merge_strategy=squash_and_merge
 
 修改加速路径须核对实际生效状态与失败原因，不假定所有调用方都实现“请求与有效值不符即拒绝”。行为测试入口为 `tests/cpp/test_acceleration_contract.cpp`；单个 bench 的覆盖范围按其实际后端分支判断，不能推广到全部加速器。
 
-[架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 4 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`，仅扫描生产目录 `src/cpp/` 与 `src/win/`，当前 0 违规）；该检查已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。契约 6（单向分层依赖）的 `scripts/check-layer-deps.py` 同样在 `repo-hygiene` 阻断运行：`src/cpp/` 不得反向 `#include` 服务层头 `rk_win/...`，平台无关实现置于 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`。`allocate/free`、`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
+[架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 6 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`、WinHTTP/libcurl 句柄、`malloc`/`calloc`/`realloc`/`free`，仅扫描生产目录 `src/cpp/` 与 `src/win/`，当前 0 违规）；该检查已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。获取动作须收敛进包装类安全工厂（如 `ScopedFd::open`、`CurlEasyGuard::init`）。`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
 
 生产日志另有非阻断词法扫描 `scripts/check-log-bypass.py`：拦截 `src/cpp/`、`src/win/` 与 `src/java/` 生产目录中绕过 `rklog`/`AppLog`/`StructuredLogger` 的裸 `std::cerr`、`std::cout`、`fprintf(stderr` 与 Java `printStackTrace(`；CLI/工具入口与日志实现本体按文件放行，必要例外须加 `LOG_BYPASS_OK: <原因>` 行级标记。它只做词法判据（注释/字符串已剔除），不追踪别名、包装宏或代码生成路径，也不证明日志真的可达。
 

@@ -1,9 +1,10 @@
 """轻量C++词法边界检查，不证明资源配对或对象生命周期正确。
 
-Task 5c-1/5c-2：按资源族拆分规则与包装作用域（同族包装体内放行），覆盖 ANDROID_LOCK、
-FILE_HANDLE、POSIX_FD 与 SOCKET_HANDLE；词法器识别 `.`/`->`/`::`，成员方法调用与声明不误报。
-包装作用域有两类：同族包装类（`ScopedFile`/`ScopedFd`/`SocketGuard`…）与包装函数
-（`closeSocket` 的实现体内允许调用其底层 `closesocket`/`::close`）。
+Task 5c-1/5c-2 与 M1-4：按资源族拆分规则与包装作用域（同族包装体内放行），覆盖
+ANDROID_LOCK、FILE_HANDLE、POSIX_FD、SOCKET_HANDLE、HTTP_CLIENT_HANDLE 与 C_ALLOC；
+词法器识别 `.`/`->`/`::`，成员方法调用与声明不误报。
+包装作用域有两类：同族包装类（`ScopedFile`/`ScopedFd`/`SocketGuard`/`WinHttpHandleGuard`…）
+与包装函数（`closeSocket` 的实现体内允许调用其底层 `closesocket`/`::close`）。
 """
 import re
 
@@ -14,11 +15,23 @@ FAMILIES={
     'BARE_FILE_HANDLE': ({'fopen','fclose'}, {'ScopedFile'}),
     'BARE_POSIX_FD': ({'open','close','_open','_close'}, {'ScopedFd'}),
     'BARE_SOCKET_HANDLE': ({'socket','closesocket','closeSocket'}, {'SocketGuard'}),
+    # M1-4：WinHTTP 与 libcurl 客户端句柄。既有局部守卫沿用 HttpFacesPoster.cpp 的
+    # WinHttpHandleGuard/CurlEasyGuard/CurlSlistGuard，同时接受规划命名 Scoped* 以便收敛。
+    'BARE_HTTP_CLIENT_HANDLE': (
+        {'WinHttpOpen','WinHttpConnect','WinHttpOpenRequest','WinHttpCloseHandle',
+         'curl_easy_init','curl_easy_cleanup','curl_slist_free_all'},
+        {'WinHttpHandleGuard','ScopedWinHttpHandle','CurlEasyGuard','ScopedCurl',
+         'CurlSlistGuard','ScopedCurlSlist'}),
+    # M1-4：C 内存配对（仅生产目录）。引导使用标准容器或 ScopedMalloc。
+    'BARE_C_ALLOC': ({'malloc','calloc','realloc','free'}, {'ScopedMalloc'}),
 }
 WRAPPER_FAMILY={wrapper:family for family,(_,wrappers) in FAMILIES.items() for wrapper in wrappers}
 SYMBOL_FAMILY={symbol:family for family,(symbols,_) in FAMILIES.items() for symbol in symbols}
 # 包装函数的实现体内允许调用其底层原语；closeSocket 在两个平台分别落到 closesocket 与 ::close。
 FUNCTION_WRAPPER_FAMILIES={'closeSocket': {'BARE_SOCKET_HANDLE','BARE_POSIX_FD'}}
+# 合法的零实参原生调用：不能套用「无参 ⇒ 类内成员自调用」的豁免（否则 curl_easy_init()
+# 在真实生产代码里恒漏报）。
+ZERO_ARG_PRIMITIVES={'curl_easy_init'}
 CALL_KEYWORDS={'return','else','do','throw'}
 TYPE_KEYWORDS={'void','bool','int','char','short','long','float','double','unsigned','signed',
                'size_t','ssize_t','auto','const','static','inline','virtual','explicit'}
@@ -184,11 +197,13 @@ def scan(source):
                 continue
             # 无参调用（`close();`）只可能是类内成员/自调用：这些 POSIX/CRT 原语都必须带参数。
             # 注意不能看 token 流（字符串/逗号会被词法过滤），必须看源码中 `(` 与下一个非空白字符。
-            paren=starts[index+1]+1
-            while paren<len(source) and source[paren] in ' \t\r\n':
-                paren+=1
-            if paren<len(source) and source[paren]==')':
-                continue
+            # 例外：ZERO_ARG_PRIMITIVES 中本就零实参的原语（curl_easy_init）。
+            if token not in ZERO_ARG_PRIMITIVES:
+                paren=starts[index+1]+1
+                while paren<len(source) and source[paren] in ' \t\r\n':
+                    paren+=1
+                if paren<len(source) and source[paren]==')':
+                    continue
             if _is_member_qualified(tokens,index,source,starts) or _looks_like_declaration(tokens,index,source,starts):
                 continue
             result.append(dict(line=source.count('\n',0,starts[index])+1,reason=family,symbol=token))

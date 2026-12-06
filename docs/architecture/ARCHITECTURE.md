@@ -31,13 +31,13 @@ as_of=2026-12-06
 
 | 文件 | 行号 | 裸调用 | 优先级 |
 |------|------|--------|--------|
-| （无，仅限下方 4 族机械扫描范围） | — | — | — |
+| （无，仅限下方 6 族机械扫描范围） | — | — | — |
 
 原 `native-lib.cpp` 的两处裸配对（`ANativeWindow_lock`/`unlockAndPost`、`AndroidBitmap_lockPixels`/`unlockPixels`）已由 `src/cpp/jni/preview.cpp` 的 RAII 类封装（#444）。历史审计（2026-09-26）登记的 `src/cpp/src/pipeline/PerfReporter.cpp`、`src/cpp/src/MppDecoder.cpp`、`src/win/src/HttpFacesServer.cpp` 等文件中的 `fopen/fclose`、`open/close` 与 `socket/closesocket` 裸调用，已随 Stage 1 / 4 / 5c 收口为 `ScopedFile`、`ScopedFd` 与工厂化 `SocketGuard`。
 
 > ⚠️ **上表「（无）」的范围限定 —— 请勿读成「契约 #1 整体已闭环」**：
-> 机械检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py` + `scripts/testing/raii.py`）当前覆盖 **4 个词法符号族** —— `ANDROID_LOCK`（`ANativeWindow_lock` / `unlockAndPost`、`AndroidBitmap_lockPixels` / `unlockPixels`）、`FILE_HANDLE`（`fopen` / `fclose`）、`POSIX_FD`（`open` / `close` / `_open` / `_close`）与 `SOCKET_HANDLE`（`socket` / `closesocket` / `closeSocket`），且仅扫描生产目录 `src/cpp/` 与 `src/win/`（跳过 `src/win/third_party/`），目前实测 0 违规。
-> 而**本契约的规则原文还覆盖 `allocate/free`、`begin/end`（及平台 API 句柄如 WinHTTP / libcurl 局部守卫）等配对族**，这些家族目前尚无全仓机械检查；同时词法边界检查本身**不证明资源配对、`release()` 所有权移交或对象生命周期正确**。因此仍不得据此宣称契约 #1 全体族均已完成机械闭环。
+> 机械检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py` + `scripts/testing/raii.py`）当前覆盖 **6 个词法符号族** —— `ANDROID_LOCK`（`ANativeWindow_lock` / `unlockAndPost`、`AndroidBitmap_lockPixels` / `unlockPixels`）、`FILE_HANDLE`（`fopen` / `fclose`）、`POSIX_FD`（`open` / `close` / `_open` / `_close`）、`SOCKET_HANDLE`（`socket` / `closesocket` / `closeSocket`）、`HTTP_CLIENT_HANDLE`（`WinHttpOpen` / `WinHttpConnect` / `WinHttpOpenRequest` / `WinHttpCloseHandle`、`curl_easy_init` / `curl_easy_cleanup` / `curl_slist_free_all`）与 `C_ALLOC`（`malloc` / `calloc` / `realloc` / `free`），且仅扫描生产目录 `src/cpp/` 与 `src/win/`（跳过 `src/win/third_party/`），目前实测 0 违规。
+> 而**本契约的规则原文还覆盖 `begin/end` 及更多平台句柄配对族**，这些家族目前尚无全仓机械检查；同时词法边界检查本身**不证明资源配对、`release()` 所有权移交或对象生命周期正确**。因此仍不得据此宣称契约 #1 全体族均已完成机械闭环。
 
 ### 自动检查
 
@@ -45,7 +45,7 @@ as_of=2026-12-06
 scripts/check-raii-violations.sh
 ```
 
-脚本转调 `scripts/check-raii-violations.py` 与 `scripts/testing/raii.py`，对 `src/cpp/` 与 `src/win/`（排除 `src/win/third_party/`）下全部受跟踪 C/C++ 源/头文件做**轻量词法边界检查**：先过滤注释与字符串/raw string/字符字面量，识别 `.`、`->`、`::` 成员/命名空间限定（避免 `cap_.open(...)` 等成员方法调用误报）与函数声明形态，再按符号族匹配同族包装类（`ScopedWindowLock`、`ScopedBitmapLock`、`ScopedFile`、`ScopedFd`、`SocketGuard`）或显式登记包装函数（`closeSocket`）的花括号作用域；落在同族作用域之外的裸原语调用记为违规，作用域至文件末尾未闭合则报 `UNCLOSED_SCOPE` 失败（由 `tests/scripts/test_raii_scanner.py` 回归约束）。
+脚本转调 `scripts/check-raii-violations.py` 与 `scripts/testing/raii.py`，对 `src/cpp/` 与 `src/win/`（排除 `src/win/third_party/`）下全部受跟踪 C/C++ 源/头文件做**轻量词法边界检查**：先过滤注释与字符串/raw string/字符字面量，识别 `.`、`->`、`::` 成员/命名空间限定（避免 `cap_.open(...)` 等成员方法调用误报）与函数声明形态，再按符号族匹配同族包装类（`ScopedWindowLock`、`ScopedBitmapLock`、`ScopedFile`、`ScopedFd`、`SocketGuard`、`WinHttpHandleGuard`/`CurlEasyGuard`/`CurlSlistGuard`、`ScopedMalloc`）或显式登记包装函数（`closeSocket`）的花括号作用域；落在同族作用域之外的裸原语调用记为违规，作用域至文件末尾未闭合则报 `UNCLOSED_SCOPE` 失败（由 `tests/scripts/test_raii_scanner.py` 回归约束）。获取动作应像 `ScopedFd::open` / `CurlEasyGuard::init` 一样收敛进包装类作用域；零实参原语（`curl_easy_init`）不适用「无参 ⇒ 成员自调用」豁免。
 
 > 已知边界：
 > - 仅作词法级作用域边界判据：**不证明跨方法或长生命周期句柄（如 `release()` 移交、`pthread`/`Win32 HANDLE` 等）的生命周期安全**。
@@ -174,7 +174,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 | 契约 | 违规数 | 修复状态 |
 |------|--------|----------|
-| #1 RAII 资源封装 | 0 处（覆盖 `ANativeWindow`/`AndroidBitmap`、`fopen/fclose`、`open/close`、`socket` 四族词法检查；`allocate/free`、`begin/end` 待覆盖） | 四个词法族已清零，不代表契约 #1 整体闭环（#444 + Stage 1/4/5c） |
+| #1 RAII 资源封装 | 0 处（6 族词法检查：`ANativeWindow`/`AndroidBitmap`、`fopen/fclose`、`open/close`、`socket`、WinHTTP/libcurl 句柄、`malloc/calloc/realloc/free`；`begin/end` 待覆盖） | 6 个词法族已清零，不代表契约 #1 整体闭环（#444 + Stage 1/4/5c + M1-4） |
 | #2 纯函数管线 | 0 处（`Engine::compositeFrame()` 已改为返回 `DrawCommand` 列表，像素合成移至 `ResultPublisher` 读取端） | 已落地（M1-2，2026-12-06） |
 | #3 原子状态提交 | 2 处 (P1) | 待修复 |
 | #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
