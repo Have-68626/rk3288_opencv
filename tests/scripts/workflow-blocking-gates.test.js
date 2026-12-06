@@ -12,7 +12,7 @@ const test = require("node:test");
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const CI_YML = path.join(REPO_ROOT, ".github", "workflows", "ci.yml");
 
-const BLOCKING_IDS = ["check_native_lib_compile", "build_rk3288_cli", "raii_scan"];
+const BLOCKING_IDS = ["check_native_lib_compile", "build_rk3288_cli", "raii_scan", "layer_deps_scan"];
 
 function collectSteps(text) {
   const steps = [];
@@ -41,7 +41,12 @@ function auditBlocking(text) {
   for (const id of BLOCKING_IDS) {
     if (!ids.has(id)) problems.push(`${id}: 门禁 step 不存在（id 被改名或删除）`);
   }
-  const warnNames = ["Warn if JNI sources failed", "Warn if rk3288_cli failed", "RAII scan failed"];
+  const warnNames = [
+    "Warn if JNI sources failed",
+    "Warn if rk3288_cli failed",
+    "RAII scan failed",
+    "Warn if layer dependency scan failed",
+  ];
   for (const name of warnNames) {
     if (!steps.some((s) => s.name.includes(name))) {
       problems.push(`${name}: 失败可见化步骤不存在（被改名或删除）`);
@@ -61,6 +66,9 @@ function auditBlocking(text) {
     }
     if (/RAII scan failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
       problems.push("RAII 失败可见化步骤缺少 failure() 条件");
+    }
+    if (/Warn if layer dependency scan failed/.test(step.name) && !/^\s*if:.*failure\(\)/m.test(body)) {
+      problems.push("层依赖失败可见化步骤缺少 failure() 条件");
     }
   }
   const jni = steps.find((s) => stepId(s) === "check_native_lib_compile");
@@ -163,6 +171,31 @@ test("阻断属性：Web E2E 转阻断后加回 continue-on-error 必须被抓�
         run: echo ok
 `;
   assert.match(auditBlocking(fixture).join("\n"), /Web E2E 已转阻断/);
+});
+
+test("阻断属性：层依赖门禁加回 continue-on-error 必须被抓住", () => {
+  const fixture = `
+      - name: Layer dependency scan (blocking)
+        id: layer_deps_scan
+        continue-on-error: true
+        run: echo ok
+      - name: Warn if layer dependency scan failed (visible)
+        if: failure() && steps.layer_deps_scan.outcome == 'failure'
+        run: echo warn
+`;
+  assert.match(auditBlocking(fixture).join("\n"), /layer_deps_scan: 不得设置 continue-on-error/);
+});
+
+test("阻断属性：层依赖可见化缺少 failure() 必须被抓住", () => {
+  const fixture = `
+      - name: Layer dependency scan (blocking)
+        id: layer_deps_scan
+        run: echo ok
+      - name: Warn if layer dependency scan failed (visible)
+        if: steps.layer_deps_scan.outcome == 'failure'
+        run: echo warn
+`;
+  assert.match(auditBlocking(fixture).join("\n"), /层依赖失败可见化步骤缺少 failure/);
 });
 
 // 日志旁路扫描当前为**非阻断观测**：可见化步骤必须只依赖 outcome，不能用 failure()

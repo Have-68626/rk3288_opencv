@@ -1,4 +1,5 @@
-#include "rk_win/DnnSsdFaceDetector.h"
+#include "internal/DnnSsdDetectorCore.h"
+
 #include "FileHash.h"
 #include "NativeLog.h"
 
@@ -9,15 +10,15 @@
 #include <chrono>
 #include <cstdint>
 
-namespace rk_win {
+namespace rk_core::internal {
 
-struct DnnSsdFaceDetector::Impl {
-    DnnSsdConfig cfg{};
+struct DnnSsdDetectorCore::Impl {
+    DnnSsdDetectorConfig cfg{};
     cv::dnn::Net net;
     bool ready = false;
 
-    static std::vector<DnnFaceDetection> parseSsdOutput(const cv::Mat& out, int imgW, int imgH, double confThr) {
-        std::vector<DnnFaceDetection> dets;
+    static std::vector<DnnSsdDetection> parseSsdOutput(const cv::Mat& out, int imgW, int imgH, double confThr) {
+        std::vector<DnnSsdDetection> dets;
         if (out.empty()) return dets;
         if (out.dims != 4) return dets;
         if (out.size[3] != 7) return dets;
@@ -41,23 +42,24 @@ struct DnnSsdFaceDetector::Impl {
             ix2 = std::clamp(ix2, 0, imgW - 1);
             iy2 = std::clamp(iy2, 0, imgH - 1);
             if (ix2 <= ix1 || iy2 <= iy1) continue;
-            DnnFaceDetection d;
+            DnnSsdDetection d;
             d.rect = cv::Rect(ix1, iy1, ix2 - ix1, iy2 - iy1);
             d.confidence = conf;
             dets.push_back(std::move(d));
         }
-        std::sort(dets.begin(), dets.end(), [](const DnnFaceDetection& a, const DnnFaceDetection& b) { return a.confidence > b.confidence; });
+        std::sort(dets.begin(), dets.end(),
+                  [](const DnnSsdDetection& a, const DnnSsdDetection& b) { return a.confidence > b.confidence; });
         return dets;
     }
 };
 
-DnnSsdFaceDetector::DnnSsdFaceDetector() = default;
+DnnSsdDetectorCore::DnnSsdDetectorCore() = default;
 
-DnnSsdFaceDetector::~DnnSsdFaceDetector() {
+DnnSsdDetectorCore::~DnnSsdDetectorCore() {
     shutdown();
 }
 
-bool DnnSsdFaceDetector::initialize(const DnnSsdConfig& cfg, std::string& error) {
+bool DnnSsdDetectorCore::initialize(const DnnSsdDetectorConfig& cfg, std::string& error) {
     shutdown();
     impl_ = std::make_unique<Impl>();
     impl_->cfg = cfg;
@@ -80,8 +82,11 @@ bool DnnSsdFaceDetector::initialize(const DnnSsdConfig& cfg, std::string& error)
     }
 
     try {
-        if (!impl_->cfg.configPath.empty()) impl_->net = cv::dnn::readNet(impl_->cfg.modelPath.string(), impl_->cfg.configPath.string());
-        else impl_->net = cv::dnn::readNet(impl_->cfg.modelPath.string());
+        if (!impl_->cfg.configPath.empty()) {
+            impl_->net = cv::dnn::readNet(impl_->cfg.modelPath.string(), impl_->cfg.configPath.string());
+        } else {
+            impl_->net = cv::dnn::readNet(impl_->cfg.modelPath.string());
+        }
     } catch (const cv::Exception& e) {
         error = std::string("readNet 失败: ") + e.what();
         shutdown();
@@ -98,19 +103,19 @@ bool DnnSsdFaceDetector::initialize(const DnnSsdConfig& cfg, std::string& error)
     return true;
 }
 
-void DnnSsdFaceDetector::resetForStream() {
+void DnnSsdDetectorCore::resetForStream() {
     if (!impl_) return;
 }
 
-void DnnSsdFaceDetector::shutdown() {
+void DnnSsdDetectorCore::shutdown() {
     impl_.reset();
 }
 
-bool DnnSsdFaceDetector::ready() const {
+bool DnnSsdDetectorCore::ready() const {
     return impl_ && impl_->ready;
 }
 
-std::vector<DnnFaceDetection> DnnSsdFaceDetector::detect(const cv::Mat& bgr, double& latencyMsOut) {
+std::vector<DnnSsdDetection> DnnSsdDetectorCore::detect(const cv::Mat& bgr, double& latencyMsOut) {
     latencyMsOut = 0.0;
     if (!impl_ || !impl_->ready) return {};
     if (bgr.empty()) return {};
@@ -136,5 +141,4 @@ std::vector<DnnFaceDetection> DnnSsdFaceDetector::detect(const cv::Mat& bgr, dou
     return Impl::parseSsdOutput(out, bgr.cols, bgr.rows, impl_->cfg.confThreshold);
 }
 
-}  // namespace rk_win
-
+}  // namespace rk_core::internal

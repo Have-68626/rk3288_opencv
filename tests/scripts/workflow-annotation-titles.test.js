@@ -48,6 +48,7 @@ const CI_YML = path.join(REPO_ROOT, ".github", "workflows", "ci.yml");
  *   - native-lib-compile-failed —— JNI 源文件（cmake/android.cmake 的全 11 个）语法检查真实失败（编译期错误），warning 级；
  *   - rk3288_cli build failed  —— rk3288_cli 未编过，warning 级；
  *   - raii-scan-failed         —— RAII 词法扫描失败（非阻断），warning 级；
+ *   - layer-deps-failed        —— 核心层分层依赖扫描失败（契约 6 阻断门禁），warning 级；
  *   - log-bypass-scan-failed   —— 生产日志旁路扫描失败（非阻断），warning 级。
  * 改动任一 title、或新增任一 title，都必须在此显式登记 —— 这正是本测试要拦的事。
  */
@@ -57,6 +58,7 @@ const TITLE_WHITELIST = [
   "native-lib-compile-failed",
   "rk3288_cli build failed",
   "raii-scan-failed",
+  "layer-deps-failed",
   "log-bypass-scan-failed",
 ];
 
@@ -71,6 +73,7 @@ const LEVEL_BY_TITLE = {
   "native-lib-compile-failed": "warning",
   "rk3288_cli build failed": "warning",
   "raii-scan-failed": "warning",
+  "layer-deps-failed": "warning",
   "log-bypass-scan-failed": "warning",
 };
 

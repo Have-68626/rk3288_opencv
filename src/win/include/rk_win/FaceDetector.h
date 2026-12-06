@@ -1,49 +1,11 @@
 #pragma once
 
-#ifndef RK_WIN_HAS_OPENCV
-#if __has_include(<opencv2/core.hpp>)
-#define RK_WIN_HAS_OPENCV 1
-#else
-#define RK_WIN_HAS_OPENCV 0
-#endif
-#endif
-
-#if RK_WIN_HAS_OPENCV
-#include <opencv2/core.hpp>
-#include <opencv2/objdetect.hpp>
-#else
-namespace cv {
-struct Mat;
-#ifndef RK_WIN_STUB_CV_RECT_DEFINED
-#define RK_WIN_STUB_CV_RECT_DEFINED 1
-struct Rect {
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
-#endif
-#ifndef RK_WIN_STUB_CV_CASCADE_CLASSIFIER_DEFINED
-#define RK_WIN_STUB_CV_CASCADE_CLASSIFIER_DEFINED 1
-class CascadeClassifier {};
-#endif
-}
-#endif
-
-#include <mutex>
-#include <string>
-#include <vector>
+// 兼容包装：实现已下沉到 rk_core::internal::CascadeDetectorCore（契约 6：单向分层依赖）。
+// rk_win::FaceDetector 的公开签名保持不变，服务层与 tests/win 调用方无需改动。
+#include "internal/CascadeDetectorCore.h"
 
 namespace rk_win {
 
-class FaceDetector {
-public:
-    bool loadCascade(const std::string& cascadePath);
-    std::vector<cv::Rect> detect(const cv::Mat& bgr, int minFaceSizePx);
-
-private:
-    mutable std::mutex mu_;
-    cv::CascadeClassifier cascade_;
-};
+class FaceDetector : public rk_core::internal::CascadeDetectorCore {};
 
 }  // namespace rk_win

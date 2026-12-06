@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-03
+as_of=2026-12-06
 -->
 
 ﻿# RK3288 AI Engine - 开发指南 (Development Guide)
@@ -297,8 +297,8 @@ PR 合并规则（权威口径见 [AGENTS.md](AGENTS.md) 的「PR 合并规则�
 | `handlers::registerAllHttpApi()` | JsonEndpointHandlers.cpp | 注册 `/api/v1/*` REST 接口 |
 | `FramePipeline` | FramePipeline.cpp | 帧处理管线（采集→检测→识别） |
 | `MfCamera` | MfCamera.cpp | Media Foundation 摄像头采集 |
-| `DnnSsdFaceDetector` | DnnSsdFaceDetector.cpp | DNN 人脸检测 |
-| `LbphEmbedder` | LbphEmbedder.cpp | LBPH 特征提取 |
+| `DnnSsdFaceDetector` | 核心实现 `src/cpp/src/internal/DnnSsdDetectorCore.cpp`；`src/win` 头为兼容包装 | DNN 人脸检测 |
+| `LbphEmbedder` | 核心实现 `src/cpp/src/internal/LbphEmbedderCore.cpp`；`src/win` 头为兼容包装 | LBPH 特征提取 |
 | `FaceRecognizer` | FaceRecognizer.cpp | 人脸比对与识别 |
 | `FaceDatabase` | FaceDatabase.cpp | 人脸底库管理 |
 | `WinCrypto::encryptData()` | WinCrypto.cpp | DPAPI 配置加密 |

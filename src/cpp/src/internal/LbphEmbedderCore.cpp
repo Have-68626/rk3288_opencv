@@ -1,11 +1,11 @@
-#include "rk_win/LbphEmbedder.h"
+#include "internal/LbphEmbedderCore.h"
 
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
 #include <cmath>
 
-namespace rk_win {
+namespace rk_core::internal {
 namespace {
 
 inline unsigned char lbpAt(const cv::Mat& g, int x, int y) {
@@ -24,7 +24,7 @@ inline unsigned char lbpAt(const cv::Mat& g, int x, int y) {
 
 }  // namespace
 
-std::vector<float> LbphEmbedder::embedFaceGray(const cv::Mat& faceGray) const {
+std::vector<float> LbphEmbedderCore::embedFaceGray(const cv::Mat& faceGray) const {
     std::vector<float> out;
     if (faceGray.empty()) return out;
 
@@ -69,7 +69,7 @@ std::vector<float> LbphEmbedder::embedFaceGray(const cv::Mat& faceGray) const {
     return out;
 }
 
-double LbphEmbedder::chiSquareDistance(const std::vector<float>& a, const std::vector<float>& b) {
+double LbphEmbedderCore::chiSquareDistance(const std::vector<float>& a, const std::vector<float>& b) {
     if (a.size() != b.size() || a.empty()) return 1e9;
     double d = 0.0;
     for (size_t i = 0; i < a.size(); i++) {
@@ -82,5 +82,4 @@ double LbphEmbedder::chiSquareDistance(const std::vector<float>& a, const std::v
     return 0.5 * d;
 }
 
-}  // namespace rk_win
-
+}  // namespace rk_core::internal

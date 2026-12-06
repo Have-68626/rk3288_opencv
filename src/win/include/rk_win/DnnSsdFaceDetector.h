@@ -1,73 +1,14 @@
 #pragma once
 
-#include "Compat.h"
-#include <memory>
-#include <string>
-#include <vector>
-
-#ifndef RK_WIN_HAS_OPENCV
-#if __has_include(<opencv2/core.hpp>)
-#define RK_WIN_HAS_OPENCV 1
-#else
-#define RK_WIN_HAS_OPENCV 0
-#endif
-#endif
-
-#if RK_WIN_HAS_OPENCV
-#include <opencv2/core.hpp>
-#else
-namespace cv {
-struct Mat;
-#ifndef RK_WIN_STUB_CV_RECT_DEFINED
-#define RK_WIN_STUB_CV_RECT_DEFINED 1
-struct Rect {
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
-#endif
-}
-#endif
+// 兼容包装：实现已下沉到 rk_core::internal::DnnSsdDetectorCore（契约 6：单向分层依赖）。
+// 配置/结果类型以别名保留，rk_win 现有签名与字段访问不变。
+#include "internal/DnnSsdDetectorCore.h"
 
 namespace rk_win {
 
-struct DnnFaceDetection {
-    cv::Rect rect;
-    float confidence = 0.0f;
-};
+using DnnSsdConfig = rk_core::internal::DnnSsdDetectorConfig;
+using DnnFaceDetection = rk_core::internal::DnnSsdDetection;
 
-struct DnnSsdConfig {
-    std::filesystem::path modelPath;
-    std::filesystem::path configPath;
-    int inputWidth = 300;
-    int inputHeight = 300;
-    double scale = 1.0;
-    int meanB = 104;
-    int meanG = 177;
-    int meanR = 123;
-    bool swapRB = false;
-    double confThreshold = 0.50;
-    int backend = 0;
-    int target = 0;
-};
-
-class DnnSsdFaceDetector {
-public:
-    DnnSsdFaceDetector();
-    ~DnnSsdFaceDetector();
-
-    bool initialize(const DnnSsdConfig& cfg, std::string& error);
-    void resetForStream();
-    void shutdown();
-
-    bool ready() const;
-    std::vector<DnnFaceDetection> detect(const cv::Mat& bgr, double& latencyMsOut);
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
+class DnnSsdFaceDetector : public rk_core::internal::DnnSsdDetectorCore {};
 
 }  // namespace rk_win
-

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Embedder.h"
-#include "rk_win/LbphEmbedder.h"
+#include "internal/LbphEmbedderCore.h"
 
 #include <mutex>
 #include <string>
@@ -20,7 +20,7 @@ public:
 
 private:
     mutable std::mutex mu_;
-    rk_win::LbphEmbedder inner_;
+    internal::LbphEmbedderCore inner_;
     bool loaded_ = false;
     std::string currentName_;
 };
