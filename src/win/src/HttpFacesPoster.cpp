@@ -59,6 +59,8 @@ bool isValidDestination(const std::string& value) {
 
 // Task 4a-1：WinHTTP 句柄 RAII。WinHttpOpen/Connect/OpenRequest 三种句柄统一由
 // WinHttpCloseHandle 释放，局部守卫消除多出口手工释放遗漏。
+// 获取动作收敛为守卫自身的安全工厂（M1-4）：裸原语只在类作用域内出现，
+// RAII 词法扫描因此不再把构造实参误判为散落裸调用。
 struct WinHttpHandleGuard {
     HINTERNET h = nullptr;
     explicit WinHttpHandleGuard(HINTERNET h_ = nullptr) noexcept : h(h_) {}
@@ -67,6 +69,21 @@ struct WinHttpHandleGuard {
     WinHttpHandleGuard& operator=(const WinHttpHandleGuard&) = delete;
     HINTERNET get() const noexcept { return h; }
     explicit operator bool() const noexcept { return h != nullptr; }
+
+    static WinHttpHandleGuard session(const wchar_t* agent) {
+        return WinHttpHandleGuard(WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    }
+    static WinHttpHandleGuard connect(HINTERNET sessionHandle, const std::wstring& hostUtf16,
+                                      INTERNET_PORT port) {
+        return WinHttpHandleGuard(WinHttpConnect(sessionHandle, hostUtf16.c_str(), port, 0));
+    }
+    static WinHttpHandleGuard openRequest(HINTERNET connection, const wchar_t* verb,
+                                          const std::wstring& pathUtf16, DWORD flags) {
+        return WinHttpHandleGuard(WinHttpOpenRequest(connection, verb, pathUtf16.c_str(), nullptr,
+                                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                     flags));
+    }
 };
 
 bool httpPostJson(const std::string& urlUtf8, const std::string& body, int timeoutMs, int& statusOut) {
@@ -86,17 +103,18 @@ bool httpPostJson(const std::string& urlUtf8, const std::string& body, int timeo
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
     const bool secure = (uc.nScheme == INTERNET_SCHEME_HTTPS);
 
-    WinHttpHandleGuard sessGuard(WinHttpOpen(L"rk_wcfr/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    WinHttpHandleGuard sessGuard = WinHttpHandleGuard::session(L"rk_wcfr/1.0");
     if (!sessGuard) return false;
     WinHttpSetTimeouts(sessGuard.get(), timeoutMs, timeoutMs, timeoutMs, timeoutMs);
 
     std::wstring hostW(uc.lpszHostName, uc.dwHostNameLength);
     std::wstring pathW(uc.lpszUrlPath, uc.dwUrlPathLength);
-    WinHttpHandleGuard connGuard(WinHttpConnect(sessGuard.get(), hostW.c_str(), uc.nPort, 0));
+    WinHttpHandleGuard connGuard = WinHttpHandleGuard::connect(sessGuard.get(), hostW, uc.nPort);
     if (!connGuard) return false;
 
     DWORD flags = secure ? WINHTTP_FLAG_SECURE : 0;
-    WinHttpHandleGuard reqGuard(WinHttpOpenRequest(connGuard.get(), L"POST", pathW.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
+    WinHttpHandleGuard reqGuard =
+        WinHttpHandleGuard::openRequest(connGuard.get(), L"POST", pathW, flags);
     if (!reqGuard) return false;
 
     const wchar_t* hdr = L"Content-Type: application/json; charset=utf-8\r\n";
@@ -148,6 +166,9 @@ struct CurlEasyGuard {
     CurlEasyGuard& operator=(const CurlEasyGuard&) = delete;
     CURL* get() const noexcept { return h; }
     explicit operator bool() const noexcept { return h != nullptr; }
+
+    // M1-4：获取动作收敛进守卫，裸 curl_easy_init 只出现在类作用域内。
+    static CurlEasyGuard init() { return CurlEasyGuard(curl_easy_init()); }
 };
 
 struct CurlSlistGuard {
@@ -162,7 +183,7 @@ struct CurlSlistGuard {
 bool httpPostJson(const std::string& urlUtf8, const std::string& body, int timeoutMs, int& statusOut) {
     statusOut = 0;
     std::call_once(g_curlOnce, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
-    CurlEasyGuard h(curl_easy_init());
+    CurlEasyGuard h = CurlEasyGuard::init();
     if (!h) return false;
     CurlSlistGuard headers(curl_slist_append(nullptr, "Content-Type: application/json; charset=utf-8"));
     curl_easy_setopt(h.get(), CURLOPT_URL, urlUtf8.c_str());

@@ -1,4 +1,5 @@
-"""4 个词法符号族（Android 锁、fopen/fclose、open/close、socket/closesocket/closeSocket）；
+"""6 个词法符号族（Android 锁、fopen/fclose、open/close、socket/closesocket/closeSocket、
+WinHTTP/libcurl 句柄、C 内存配对）；
 只做词法边界检查，不冒充 C++ 语义或全族生命周期验证。"""
 from pathlib import Path
 import sys
@@ -109,6 +110,43 @@ def test_argument_position_calls_reported():
     from testing.raii import scan
     src='void f(){ foo(bar, close(fd)); foo2(close(fd)); }'
     assert sorted(x['reason'] for x in scan(src))==['BARE_POSIX_FD','BARE_POSIX_FD']
+
+
+# M1-4：WinHTTP/libcurl 客户端句柄族；既有局部守卫（WinHttpHandleGuard/CurlEasyGuard/
+# CurlSlistGuard）与规划命名（Scoped*）都应放行，裸调用必报。
+def test_http_client_handle_family_bare_calls_reported():
+    from testing.raii import scan
+    src=('struct WinHttpHandleGuard { void f(){ WinHttpCloseHandle(h); } };'
+         ' void g(){ auto s=WinHttpOpen(a,b,c,d,e); WinHttpConnect(s,h,p,0); }')
+    assert sorted(x['reason'] for x in scan(src))==['BARE_HTTP_CLIENT_HANDLE','BARE_HTTP_CLIENT_HANDLE']
+
+
+def test_curl_guards_exempt_and_bare_calls_reported():
+    from testing.raii import scan
+    src=('struct CurlEasyGuard { ~CurlEasyGuard(){ curl_easy_cleanup(h); } };'
+         'struct CurlSlistGuard { ~CurlSlistGuard(){ curl_slist_free_all(l); } };'
+         'void g(){ auto h=curl_easy_init(); curl_slist_free_all(x); }')
+    r=scan(src)
+    assert len(r)==2 and all(x['reason']=='BARE_HTTP_CLIENT_HANDLE' for x in r)
+
+
+def test_scoped_named_http_wrappers_exempt():
+    from testing.raii import scan
+    src=('class ScopedCurl { void f(){ curl_easy_init(); } };'
+         'class ScopedWinHttpHandle { void f(){ WinHttpCloseHandle(h); } };')
+    assert scan(src)==[]
+
+
+# M1-4：C 内存配对族；ScopedMalloc 体内放行，裸 malloc/calloc/realloc/free 必报，
+# 成员方法 `.free()` 不误报。
+def test_c_alloc_family_and_member_free_exempt():
+    from testing.raii import scan
+    src=('struct ScopedMalloc { void* p; ~ScopedMalloc(){ free(p); } };'
+         'void g(){ void* p=malloc(4); p=calloc(1,8); p=realloc(p,16); free(p); }')
+    r=scan(src)
+    assert sorted(x['symbol'] for x in r)==['calloc','free','malloc','realloc']
+    assert all(x['reason']=='BARE_C_ALLOC' for x in r)
+    assert scan('void g(){ v.free(); o->free(); }')==[]
 
 
 @pytest.mark.parametrize('source',[
