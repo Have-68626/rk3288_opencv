@@ -87,3 +87,86 @@ TEST(PreviewGeomCache, FormatChangeWithinGeneration) {
     cache.update(1, 1280, 720, 1);
     EXPECT_TRUE(cache.shouldSetGeometry(1, 1280, 720, 2));
 }
+
+// ── M2-1：vf_* 主命名空间与 VF_*/RK_* 环境变量兼容桥 ──
+
+#include "EnvCompat.h"
+
+// M2-1 过渡宏镜像自检：VF_HAVE_* 必须与 RK_HAVE_* 的“定义与否”一致
+// （仅镜像存在性；取值由 EnvCompat.h 的 #define 直接转发）。
+#if defined(RK_HAVE_NCNN) != defined(VF_HAVE_NCNN)
+#error "VF_HAVE_NCNN 镜像失效"
+#endif
+#if defined(RK_HAVE_MPP) != defined(VF_HAVE_MPP)
+#error "VF_HAVE_MPP 镜像失效"
+#endif
+#if defined(RK_HAVE_QUALCOMM) != defined(VF_HAVE_QUALCOMM)
+#error "VF_HAVE_QUALCOMM 镜像失效"
+#endif
+#if defined(RK_HAVE_LIBYUV) != defined(VF_HAVE_LIBYUV)
+#error "VF_HAVE_LIBYUV 镜像失效"
+#endif
+#if defined(RK_HAVE_INT8_MODELS) != defined(VF_HAVE_INT8_MODELS)
+#error "VF_HAVE_INT8_MODELS 镜像失效"
+#endif
+
+#include <cstdlib>
+
+namespace {
+#if defined(_WIN32)
+void setEnvForTest(const char* name, const char* value) { _putenv_s(name, value); }
+void unsetEnvForTest(const char* name) { _putenv_s(name, ""); }
+#else
+void setEnvForTest(const char* name, const char* value) { setenv(name, value, 1); }
+void unsetEnvForTest(const char* name) { unsetenv(name); }
+#endif
+
+int g_envWarningCount = 0;
+std::string g_lastLegacyName;
+
+void envWarningSinkForTest(const char* legacyName, const char* /*primaryName*/) {
+    ++g_envWarningCount;
+    g_lastLegacyName = legacyName;
+}
+}  // namespace
+
+TEST(AccelerationContract, VfAccelNamespaceAcceptsVfAndRkKeys) {
+    using vf_accel::normalizeContractKey;
+    EXPECT_EQ(normalizeContractKey("VF_USE_OPENCL"), "opencl");
+    EXPECT_EQ(normalizeContractKey("RK_USE_OPENCL"), "opencl");
+    EXPECT_EQ(normalizeContractKey("vf_use_qualcomm"), "qualcomm");
+    // 兼容别名与主命名空间必须是同一符号集合。
+    EXPECT_EQ(rk_accel::normalizeContractKey("vf-use-libyuv"), "libyuv");
+}
+
+TEST(EnvCompat, PrimaryWinsWithoutWarningAndLegacyWarnsOnce) {
+    vf_core::setEnvWarningSink(&envWarningSinkForTest);
+    g_envWarningCount = 0;
+    g_lastLegacyName.clear();
+
+    unsetEnvForTest("VF_USE_OPENCL");
+    unsetEnvForTest("RK_USE_OPENCL");
+    EXPECT_FALSE(vf_core::getEnvWithFallback("VF_USE_OPENCL", "RK_USE_OPENCL").has_value());
+    EXPECT_EQ(g_envWarningCount, 0);
+
+    setEnvForTest("RK_USE_OPENCL", "1");
+    const auto legacyOnly = vf_core::getEnvWithFallback("VF_USE_OPENCL", "RK_USE_OPENCL");
+    ASSERT_TRUE(legacyOnly.has_value());
+    EXPECT_EQ(*legacyOnly, "1");
+    EXPECT_EQ(g_envWarningCount, 1);
+    EXPECT_EQ(g_lastLegacyName, "RK_USE_OPENCL");
+
+    // 重复查询同一旧名：取值仍生效，但只告警一次。
+    EXPECT_EQ(vf_core::getEnvWithFallback("VF_USE_OPENCL", "RK_USE_OPENCL").value(), "1");
+    EXPECT_EQ(g_envWarningCount, 1);
+
+    setEnvForTest("VF_USE_OPENCL", "0");
+    const auto primary = vf_core::getEnvWithFallback("VF_USE_OPENCL", "RK_USE_OPENCL");
+    ASSERT_TRUE(primary.has_value());
+    EXPECT_EQ(*primary, "0");
+    EXPECT_EQ(g_envWarningCount, 1);  // VF_* 命中不触发旧名告警
+
+    unsetEnvForTest("VF_USE_OPENCL");
+    unsetEnvForTest("RK_USE_OPENCL");
+    vf_core::setEnvWarningSink(nullptr);
+}

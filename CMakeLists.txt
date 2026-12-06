@@ -30,6 +30,36 @@ if(MSVC)
     set(BUILD_WITH_STATIC_CRT OFF CACHE BOOL "" FORCE)
 endif()
 
+# ── M2-1：VF_* 主变量与 RK_* 兼容桥 ───────────────────
+# 外部命令行/Gradle 可继续传旧 -DRK_*，也可提前使用新 -DVF_*；本块只补齐“另一侧
+# 未定义”的变量，不覆盖任何显式取值。内部实现暂仍消费 RK_*，由 M2-2 各批次逐步
+# 切换为 VF_*（见 docs/specs/2026-12-05-vision-core-service-evolution-design.md §5.2）。
+function(vf_compat_option_pair vf_name rk_name)
+    if(DEFINED ${rk_name} AND NOT DEFINED ${vf_name})
+        set(${vf_name} "${${rk_name}}" PARENT_SCOPE)
+        message(STATUS "[compat] ${rk_name}=${${rk_name}} -> ${vf_name}")
+    elseif(DEFINED ${vf_name} AND NOT DEFINED ${rk_name})
+        set(${rk_name} "${${vf_name}}" PARENT_SCOPE)
+        message(STATUS "[compat] ${vf_name}=${${vf_name}} -> ${rk_name}")
+    endif()
+endfunction()
+foreach(_vf_pair IN ITEMS
+        "ENABLE_NCNN"
+        "NCNN_FETCHCONTENT"
+        "ENABLE_MPP"
+        "ENABLE_QUALCOMM"
+        "SKIP_OPENCV"
+        "ENABLE_LIBYUV"
+        "BUILD_CORE_UNIT_TESTS"
+        "BUILD_FACE_INFER_UNIT_TESTS"
+        "BUILD_WINDOWS_CAMERA_FACE_RECOGNITION"
+        "BUILD_WINDOWS_LOCAL_WEB_SERVICE"
+        "COPY_DEV_MODELS"
+        "ENABLE_TEST_SEAMS"
+        "ENABLE_TRACK_RESET_SEAM")
+    vf_compat_option_pair("VF_${_vf_pair}" "RK_${_vf_pair}")
+endforeach()
+
 # ── Options ──────────────────────────────────────────
 option(RK_ENABLE_NCNN "启用 ncnn 后端（优先 find_package，缺失时可选 FetchContent）" OFF)
 option(RK_NCNN_FETCHCONTENT "当 ncnn 未安装时，允许通过 FetchContent 拉取并构建 ncnn" OFF)
