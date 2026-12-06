@@ -91,6 +91,8 @@ bool test_face_align_keypoints_uniform_fit_non_square();
 bool test_cleanup_temp_file_removed();
 bool test_cleanup_temp_dir_created_and_removed();
 bool test_cleanup_file_write_and_read();
+bool test_preview_window_holder_single_release_owner();
+bool test_preview_window_ref_move_and_release();
 
 bool test_gallery_cache_empty_dir();
 bool test_gallery_cache_repeated_call();
@@ -195,6 +197,8 @@ int main() {
         {"cleanup_temp_file_removed", test_cleanup_temp_file_removed},
         {"cleanup_temp_dir_created_and_removed", test_cleanup_temp_dir_created_and_removed},
         {"cleanup_file_write_and_read", test_cleanup_file_write_and_read},
+        {"preview_window_holder_single_release_owner", test_preview_window_holder_single_release_owner},
+        {"preview_window_ref_move_and_release", test_preview_window_ref_move_and_release},
         {"gallery_cache_empty_dir", test_gallery_cache_empty_dir},
         {"gallery_cache_repeated_call", test_gallery_cache_repeated_call},
         {"publisher_emits_no_face_on_empty_tracks", test_publisher_emits_no_face_on_empty_tracks},

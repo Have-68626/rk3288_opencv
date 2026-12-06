@@ -94,7 +94,7 @@ currentState.store(
 
 ### 适用场景
 
-- `g_previewWindow` / `g_previewGeneration` 的**定义与释放**在 `src/cpp/native-lib.cpp`（`stopAndJoinEngineThreadIfRunning` 释放），⚠️ **释放点不止一处**：`src/cpp/jni/preview.cpp` 在 Surface 重建时也会 `ANativeWindow_release(g_previewWindow); g_previewWindow = nullptr;` 并递增代次（`preview_nativeSetPreviewSurface`）；**设置/取用**在 `src/cpp/jni/preview.cpp`（`preview_nativeSetPreviewSurface` / `preview_nativeRenderFrameToSurface`），**声明**在 `src/cpp/include/jni_shared.h`——多落点分离，使用时须核对全部落点
+- 预览窗口与代次由 `rk_jni::PreviewWindowHolder`（`src/cpp/include/PreviewWindowHolder.h`）单一持有：`reset()` / `clear()` 是**唯一**释放点，读方经 `acquire()` 取得带 +1 引用的 `ScopedWindowRef`（窗口在渲染期间被替换也不会悬空）。全局持有者定义在 `src/cpp/native-lib.cpp`（注入 `ANativeWindow_acquire/release`），`src/cpp/jni/preview.cpp` 的 Set/Get 路径全部经它；宿主测试用计数替身验证引用计数与代次语义（M1-3，2026-12-06）
 - `Engine::currentTracks_` 已演进为 `std::shared_ptr<const std::vector<TrackView>>` 不可变快照：写端持 `tracksMu_` 后经 C++17 自由函数 `std::atomic_store`/`std::atomic_load` 整体替换，读端无需取锁（C++20 的 `std::atomic<std::shared_ptr<T>>` 不可用，本项目为 C++17）
 
 ---
@@ -176,7 +176,7 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 |------|--------|----------|
 | #1 RAII 资源封装 | 0 处（6 族词法检查：`ANativeWindow`/`AndroidBitmap`、`fopen/fclose`、`open/close`、`socket`、WinHTTP/libcurl 句柄、`malloc/calloc/realloc/free`；`begin/end` 待覆盖） | 6 个词法族已清零，不代表契约 #1 整体闭环（#444 + Stage 1/4/5c + M1-4） |
 | #2 纯函数管线 | 0 处（`Engine::compositeFrame()` 已改为返回 `DrawCommand` 列表，像素合成移至 `ResultPublisher` 读取端） | 已落地（M1-2，2026-12-06） |
-| #3 原子状态提交 | 2 处 (P1) | 待修复 |
+| #3 原子状态提交 | 0 处（预览窗口已收口 `PreviewWindowHolder`；`Engine::currentTracks_` 已为原子快照） | 已落地（M1-3，2026-12-06） |
 | #4 错误通道 | 已知 0 处（`BioAuth::verifyMulti` 已落地；其余待复核） | `verifyMulti` 已落地，整体仍待复核 |
 | #5 接口隔离与符号隐藏 | 1 处待复核（`FaceInferRequest` 边界） | `Engine::Options` 已落地；接口隔离整体待复核，不据符号订正宣称已闭环 |
 | #6 单向分层依赖 | 0 处（`src/cpp/` 对 `rk_win/` 反向 include；词法扫描） | `check-layer-deps.py` 已接入 `repo-hygiene` 阻断门禁 |

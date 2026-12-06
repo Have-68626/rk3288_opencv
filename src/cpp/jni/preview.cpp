@@ -23,21 +23,6 @@
 
 #define TAG "RK3288_JNI"
 
-/**
- * 预览窗口的**单点释放**：调用方必须持有 g_previewMutex（与 SetPreviewSurface 及
- * stopAndJoinEngineThreadIfRunning 的既有锁序一致）。释放后置空，避免悬挂指针。
- *
- * WHY 单点：此前 preview_nativeSetPreviewSurface 与 native-lib.cpp 的
- * stopAndJoinEngineThreadIfRunning 各写一份 release+置空，任何一处漏置空都会留下悬挂
- * ANativeWindow*（下一次 acquire/lock 即崩溃）。集中到一个函数后，行为差异只可能来自调用点。
- */
-void releasePreviewWindowLocked() {
-    if (g_previewWindow) {
-        ANativeWindow_release(g_previewWindow);
-        g_previewWindow = nullptr;
-    }
-}
-
 namespace {
 
 // ========== RAII 资源封装 ==========
@@ -88,33 +73,22 @@ public:
 
 // ========== nativeSetPreviewSurface ==========
 void preview_nativeSetPreviewSurface(JNIEnv* env, jobject /* this */, jobject surface) {
-    std::lock_guard<std::mutex> lock(g_previewMutex);
-    releasePreviewWindowLocked();
-    g_previewGeneration.fetch_add(1, std::memory_order_relaxed);
-    if (!surface) return;
-    g_previewWindow = ANativeWindow_fromSurface(env, surface);
+    // 契约 #3：窗口所有权与代次全部交给 PreviewWindowHolder；旧窗口在其 reset 内释放。
+    // surface 为空同样走 reset(nullptr)，保持“每次 Set 都递增代次”的既有语义。
+    ANativeWindow* win = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    g_previewHolder.reset(win);
 }
 
 // ========== nativeRenderFrameToSurface ==========
 jboolean preview_nativeRenderFrameToSurface(JNIEnv* /* env */, jobject /* this */) {
     if (!g_engine) return JNI_FALSE;
 
-    ANativeWindow* win = nullptr;
+    // acquire 返回带 +1 引用的守卫：窗口在绘制期间即使被替换也不会悬空，
+    // 守卫析构时自动 release（不再有手写 WindowReleaser）。
     uint64_t gen = 0;
-    {
-        std::lock_guard<std::mutex> lock(g_previewMutex);
-        win = g_previewWindow;
-        if (win) {
-            ANativeWindow_acquire(win);
-        }
-        gen = g_previewGeneration.load(std::memory_order_relaxed);
-    }
-    if (!win) return JNI_FALSE;
-
-    struct WindowReleaser {
-        ANativeWindow* w;
-        ~WindowReleaser() { if (w) ANativeWindow_release(w); }
-    } releaser{win};
+    auto winRef = g_previewHolder.acquire(&gen);
+    if (!winRef) return JNI_FALSE;
+    ANativeWindow* win = winRef.get();
 
     cv::Mat frame;
     uint64_t seq = 0;
@@ -151,7 +125,7 @@ jboolean preview_nativeRenderFrameToSurface(JNIEnv* /* env */, jobject /* this *
 
     // 几何缓存：记录已下发到 ANativeWindow 的缓冲几何（代次+尺寸+格式），
     // 用于跳过重复的 setBuffersGeometry。
-    // Q-CQ-B07-003 语义：Surface 重建（g_previewGeneration 代次变化）后旧缓存
+    // Q-CQ-B07-003 语义：Surface 重建（PreviewWindowHolder 代次变化）后旧缓存
     // 必须失效并重设，否则新 Surface 沿用旧 geometry，尺寸/格式守卫（stride、
     // format 校验）持续失败，预览卡黑。判定以代次为第一失效维度——即使帧尺寸
     // 与旧代次相同，重建后也必须重新下发，保证新 Surface 尺寸生效。
