@@ -5,6 +5,7 @@
 #include "Engine.h"
 #include "EnvCompat.h"
 #include "AccelerationContract.h"
+#include "InferenceBackendRegistry.h"
 #include "Config.h"
 #include "Storage.h"
 #include "NativeLog.h"
@@ -1809,7 +1810,8 @@ std::vector<vf_accel::AccelContractStatus> Engine::accelerationStatuses() const 
         (ncnnRequested ? (snapshot ? "runtime_init_failed" : "missing_model") : "build_disabled");
 #else
     const bool ncnnEffective = false;
-    const std::string ncnnReason = "build_disabled";
+    const std::string ncnnReason =
+        InferenceBackendRegistry::instance().status("ncnn", ncnnRequested).reason;
 #endif
     statuses.push_back({"ncnn", ncnnRequested, ncnnEffective, ncnnReason,
         "detector=" + detector + " embedder=" + embedder + " generation=" +
@@ -1817,42 +1819,22 @@ std::vector<vf_accel::AccelContractStatus> Engine::accelerationStatuses() const 
 
     const bool mppRequested = videoManager_ && videoManager_->mppRequested();
     const bool mppEffective = mppRequested && videoManager_->mppEffective();
+    const auto mppBuild = InferenceBackendRegistry::instance().status("mpp", mppRequested);
 #if defined(_WIN32)
-    const std::string mppReason = "unsupported_platform";
+    const std::string mppReason = mppBuild.reason;
 #elif defined(VF_HAVE_MPP) && VF_HAVE_MPP
     const std::string mppReason = mppEffective ? "ok" : (mppRequested ? "runtime_init_failed" : "build_disabled");
 #else
-    const std::string mppReason = mppRequested ? "missing_dependency" : "build_disabled";
+    const std::string mppReason = mppBuild.reason;
 #endif
     statuses.push_back({"mpp", mppRequested, mppEffective, mppReason,
         "decoded_frames=" + std::to_string(videoManager_ ? videoManager_->mppDecodedFrames() : 0)});
 
     const bool qualcommRequested = getEnvBoolCompat("VF_USE_QUALCOMM", "RK_USE_QUALCOMM");
-#if defined(VF_HAVE_QUALCOMM) && VF_HAVE_QUALCOMM
-    const std::string qualcommReason = qualcommRequested ? "runtime_init_failed" : "build_disabled";
-#else
-    const std::string qualcommReason = qualcommRequested ? "missing_dependency" : "build_disabled";
-#endif
-    statuses.push_back({"qualcomm", qualcommRequested, false, qualcommReason, "runtime_backend=not_implemented"});
+    statuses.push_back(InferenceBackendRegistry::instance().status("qualcomm", qualcommRequested));
 
     const bool oclRequested = getEnvBoolCompat("VF_USE_OPENCL", "RK_USE_OPENCL");
-    const bool oclEffective = cv::ocl::useOpenCL();
-    const bool oclHave = cv::ocl::haveOpenCL();
-    std::string oclEvidence = "useOpenCL=" + std::to_string(oclEffective) +
-        " haveOpenCL=" + std::to_string(oclHave);
-    if (oclHave) {
-        try {
-            const cv::ocl::Device device = cv::ocl::Device::getDefault();
-            oclEvidence += " device=" + device.name() + " vendor=" + device.vendorName();
-        } catch (const std::exception& error) {
-            vflog::logWarn("Engine", "performAccelSelfCheck", "OpenCL device info 获取异常: " + std::string(error.what()));
-        } catch (...) {
-            vflog::logWarn("Engine", "performAccelSelfCheck", "OpenCL device info 获取异常 (unknown)");
-        }
-    }
-    statuses.push_back({"opencl", oclRequested, oclEffective,
-        oclEffective ? "ok" : (oclRequested ? "missing_dependency" : "build_disabled"),
-        oclEvidence});
+    statuses.push_back(InferenceBackendRegistry::instance().status("opencl", oclRequested));
 
     const bool libyuvRequested = getEnvBoolCompat("VF_USE_LIBYUV", "RK_USE_LIBYUV");
 #if defined(VF_HAVE_LIBYUV) && VF_HAVE_LIBYUV

@@ -5,6 +5,7 @@
 #include "cli_commands.h"
 
 #include "FaceInferencePipeline.h"
+#include "InferenceBackendRegistry.h"
 #include "ModelRegistry.h"
 #include "Storage.h"
 #include "YoloFaceDetector.h"
@@ -133,43 +134,65 @@ int runYoloFaceDetect(int argc, char** argv) {
         ok = false;
         err = "image_load_failed";
     } else {
-        std::unique_ptr<YoloFaceDetector> det;
-        if (a.backend == "opencv" || a.backend == "opencv_dnn") {
-            det = CreateOpenCvDnnYoloFaceDetector();
-            YoloFaceModelSpec spec;
-            spec.modelPath = a.modelPath;
-            spec.configPath = a.configPath;
-            spec.framework = a.framework;
-            spec.outputName = a.outputName;
-            if (!det->load(spec, a.opt, err)) ok = false;
-        } else if (a.backend == "ncnn") {
-#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
-            NcnnYoloFaceModelSpec ns;
-            ns.paramPath = a.ncnnParam;
-            ns.binPath = a.ncnnBin;
-            ns.inputName = a.ncnnInput;
-            ns.outputName = a.ncnnOutput;
-            ns.threads = a.ncnnThreads;
-            ns.lightmode = a.ncnnLightmode;
-            det = CreateNcnnYoloFaceDetector(ns);
-            YoloFaceModelSpec dummy;
-            if (!det->load(dummy, a.opt, err)) ok = false;
-#else
-            ok = false;
-            err = "RK_HAVE_NCNN_not_enabled";
-#endif
-        } else {
+        // M2-4：单图检测与 --face-infer 共用 InferenceBackendRegistry 的后端分派，
+        // 不再在 CLI 内散落 VF_HAVE_NCNN 分支。qualcomm 在 CLI 历史即不支持（与
+        // FaceInferencePipeline 的 CPU 回落口径不同），保留原错误。
+        std::unique_ptr<FaceDetector> det;
+        if (normalizeBackendKey(a.backend) == "qualcomm") {
             ok = false;
             err = "backend_unsupported";
+        } else {
+            DetectorBackendOptions opts;
+            opts.backend = a.backend;
+            opts.modelPath = a.modelPath;
+            opts.configPath = a.configPath;
+            opts.framework = a.framework;
+            opts.outputName = a.outputName;
+            opts.inputW = a.opt.inputW;
+            opts.inputH = a.opt.inputH;
+            opts.scoreThreshold = a.opt.scoreThreshold;
+            opts.nmsIouThreshold = a.opt.nmsIouThreshold;
+            opts.enableKeypoints5 = a.opt.enableKeypoints5;
+            opts.letterbox = a.opt.letterbox;
+            opts.swapRB = a.opt.swapRB;
+            opts.scale = a.opt.scale;
+            opts.meanB = a.opt.meanB;
+            opts.meanG = a.opt.meanG;
+            opts.meanR = a.opt.meanR;
+            opts.opencvBackend = a.opt.opencvBackend;
+            opts.opencvTarget = a.opt.opencvTarget;
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
+            opts.ncnnParam = a.ncnnParam;
+            opts.ncnnBin = a.ncnnBin;
+            opts.ncnnInput = a.ncnnInput;
+            opts.ncnnOutput = a.ncnnOutput;
+            opts.ncnnThreads = a.ncnnThreads;
+            opts.ncnnLightmode = a.ncnnLightmode;
+#endif
+            det = InferenceBackendRegistry::instance().createDetector(a.backend, opts, err);
+            if (!det) {
+                ok = false;
+                if (err.empty()) err = "backend_unsupported";
+            }
         }
 
         if (ok && det) {
-            backendName = det->backendName();
-            const auto t2 = std::chrono::steady_clock::now();
-            faces = det->detect(img, err);
-            const auto t3 = std::chrono::steady_clock::now();
-            msDetect = std::chrono::duration_cast<std::chrono::milliseconds>(t3 - t2).count();
-            if (!err.empty()) ok = false;
+            const std::string loadPath =
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
+                a.modelPath.empty() ? a.ncnnParam : a.modelPath;
+#else
+                a.modelPath;
+#endif
+            if (!det->load(loadPath, err)) {
+                ok = false;
+            } else {
+                backendName = det->name();
+                const auto t2 = std::chrono::steady_clock::now();
+                faces = det->detect(img, err);
+                const auto t3 = std::chrono::steady_clock::now();
+                msDetect = std::chrono::duration_cast<std::chrono::milliseconds>(t3 - t2).count();
+                if (!err.empty()) ok = false;
+            }
         }
     }
 

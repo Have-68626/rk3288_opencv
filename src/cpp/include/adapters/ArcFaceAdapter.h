@@ -18,6 +18,11 @@ public:
     int embeddingDim() const override;
     const char* name() const override;
 
+    // M2-4：统一后端配置入口（虚接口，替代 dynamic_cast 注入）。
+    // 成功时按 backend 归一化结果映射到 OpenCvDnn/Ncnn/Qualcomm；未知后端返回 false
+    // 并置 "arc_backend_unsupported: <原始名>"。
+    bool configure(const EmbedderBackendOptions& options, std::string& err) override;
+
     // §I3 显式配置入口：一次提交完整 ArcFaceEmbedderConfig（后端/路径/节点/尺寸/线程/版本）。
     // 调用后 load() 遵守该 backend 与路径，不再按扩展名自动选后端；未调用时保持历史行为
     // （load 按扩展名选后端，setNodeNames/setModelBinPath 增量注入仍可用）。
