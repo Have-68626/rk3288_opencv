@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 ﻿# 用户验收测试（UAT）场景清单

@@ -167,7 +167,7 @@ rk3288_opencv/
 本节包含针对核心技术难点的深度研究报告及落地建议。此外，项目治理相关文档见：
 
 - **架构契约**：[docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) — 5 条跨子系统规则
-- **架构治理设计**：[docs/specs/2026-07-06-architecture-governance-design.md](docs/specs/2026-07-06-architecture-governance-design.md)
+- **架构治理设计**：[docs/specs/archive/2026-07-06-architecture-governance-design.md](docs/specs/archive/2026-07-06-architecture-governance-design.md)
 - **架构治理实施计划**：[docs/plans/archive/2026-07-06-architecture-governance-plan.md](docs/plans/archive/2026-07-06-architecture-governance-plan.md)
 - **全项目审计报告**：[AUDIT_REPORT.md](docs/audits/archive/AUDIT_REPORT.md)
 
@@ -183,7 +183,7 @@ rk3288_opencv/
 
 其他专项设计文档（独立文件）：
 - [INT8 量化工具链设计](docs/designs/int8-quantization-design.md)
-- [INT8 量化实现计划](docs/plans/int8-quantization-plan.md)
+- [INT8 量化实现计划](docs/plans/archive/int8-quantization-plan.md)
 - [人员注册与权限系统顶层设计](docs/designs/personnel-enrollment-design.md)
 
 ---

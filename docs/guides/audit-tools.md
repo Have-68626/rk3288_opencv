@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-18
+as_of=2026-12-07
 -->
 
 # 审查清单、评分与静态仪表盘

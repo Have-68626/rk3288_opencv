@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-10-19
 -->
 
 # 目录优化与规范内容重建计划
 
-目标：按[目录审计](../audits/archive/2026-10-19-directory-organization-audit.md)实施R01—R06，并以Windows、真实双ABI Android APK、Web全量重建和本地CI验收。不新增运行依赖。
+目标：按[目录审计](../../audits/archive/2026-10-19-directory-organization-audit.md)实施R01—R06，并以Windows、真实双ABI Android APK、Web全量重建和本地CI验收。不新增运行依赖。
 
 设计：沿用当前分支和用户工作区，用独立新构建树与补丁探针保护旧产物及未提交工作。规范目录承载后续可复用工具/夹具/报告；源模型、生产身份和历史证据不迁移。台账在本地.superpowers/sdd/2026-10-19-directory-optimization，脱敏日志在cache/reports/directory-optimization-2026-10-19。技能默认计划目录、自动提交/清理及逐任务分派由用户当前约定替代。
 
@@ -63,6 +63,6 @@ Linux参考编译不作为开发目标。真实INT8精度/私有媒体不在授�
 
 ## 本轮结果与外部待办
 
-详见[实施结果](../audits/2026-10-19-directory-optimization-result.md)。Windows14目标、Android真实及mock各401项、Web162项及34项E2E通过；实机和真实精度未验收。三旧件按批准退出，模型/旧树/历史材料保留，未提交、推送或合并。
+详见[实施结果](../../audits/archive/2026-10-19-directory-optimization-result.md)。Windows14目标、Android真实及mock各401项、Web162项及34项E2E通过；实机和真实精度未验收。三旧件按批准退出，模型/旧树/历史材料保留，未提交、推送或合并。
 
 全量本地CI尚不能宣称全部通过：docs/plans/2026-10-19-cyber-cricket-arena-benchmark-spec.md仍有非法status及未索引两项high，需所属会话修正后重跑Node与文档门禁。该项不降低门槛，也不以此前206项通过替代当前状态。

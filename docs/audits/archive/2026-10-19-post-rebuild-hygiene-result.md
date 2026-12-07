@@ -41,7 +41,7 @@ as_of=2026-10-19
 
 5份已结束计划进入plans/archive，9份旧审计进入audits/archive。索引分为当前待办、历史计划、近期结果与设备基线、历史审计；工具固定读取的July设计/计划与根入口继续保留原路径。
 
-现行规则集中在[存储布局](../guides/repository-storage-layout.md)，构建命令继续由[统一指南](../guides/build-and-test.md)维护。归档只修复相对引用，不重写历史测试数字、日期或失败。CHANGELOG及文档规范中两处纯路径引用补齐了archive层级；存储计划订正了“相关文档尚未提交”的过时表述，master仍未合入。
+现行规则集中在[存储布局](../../guides/repository-storage-layout.md)，构建命令继续由[统一指南](../../guides/build-and-test.md)维护。归档只修复相对引用，不重写历史测试数字、日期或失败。CHANGELOG及文档规范中两处纯路径引用补齐了archive层级；存储计划订正了“相关文档尚未提交”的过时表述，master仍未合入。
 
 ## 验证与边界
 

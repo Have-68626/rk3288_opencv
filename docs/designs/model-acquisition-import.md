@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # 模型获取与导入流程（Android 端）

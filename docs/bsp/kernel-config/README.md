@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-10-18
+as_of=2026-12-07
 -->
 
 # Kernel config 快照目录

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-21
+as_of=2026-12-07
 -->
 
 # 辅助工具入口

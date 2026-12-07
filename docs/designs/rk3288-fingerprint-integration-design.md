@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-09-18
+as_of=2026-12-07
 -->
 
 # RK3288 指纹 / 读卡外设接入设计（未落地）

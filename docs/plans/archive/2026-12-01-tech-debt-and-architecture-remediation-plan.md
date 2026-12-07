@@ -1,6 +1,6 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-12-07
 -->
 
@@ -12,6 +12,8 @@ as_of=2026-12-07
 > 3. **图谱与粒度声明**：`graphify-out/GRAPH_REPORT.md` 已随 `73ce658` 更新至 `96528dca`（较 `HEAD` 的增量变化仍须对照现行源码复核）。微任务粒度**默认 ≤ 5 个核心源码文件；跨域微任务在对应任务卡内显式列全 Allowlist 并注明理由**。
 >
 > **总体排期（并行轨道见 §2）**：`Stage 0 [已完成]` → `Stage 1 [已完成]` → `Stage 2 [已完成]` → `Stage 3 [已完成 + PR #501 漏洞补修]` → `Stage 4 [已完成 + PR #501 链接补修]` → `Stage 5 [代码/工具链/JNI+CLI 门禁已完成；Task 5a 实机未验收]` → `Stage 6 [已完成 + 文档收口]` → `§4（长期跨子系统架构演进，待单独立项）`。
+
+> **2026-12-07 复核（归档时）**：PR #501 已 squash 合入 `master`，Stage 1–6 全部完成；`Task 5a` 实机验收仍缺硬件，`linux`/`linux-arm-cross` 必需化与 Web E2E 阻断转正未完成；`§4` 的 `P-ARCH-01/03/04` 已由 2026-12-05 计划的 `E1`–`E3`、`M1`/`M2` 系列落地。本计划自此转为 `status=snapshot` 并归档于 `docs/plans/archive/`。
 
 ---
 

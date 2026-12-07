@@ -47,11 +47,27 @@ const CODE_BASELINE_PATHS = [
 const VERSION_LAG_THRESHOLD_DAYS = 7;
 
 
+// 严格校验 YYYY-MM-DD 为真实日历日期，返回 UTC 秒时间戳；非法返回 null。
+// new Date("2026-02-31") 会 rollover 成 3-03 而非 Invalid Date，故必须回写比对。
+function parseCalendarDateUtc(raw) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(raw || "").trim());
+  if (!m) return null;
+  const [y, mo, d] = m.slice(1).map(Number);
+  const ts = Date.UTC(y, mo - 1, d);
+  const dt = new Date(ts);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return Math.floor(ts / 1000);
+}
+
+
 function extractHeadUpdateTime(md) {
   // 只认文档头部（前 60 行）的元数据，正文里出现的日期不算。
   // 先归一化：剥掉粗体标记、行首引用符与列表符号，使 `**更新日期**:`、`> **最后复核**:`、
   // `- 最后复核：` 等写法与纯文本写法走同一条正则（此前 `[\s]*[:：]` 被 `**` 卡住，
   // 导致仓库里 15 个文件写的是 `**更新日期**: YYYY-MM-DD` 却完全不被识别）。
+  const rawHead = md.split(/\r?\n/).slice(0, 60).join("\n");
   const head = md
     .split(/\r?\n/)
     .slice(0, 60)
@@ -71,6 +87,13 @@ function extractHeadUpdateTime(md) {
       // 恒定的 8 小时偏差，使同一文档在 Windows 本地与 ubuntu CI 上判定不一致。
       return Math.floor(Date.UTC(y, mo - 1, d) / 1000);
     }
+  }
+  // 回落：DOCSYNC_DOC 元数据块内的 as_of=YYYY-MM-DD（3A 治本，优先级低于所有显式标签）。
+  // 只认注释块内部的取值；正文里出现的 as_of= 不算，非法日历日期同样拒绝。
+  const block = rawHead.match(/<!--\s*DOCSYNC_DOC\s*([\s\S]*?)-->/);
+  if (block) {
+    const m = block[1].match(/(?:^|\n)[ \t]*as_of[ \t]*=[ \t]*(\d{4}-\d{2}-\d{2})[ \t]*(?:\r?\n|$)/);
+    if (m) return parseCalendarDateUtc(m[1]);
   }
   return null;
 }

@@ -184,5 +184,5 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 ---
 
-*本文件依据 `docs/specs/2026-07-06-architecture-governance-design.md` 生成。*
+*本文件依据 `docs/specs/archive/2026-07-06-architecture-governance-design.md` 生成。*
 *检查脚本: `scripts/check-raii-violations.sh`、`scripts/check-layer-deps.py`*

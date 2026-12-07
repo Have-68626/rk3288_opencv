@@ -14,7 +14,7 @@ as_of=2026-10-21
 
 **技术栈：** Python3.10+、Windows Job、CMake/VS2022/Ninja、Gradle、pnpm/Node，零新增依赖。
 
-**设计：** [已批准设计](../../designs/2026-10-21-build-coordination-design.md)。
+**设计：** [已批准设计](../../specs/archive/2026-10-21-build-coordination-design.md)。
 
 ## 全局约束
 

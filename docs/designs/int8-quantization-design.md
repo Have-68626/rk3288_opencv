@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # INT8 量化工具链设计文档

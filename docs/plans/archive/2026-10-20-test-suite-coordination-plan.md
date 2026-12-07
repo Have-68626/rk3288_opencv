@@ -6,7 +6,7 @@ as_of=2026-10-20
 
 # 测试套件统筹实施计划
 
-依据[已批准设计](../../specs/2026-10-20-test-suite-coordination-design.md)，在codex/test-suite-coordination内联执行TDD，不提交或推送。正式源码不依赖cache历史命令，Windows为本轮运行宿主；不改CI或覆盖率配置。
+依据[已批准设计](../../specs/archive/2026-10-20-test-suite-coordination-design.md)，在codex/test-suite-coordination内联执行TDD，不提交或推送。正式源码不依赖cache历史命令，Windows为本轮运行宿主；不改CI或覆盖率配置。
 
 ## 1. 可信报告
 

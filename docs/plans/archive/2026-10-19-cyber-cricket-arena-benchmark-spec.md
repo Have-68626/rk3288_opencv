@@ -1,6 +1,6 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-10-19
 -->
 

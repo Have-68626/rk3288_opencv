@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-12
+as_of=2026-12-07
 -->
 
 ﻿# 配置说明（config.json）

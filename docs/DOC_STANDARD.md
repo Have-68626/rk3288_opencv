@@ -89,11 +89,13 @@ as_of=2026-09-15
 
 | 目录 | 放什么 |
 |---|---|
-| `docs/` 根级 | 索引（`index.md`）、本规范、跨领域的参考（约束清单、能力矩阵）、loop 流程（`safety.md`、`patterns/`） |
+| `docs/` 根级 | 索引（`index.md`）、本规范、跨领域的参考（约束清单、能力矩阵）、安全红线（`safety.md`） |
 | `docs/architecture/` | 架构总览与契约 |
-| `docs/designs/` | 设计文档（"是什么/为什么"） |
+| `docs/designs/` | 无日期前缀的长期活子系统设计（"是什么/为什么"） |
 | `docs/plans/` | 实施计划（时点性，文件名带 `YYYY-MM-DD-` 前缀） |
-| `docs/specs/` | 设计规格（时点性，文件名带 `YYYY-MM-DD-` 前缀） |
+| `docs/specs/` | 带 `YYYY-MM-DD-` 前缀的立项规格（时点性；项目合入后迁入 `docs/specs/archive/`） |
+| `docs/specs/archive/` | 已合入项目的立项规格归档（`status=snapshot`） |
+| `docs/tooling/` | 工具链专题文档（如 Claude Code 权限审批），不随子系统演进 |
 | `docs/guides/` | 使用与运维说明、验收清单 |
 | `docs/audits/` | 审计报告；历史快照进 `archive/` |
 | `docs/research/` | 调研与分析附录 |
@@ -103,7 +105,7 @@ as_of=2026-09-15
 
 **命名**：除 `docs/plans/`、`docs/specs/`、`docs/audits/` 用 `YYYY-MM-DD-slug.md`（时点性文档，日期前缀让排序即时间线）外，其余用 kebab-case，不加日期前缀。
 
-**位置被工具钉死的例外**（不要移动）：仓库根的 `README.md` / `DEVELOP.md` / `CREDITS.md` / `SECURITY.md` / `CHANGELOG.md` / `AGENTS.md` / `CLAUDE.md`、根级 loop 脚手架（`LOOP.md`、`loop-*.md`、`STATE.md`，被 `.claude/skills/` 按根目录约定读取）、`docs/safety.md`（同上）、`docs/security/enablement-plan.md` 与 `docs/bsp/BSP_EVIDENCE_STATUS.md`（被审计脚本按路径引用）。
+**位置被工具钉死的例外**（不要移动）：仓库根的 `README.md` / `DEVELOP.md` / `CREDITS.md` / `SECURITY.md` / `CHANGELOG.md` / `AGENTS.md` / `CLAUDE.md`、`docs/security/enablement-plan.md` 与 `docs/bsp/BSP_EVIDENCE_STATUS.md`（被审计脚本按路径引用）。
 
 ---
 

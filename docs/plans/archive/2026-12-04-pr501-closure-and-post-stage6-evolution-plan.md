@@ -1,6 +1,6 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-12-07
 -->
 
@@ -15,8 +15,10 @@ as_of=2026-12-07
 > **Tech Stack**：C++17（MSVC VS2022 x64 / GCC 13 / NDK）、CMake + Ninja / Presets、Android Java 11（Gradle 9.0 + Java 21 CI）、React 18 + TypeScript + Ant Design 5.27 + React Router 7 + Vite 8 + Vitest 4 + Cypress 13（pnpm 10.33.0）、Python 3、Node.js 22、GitHub Actions。
 >
 > **执行状态（2026-12-04）**：C1–C6 已提交（`67839bf`、`9f43768`、`a1e8f28`、`2dd24e4`、`28000a6`、`74d1e67`）并通过本地 Windows/Linux/Android 验证；C7 文档口径已同步；C8 需用户明确授权后执行。
+>
+> **2026-12-07 复核（归档时）**：PR #501 已 squash 合入 `master`，C1–C8 全部完成；`Track A-1` 的 `A1-1`/`A1-2`/`A1-4` 与 `Phase E1`–`E3` 已完成，`A1-3`（`linux` 转必需检查）与 `A2-1`（实机验收）仍未完成；`Phase E4` 由 2026-12-05 计划的 `M1`/`M2` 系列取代落地。本计划自此转为 `status=snapshot` 并归档于 `docs/plans/archive/`。
 
-> **Spec / 上游事实源**：`docs/plans/2026-12-01-tech-debt-and-architecture-remediation-plan.md`、`docs/architecture/ARCHITECTURE.md`、`docs/guides/build-and-test.md`、`docs/guides/ci-local-mapping.md`、`AGENTS.md`。
+> **Spec / 上游事实源**：`docs/plans/archive/2026-12-01-tech-debt-and-architecture-remediation-plan.md`、`docs/architecture/ARCHITECTURE.md`、`docs/guides/build-and-test.md`、`docs/guides/ci-local-mapping.md`、`AGENTS.md`。
 
 ---
 
@@ -337,7 +339,7 @@ flowchart TD
 - [x] **Step 3：同步 `docs/architecture/ARCHITECTURE.md`**
   - 更新顶部 `as_of=2026-12-04`。
   - 核对源码现行状态后，把 **契约 4 `#123` `BioAuth::verifyMulti()`**（已改返 `AuthOutcome`）和 **契约 5 `#154` `Engine` 类**（已增 `Engine::Options`）从「待改造」更新为「已落地 / 现状说明（注明 `9ec850d` 实际形态）」，同步更新合规总表第 4、5 行的精确剩余计数/状态（保留未完成部分，绝不写成已全部闭环）。
-- [ ] **Step 4：运行全量本地 CI（所有命令不得跳步）**
+- [x] **Step 4：运行全量本地 CI（所有命令不得跳步）**
   - **Windows PowerShell**：
     1. Web 审计（CI 等价 high/critical 门禁）+ `lint` + `test` + `build` + `bundle:check` + `pwsh -NoProfile -File scripts/run-web-e2e.ps1`；
     2. VS2022 Release：`cmake --build cache/builds/windows-tests --config Release --target core_unit_tests core_gtest_tests win_unit_tests face_infer_unit_tests vf_cli win_face_database_perf`，设置 `$env:TEMP`/`$env:TMP` 后运行 `ctest --test-dir cache/builds/windows-tests -C Release -R '^(core_unit_tests|core_gtest_tests|win_unit_tests|face_infer_unit_tests|engine_run_reentry_behavior)$' --output-on-failure`；
@@ -346,7 +348,7 @@ flowchart TD
   - **WSL Linux（净化 PATH）**：
     - `cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target core_unit_tests core_gtest_tests face_infer_unit_tests jni_engine_exception_probe vf_cli opencv_verify_cli inference_bench_cli linux_local_service`
     - `ctest --preset linux -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior|jni_engine_exception_probe|linux_service_smoke' --output-on-failure`
-- [ ] **Step 5：检查工作区纯洁度并生成提交 & PR #501 正文更新草案**
+- [x] **Step 5：检查工作区纯洁度并生成提交 & PR #501 正文更新草案**
   - 确认 `git status` 只有允许修改的 2–3 份文档与未动的 `M CLAUDE.md`；建议提交信息：`docs: 统一 PR #501 最终执行账本与 ARCHITECTURE 契约现状`
   - 起草更新后的 PR #501 正文（真实覆盖全量提交、新增修复的 E2E/V4L2/RAII/JNI 边界、实测汇总，及保留未验收的 Task 5a 硬件部分与 §4 长期规划）。
   - **等待用户明确确认后，执行 `git commit`、`git push origin feat/tech-debt-stage4-6` 与 `gh pr edit 501`**。
@@ -357,13 +359,13 @@ flowchart TD
 
 - **前置门禁**：Task C7 已推送到 `origin/feat/tech-debt-stage4-6` 且远端 CI 已跑完当前 `HEAD`。
 
-- [ ] **Step 1：检查远端 PR #501 状态（禁止看旧轮次截图或未跑完结果）**
+- [x] **Step 1：检查远端 PR #501 状态（禁止看旧轮次截图或未跑完结果）**
   - 确认 17/17 checks **全部通过**（`windows-build-test`、`web-build-test`、`android-build-test`、`linux-build-test`、`linux-arm-cross`、`unit-tests`、`repo-hygiene`、`docs-audit`、5 项 CodeQL 等）。
   - **额外必核非阻断项**：确认 `web-build-test` Step 12 `Test (E2E)` 已转为 **passing（34/34 通过，exit code 0）**，不存在任何被 `continue-on-error: true` 掩盖的新增红灯。
   - 确认 PR Conversation 0 条未解决评论，0 条未解决 CodeQL 告警。
-- [ ] **Step 2：请示并获得明确合并授权后，Draft 转 Ready 并 Squash Merge**
+- [x] **Step 2：请示并获得明确合并授权后，Draft 转 Ready 并 Squash Merge**
   - 按 `AGENTS.md` 合并规则：**仅允许 Squash and Merge 到 `master`**（绝不使用 Merge Commit 或 Rebase Merge，绝不自动 `--admin` 强推）。
-- [ ] **Step 3：合并后本地分支对齐（需用户二次确认）**
+- [x] **Step 3：合并后本地分支对齐（需用户二次确认）**
   - 回顾已知状态：此前本地 `master` 曾领先 `origin/master`，必须在 PR #501 squash 合入远端 `master` **之后**、先保护性确认无仅存在于本地 `master` 的独有改动，获用户确认后再将本地 `master` 对齐到最新 `origin/master` 并清理已合并的远端/本地特性分支 `feat/tech-debt-stage4-6`。
 
 ---
@@ -377,15 +379,15 @@ flowchart TD
 - **前置与并行**：`A1-4` 可在 PR #501 合入后**立即独立开 PR**；`A1-1` 与 `A1-2` 需确认合并到 `master` 后连续稳定；`A1-1..A1-4` 都编辑 `.github/workflows/ci.yml`（`A1-4` 兼改 `docs-audit.yml`），**建议同轨道串行或按需打包为 1 个 CI 专项 PR**，不阻塞 `E1`/`E2`。
 - **Allowlist**：`.github/workflows/ci.yml`、`.github/workflows/docs-audit.yml`、`tests/scripts/workflow-blocking-gates.test.js`、`tests/scripts/workflow-annotation-titles.test.js`、`tests/scripts/check-workflow-pins.test.js`、`docs/guides/ci-local-mapping.md`。
 
-- [ ] **Task A1-1：`repo-hygiene` RAII 词法扫描转正为阻断门禁**
+- [x] **Task A1-1：`repo-hygiene` RAII 词法扫描转正为阻断门禁**
   - 前置：`Task C3` 已落地且 `master` 连续跑通零误报。
   - 关键改动：获得用户授权后，删除 `.github/workflows/ci.yml:94` 的 `continue-on-error: true`，将可见化 step `if` 条件同步从仅 `steps.raii_scan.outcome == 'failure'` 改为 `failure() && steps.raii_scan.outcome == 'failure'`，同步更新 `tests/scripts/workflow-blocking-gates.test.js`（将 `raii_scan` 纳入 `BLOCKING_IDS`）与 `docs/guides/ci-local-mapping.md`。
-- [ ] **Task A1-2：`web-build-test` Step 12 E2E 转阻断评估**
+- [x] **Task A1-2：`web-build-test` Step 12 E2E 转阻断评估**
   - 前置：`Task C1` 合入后在 Ubuntu runner 连续通过（34/34 稳定无 flake）。
   - 关键改动：获授权后移除 `.github/workflows/ci.yml:466` 的 `continue-on-error: true`，保留失败可见化与 coverage 工件上传，同步更新 `docs/guides/ci-local-mapping.md`。
-- [ ] **Task A1-3：`linux-build-test` 提请纳入远端分支保护必需检查**
+- [ ] **Task A1-3：`linux-build-test` 提请纳入远端分支保护必需检查**（2026-12-07 复核：未完成，`linux` 仍为非必需检查）
   - 说明：`linux` job 本身在 `.github/workflows/ci.yml` 已经是阻断失败（仅分支保护层尚未设为 required）；观察合入后连续全绿，生成变更清单报批在 GitHub Ruleset / 分支保护勾选 `linux-build-test`。`linux-arm-cross`（`continue-on-error: true`）与 Windows INT8（缺模型资产非阻断）暂保持现状不动。
-- [ ] **Task A1-4：消除 CI 弃用 Runner/Action 告警**
+- [x] **Task A1-4：消除 CI 弃用 Runner/Action 告警**
   - 关键改动：将 `.github/workflows/ci.yml` 与 `.github/workflows/docs-audit.yml` 中触发 `Node.js 20 is deprecated`（如 `checkout@v4` 等升级到支持 Node 24 的最新 release）与 `setup-java@v4` 升级至新版本，**必须维持全 commit 40 位 SHA 固定 + 末尾版本号注释**；运行 `node --test tests/scripts/check-workflow-pins.test.js tests/scripts/workflow-*.test.js` 通过。
 
 ---
@@ -409,13 +411,13 @@ flowchart TD
 - **并行/顺序**：可于 PR #501 合入后**立即独立立项启动**，与 `Track A-1`、`Phase E2` 零文件交集可并行；内部 `E1-1 → E1-2` 建议在同 1 个小 PR 内先后完成。
 - **关键避坑**：不得破坏已有用户本地 `config.json` 与旧 INI 迁移的向后兼容性（服务端读取旧文件中含 `enableLibyuv: true/false` **不得报错拒绝**）。
 
-- [ ] **Task E1-1：将 `acceleration.enableLibyuv` 从“假开关”显式降级为只读说明/弃用兼容字段**
+- [x] **Task E1-1：将 `acceleration.enableLibyuv` 从“假开关”显式降级为只读说明/弃用兼容字段**
   - **Allowlist**：`web/src/app/pages/settings/CameraUploadSection.tsx`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`、`src/service/app/webroot/`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`。
   - **关键改动**：
     1. 在 `CameraUploadSection.tsx:115-121` 禁止继续让用户误以为拨动开关能启用运行时 libyuv：将 `enableLibyuv` 控件设为 `disabled`（或替换为带“仅兼容保留；运行期请看构建宏 `RK_ENABLE_LIBYUV` 与环境变量 `RK_USE_LIBYUV`”说明的只读状态展示），确保表单 `diffPatch` 提交不产生伪开关误导；
     2. 同步更新 `docs/windows-web-spa/config.schema.json:210-213` 与 `docs/windows-web-spa/openapi.yaml:1120-1131` 字段描述标注 `deprecated / read-only compat`；保持 `WinJsonConfig.cpp`/`JsonSchemaValidator.cpp` 允许接收布尔值以维持 `additionalProperties: false` 向后兼容；
     3. Windows PowerShell 重新执行 `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（刷新 `webroot/`）及 `pwsh -NoProfile -File scripts/run-web-e2e.ps1`。
-- [ ] **Task E1-2：扩展 `tests/scripts/config-contract.test.js` 实现四端自动化全字段校验**
+- [x] **Task E1-2：扩展 `tests/scripts/config-contract.test.js` 实现四端自动化全字段校验**
   - **Allowlist**：`tests/scripts/config-contract.test.js`、`tests/scripts/openapi-mirror.test.js`（只读核查是否已有重叠后决定是否动）。
   - **关键改动**：先写失败测试——验证目前不仅对拍 `recognition` 锚键，还要解析 `src/service/src/JsonSchemaValidator.cpp` 中 `buildSettingsDocSchema()` 注册的全部段与全部属性键，与 `config.schema.json`、`openapi.yaml`、`web/src/app/api/types.ts` 做 **100% 集合相等断言**（新增/删除任一字段而四端漏改一处即自动 RED）；跑 `node --test tests/scripts/config-contract.test.js tests/scripts/openapi-mirror.test.js tests/scripts/web-contract.test.js` 全部通过。
 
@@ -426,7 +428,7 @@ flowchart TD
 - **并行/顺序**：PR #501 合入后立即可开；**`E2-1` 是 `Phase E4` 的硬技术前置**（实测当前 `src/cpp/src/FaceRuntimeProfile.cpp:4` 与 `src/cpp/src/FaceProfileRequest.cpp:3` 反向 `#include "vf_service/JsonLite.h"`，不清理就不能安全搬动 `src/service/`）；`E2-2` 可单独或随 `E2-1` 后跟进；`E2-3` 属于 Android 独立重构，先做短设计评审再动手。
 - **关键避坑**：**严禁引入新第三方 JSON 解析库（如 nlohmann/json）**，继续复用零依赖的 `JsonLite`。
 
-- [ ] **Task E2-1：将 `JsonLite` 下沉至 `src/cpp/` 消除 `src/cpp/` 反向依赖**
+- [x] **Task E2-1：将 `JsonLite` 下沉至 `src/cpp/` 消除 `src/cpp/` 反向依赖**
   - **Allowlist**：`src/service/include/vf_service/JsonLite.h`、`src/service/src/JsonLite.cpp`、`src/cpp/include/` 下新建 JsonLite.h、`src/cpp/src/` 下新建 JsonLite.cpp（迁移写入后清理 `src/service/src/JsonLite.cpp`——直接改 13 处 CMake 引用比留两个 .cpp 更干净，无 ODR 风险）、`src/cpp/src/FaceRuntimeProfile.cpp`、`src/cpp/src/FaceProfileRequest.cpp`、`CMakeLists.txt`、`cmake/core.cmake`、`cmake/android.cmake`、`cmake/windows.cmake`、`cmake/linux.cmake`。
   - **关键改动**：
     1. 先将 `JsonValue` / `parseJson` 迁入 `src/cpp/include/` 下的 JsonLite.h 与 `src/cpp/src/` 下的 JsonLite.cpp（建议置于 `rk_core` 命名空间）；
@@ -434,10 +436,10 @@ flowchart TD
     3. 修改 `src/cpp/src/FaceRuntimeProfile.cpp` 与 `src/cpp/src/FaceProfileRequest.cpp` 改为 `#include "JsonLite.h"` 与 `rk_core::`；
     4. 全局替换 `CMakeLists.txt`（5 处）、`cmake/core.cmake`（1 处）、`cmake/android.cmake`（1 处）、`cmake/windows.cmake`（5 处）、`cmake/linux.cmake`（1 处）中的 `JsonLite.cpp` 源路径（共 13 处）；
     5. **验收**：Windows + WSL Linux + Android Gradle 桩与 JNI 11 源语法检查全部通过，且 `git grep -n "vf_service/JsonLite.h" -- src/cpp/` 返回 **0 命中**。
-- [ ] **Task E2-2：增加生产日志旁路静态扫描（禁绕过 `rklog` / `AppLog`）**
+- [x] **Task E2-2：增加生产日志旁路静态扫描（禁绕过 `rklog` / `AppLog`）**
   - **Allowlist**：`scripts/` 下扫描脚本与对应 `tests/scripts/` 单测、`tests/scripts/workflow-blocking-gates.test.js`、`.github/workflows/ci.yml`（先在 `repo-hygiene` 加非阻断观测，或由作者批准直接接阻断）。
   - **关键改动**：仅扫描生产目录（排除 `tests/`、`third_party/` 与显式白名单 CLI 入口 `src/cpp/main.cpp`、`src/cpp/cli/`、`src/cpp/tools/`、`src/service/tools/`、`win_local_service_main.cpp`）；拦截 C++ 生产库中的裸 `std::cerr` / `std::cout` / `fprintf(stderr` 以及 `src/java/` 生产代码中的 `printStackTrace(`，补全正反例单测后实测全仓 0 违规。
-- [ ] **Task E2-3 `[需短设计评审]`：Android `JsonText` 与 `AndroidEnrollmentRepository.java` 评估拆解**
+- [x] **Task E2-3 `[需短设计评审]`：Android `JsonText` 与 `AndroidEnrollmentRepository.java` 评估拆解**
   - **说明**：在独立的 Android 小设计中评估：① 将自研 `JsonText`（`Task 2.1a` 已从 `MainActivity` 剥离）稳妥替换为 Android 内置 `org.json.JSONObject`/`JSONArray`；② 将仍达 1,637 行的 `AndroidEnrollmentRepository.java` 按读写/密码学/目录管理拆分（注意遵守 `FeaturePlaintextCopyZeroingStructureTest.java` 等安全红线测试）。
 
 ---
@@ -447,14 +449,14 @@ flowchart TD
 - **硬前提**：PR #501 已合并；建议在 `E2-1` 之后进行；**严禁尝试用 `Engine` 直接替换 `FramePipeline`**，必须保留各自宿主生命周期外壳。
 - **关键架构事实（防止链接炸雷）**：实测当前 `src/cpp/src/FaceSearch.cpp` 与 `src/cpp/src/pipeline/TrackCoordinator.cpp` **仅接入在 `CMakeLists.txt` 与 `cmake/core.cmake` 中，并未接入 `cmake/windows.cmake` 与 `cmake/linux.cmake`！** 在 `E3-1`/`E3-2` 中修改前必须先在 CMake 目标中补齐对应 `.cpp` 编译接线。
 
-- [ ] **Task E3-1 `[需短设计评审]`：`ProfileWinRecognizer` 迁移复用 `FaceSearchLinearIndex`**
+- [x] **Task E3-1 `[需短设计评审]`：`ProfileWinRecognizer` 迁移复用 `FaceSearchLinearIndex`**
   - **Allowlist**：`src/service/include/vf_service/ProfileWinRecognizer.h`、`src/service/src/ProfileWinRecognizer.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/test_profile_runtime.cpp`、`tests/win/test_face_database_perf.cpp`。
   - **关键设计要点**：
     1. 将 `src/cpp/src/FaceSearch.cpp` 加入 `RK_WINDOWS_PROFILE_SOURCES`（`cmake/windows.cmake:426`）与 `RK_LINUX_PROFILE_SOURCES`（`cmake/linux.cmake:12`），**同时必须确保不将 `src/service/include/vf_service` 混入 Linux 适配器的 `FaceDetector.h` 解析冲突**（保持 `cmake/linux.cmake:69` 注释规则）；
     2. 在 `ProfileWinRecognizer` 内部以 `std::shared_ptr<const FaceSearchLinearIndex>` 持有当前只读图库快照，仅在 `initialize()`、`enrollFromFrame()`、`clearDb()` 成功后原子重建索引（消除目前 `ProfileWinRecognizer.cpp:98-106` 每帧对全库逐人重新 `normalizeEmbedding` 与标量点积的开销）；
     3. **红线**：必须保留 `templateSpaceId` 目录空间隔离（`face_spaces/<space>/`）与 `FaceDatabase` 加密落盘语义，**严禁自动迁移或删除旧模板库**；
     4. 验证：`win_unit_tests`（含 `test_profile_runtime`）、`win_face_database_perf`（对比重构前后吞吐指标）、Linux `linux_local_service` 构建全部通过。
-- [ ] **Task E3-2 `[需短设计评审]`：`FrameProcessor` 接入 `rk_core::TrackCoordinator` 与 `InferenceThrottle`**
+- [x] **Task E3-2 `[需短设计评审]`：`FrameProcessor` 接入 `rk_core::TrackCoordinator` 与 `InferenceThrottle`**
   - **硬前置**：**`Task E3-1` 已完成合并**（同改服务端核心管线与 CMake）。
   - **Allowlist**：`src/service/include/vf_service/FrameProcessor.h`、`src/service/src/FrameProcessor.cpp`、`src/service/src/FramePipeline.cpp`（如配置透传需同步）、`cmake/windows.cmake`、`cmake/linux.cmake`、`tests/win/` 对应管线单测、`tests/cpp/test_track_coordinator.cpp`。
   - **关键设计要点**：
@@ -472,14 +474,14 @@ flowchart TD
   3. **强烈建议 `Track A-2`（Task 5a 实机）稳定后再开**，以免迁移路径冲突；
   4. **内部 `E4-1 → E4-2 → E4-3` 严格三步串行、拆 3 个 PR**（当前 `rk_win` 涉及约 104 个源码与测试文件，禁止单步一把梭）。
 
-- [ ] **Task E4-1 `[需短设计评审]`：消除 `src/cpp/` 对 `src/service/` 仅剩的 3 处适配器反向依赖**
+- [x] **Task E4-1 `[需短设计评审]`：消除 `src/cpp/` 对 `src/service/` 仅剩的 3 处适配器反向依赖**（已由 2026-12-05 计划 `M1-1` 落地）
   - **前置**：`Task E2-1` 已合入（否则还留着 `JsonLite.h` 依赖）。
   - **Allowlist**：`src/cpp/include/adapters/CascadeAdapter.h`、`src/cpp/include/adapters/DnnSsdAdapter.h`、`src/cpp/include/adapters/LbphAdapter.h`（及对应底层实现头文件或迁移方案）、`CMakeLists.txt`、`cmake/core.cmake`、`tests/cpp/`。
   - **关键改动**：分析这 3 个适配器引用的 `vf_service/FaceDetector.h`、`vf_service/DnnSsdFaceDetector.h`、`vf_service/LbphEmbedder.h`：把纯核心检测/特征提取实现下沉进 `src/cpp/` 或改成接口注入，使 `git grep -n -E "rk_win" -- src/cpp/` 彻底返回 **0 命中**。
-- [ ] **Task E4-2：引入 `rk_service` 命名空间别名与过渡包含体系**
+- [x] **Task E4-2：引入 `rk_service` 命名空间别名与过渡包含体系**（已由 2026-12-05 计划 `M2-1` 落地）
   - **硬前置**：`Task E4-1` 已合入。
   - **关键改动**：在不搬动目录的前提下引入 `namespace rk_service = rk_win;` 别名与兼容过渡头文件，分批将生产及测试调用从 `rk_win::` 平滑切换为 `rk_service::`（先保证 Windows/Linux 全目标零中断编译通过）。
-- [ ] **Task E4-3：分批迁移 `src/service/` 至目标服务目录并同步全仓构建、CI、脚本与图谱**
+- [x] **Task E4-3：分批迁移 `src/service/` 至目标服务目录并同步全仓构建、CI、脚本与图谱**（已由 2026-12-05 计划 `M2-2a`–`M2-3a` 落地）
   - **硬前置**：`Task E4-2` 已合入。
   - **关键改动（开工时按实操盘点锁定完整 Allowlist）**：
     1. 将原服务源码与头文件迁移到目标服务目录（目标命名如服务层目录 `src/service`，创建前在文档中勿写未落地反引号路径以免误触 `refpath`），清理 `rk_win` 兼容层；

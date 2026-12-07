@@ -33,7 +33,7 @@ as_of=2026-11-06
 - 新增 `linux` / `linux-build-test`：源码拉取并缓存 OpenCV 4.10 + contrib，`-DCMAKE_BUILD_TYPE=Release`，构建 `core_unit_tests`、`core_gtest_tests`、`face_infer_unit_tests`、`vf_cli`、`opencv_verify_cli`、`inference_bench_cli`，运行 `ctest -R 'unit_tests|core_gtest_tests|engine_run_reentry_behavior'`。**当前不是必需检查**；转门禁须改远端分支保护与 ruleset，另行授权。
 - `CMakePresets.json` 新增 `linux` 预设（`cache/builds/linux-gcc13`，Release）。
 - 新增 `linux-arm-cross`：armhf / aarch64 矩阵，用 `cmake/toolchains/linux-{armhf,aarch64}.cmake` 交叉构建同批目标，只编不跑，并用 `file` 断言产物架构；job 级非阻断、非必需检查。
-- 同步 `AGENTS.md`（开发目标、入口表、构建约束、CI 表）、`README.md`、[构建与测试](../guides/build-and-test.md#linux-wsl)、[CI 本地映射](../guides/ci-local-mapping.md)、[构建统筹](../guides/build-coordination.md)（Linux 不在 `run-builds.py` 配置内）。
+- 同步 `AGENTS.md`（开发目标、入口表、构建约束、CI 表）、`README.md`、[构建与测试](../../guides/build-and-test.md#linux-wsl)、[CI 本地映射](../../guides/ci-local-mapping.md)、[构建统筹](../../guides/build-coordination.md)（Linux 不在 `run-builds.py` 配置内）。
 
 ## 验证边界
 
@@ -46,5 +46,5 @@ as_of=2026-11-06
 
 ## 后续
 
-- 阶段 4（**已合入 master `25ed275`，随 PR #499 一并交付**）：Linux 运行时服务——[设计](../designs/linux-runtime-service.md)；4a–4e 初版完成（平台层、V4L2 相机适配、XDG/0600/OpenSSL、`linux_local_service`、部署指南与 systemd 示例）。加密侧新增固定向量回归并据此修正 Windows AAD 未认证缺陷（`pbAuthData`，旧密文空 AAD 回退、下次保存重写）。真实摄像头、ARM 运行、systemd 实机仍未验收。
+- 阶段 4（**已合入 master `25ed275`，随 PR #499 一并交付**）：Linux 运行时服务——[设计](../../designs/linux-runtime-service.md)；4a–4e 初版完成（平台层、V4L2 相机适配、XDG/0600/OpenSSL、`linux_local_service`、部署指南与 systemd 示例）。加密侧新增固定向量回归并据此修正 Windows AAD 未认证缺陷（`pbAuthData`，旧密文空 AAD 回退、下次保存重写）。真实摄像头、ARM 运行、systemd 实机仍未验收。
 - 阶段 5：`linux`、`linux-arm-cross` 稳定后转必需检查（需远端分支保护与 ruleset 授权）。

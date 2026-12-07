@@ -1,6 +1,6 @@
 <!-- DOCSYNC_DOC
 type=design
-status=living
+status=snapshot
 as_of=2026-11-06
 -->
 
@@ -21,7 +21,7 @@ as_of=2026-11-06
 ## 入口和边界
 
 入口为scripts/run-builds.py，动作固定为list、plan、configure、build、verify（B05 补充 `incremental`，
-见下文）；通过`--profile`选择core、windows、android-mock、android-real、android-cli、web、windows-product。windows-product是Web与Windows的产品依赖链，其余是独立构建配置。动作不接受用户提供的任意命令；操作见[构建统筹](../guides/build-coordination.md)。
+见下文）；通过`--profile`选择core、windows、android-mock、android-real、android-cli、web、windows-product。windows-product是Web与Windows的产品依赖链，其余是独立构建配置。动作不接受用户提供的任意命令；操作见[构建统筹](../../guides/build-coordination.md)。
 
 输入使用显式`--inputs <本地JSON>`，schema_version=1。只接受已知工具、JDK、SDK/NDK、OpenCV/contrib、ncnn、GoogleTest源码和Web依赖目录；未定义字段、凭据字段、相互矛盾输入和链接重定向拒绝。相对路径以输入文件所在目录为基准，本机绝对路径不写入公共默认配置。工具不安装依赖、不下载模型，不修改全局环境。
 
@@ -88,4 +88,4 @@ Web源输出与发布件逐文件摘要和集合一致；index引用的本地资
 4. 两次正式产品构建分别装配独占目录，验证服务和Web集合/摘要及来源，运行现有原生、真实HTTP回环及Web相关回归；不启动生产相机服务。
 5. 植入关键变异：跳过配置身份校验、忽略失败退出码、复用旧Web、允许额外旧资源，相关行为回归必须失败。报告区分配置、编译、测试、装配和真实设备验收。
 
-实施在当前工作区的新codex分支进行，保留既有已提交测试统筹分支；自行逐任务TDD，结束时做一次独立审查。提交、推送、核心配置应用和批量删除仍遵循[项目权限](../../AGENTS.md)。操作说明继续引用[构建指南](../guides/build-and-test.md)及[存储规范](../guides/repository-storage-layout.md)，不在入口文档复制整套命令。
+实施在当前工作区的新codex分支进行，保留既有已提交测试统筹分支；自行逐任务TDD，结束时做一次独立审查。提交、推送、核心配置应用和批量删除仍遵循[项目权限](../../../AGENTS.md)。操作说明继续引用[构建指南](../../guides/build-and-test.md)及[存储规范](../../guides/repository-storage-layout.md)，不在入口文档复制整套命令。

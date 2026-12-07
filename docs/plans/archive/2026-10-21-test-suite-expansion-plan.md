@@ -1,6 +1,6 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-10-21
 -->
 
@@ -25,4 +25,4 @@ as_of=2026-10-21
 
 不引入新依赖、不调整覆盖率、不改变生产服务启动行为、不删除历史材料。R06宿主只存在于测试目标内；R09不会将来源声明当作许可证明或真实验收。
 
-使用与边界见[测试统筹指南](../guides/test-suite-coordination.md)，原始设计见[统筹设计](../specs/2026-10-20-test-suite-coordination-design.md)。
+使用与边界见[测试统筹指南](../../guides/test-suite-coordination.md)，原始设计见[统筹设计](../../specs/archive/2026-10-20-test-suite-coordination-design.md)。
