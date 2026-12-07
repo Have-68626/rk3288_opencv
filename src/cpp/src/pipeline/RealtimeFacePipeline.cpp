@@ -94,7 +94,7 @@ RealtimeReloadResult failResult(const std::string& reason, const std::string& ev
 
 // 把加载层 err 归一到契约 reason 码；未知文本一律 runtime_init_failed。
 std::string reasonFromLoadError(const std::string& err) {
-    return rk_accel::normalizeReasonCode(err, /*requested=*/true, /*effective=*/false);
+    return vf_accel::normalizeReasonCode(err, /*requested=*/true, /*effective=*/false);
 }
 
 // 把 verifyFiles 钩子的 err 归一到契约 reason 码。**不能**直接套 reasonFromLoadError：

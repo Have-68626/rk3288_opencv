@@ -2443,7 +2443,7 @@ private:
     bool hadValue_ = false;
 };
 
-rk_accel::AccelContractStatus accelStatus(const Engine& engine, const std::string& key) {
+vf_accel::AccelContractStatus accelStatus(const Engine& engine, const std::string& key) {
     for (const auto& status : engine.accelerationStatuses()) if (status.key == key) return status;
     ADD_FAILURE() << "缺少加速状态: " << key;
     return {};

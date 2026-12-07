@@ -739,7 +739,7 @@ void VideoManager::captureLoop() {
                     if (validMppFrame) {
                         mppDecodedFrames_.fetch_add(1);
                         if (!mppEffective_.exchange(true)) {
-                            vflog::logInfo("VideoManager", "captureLoop", rk_accel::formatSelfCheckLine(
+                            vflog::logInfo("VideoManager", "captureLoop", vf_accel::formatSelfCheckLine(
                                 {"mpp", mppRequested_.load(), true, "ok", "decoded_frames=1"}));
                         }
                     } else {
@@ -772,7 +772,7 @@ void VideoManager::captureLoop() {
                 vflog::logWarn("MockMode", "captureLoop", "MPP decode failed, falling back to VideoCapture");
                 useMppDecode = false;
                 mppEffective_.store(false);
-                vflog::logInfo("VideoManager", "captureLoop", rk_accel::formatSelfCheckLine(
+                vflog::logInfo("VideoManager", "captureLoop", vf_accel::formatSelfCheckLine(
                     {"mpp", mppRequested_.load(), false, "runtime_init_failed", "decoder_fallback=opencv"}));
                 mppDecoder.reset();
                 if (!cap.isOpened()) {

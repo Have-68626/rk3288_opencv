@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -81,5 +79,4 @@ inline std::string formatSelfCheckLine(const AccelContractStatus& status) {
 
 }  // namespace vf_accel
 
-// M2-1 兼容桥：外部/存量调用点继续使用 rk_accel，清理步再收口。
-namespace rk_accel = vf_accel;
+// M2-1 兼容桥：外部/存量调用点继续使用 vf_accel，清理步再收口。

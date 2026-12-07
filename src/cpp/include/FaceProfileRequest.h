@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include "FaceInferencePipeline.h"
 #include "FaceRuntimeProfile.h"
 

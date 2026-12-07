@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 // 跨平台相机采集抽象：FramePipeline 只依赖本接口，具体实现按平台注入

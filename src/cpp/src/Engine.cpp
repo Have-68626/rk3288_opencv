@@ -8,7 +8,7 @@
 #include "Config.h"
 #include "Storage.h"
 #include "NativeLog.h"
-#include "rk_checked_arith.h"
+#include "vf_checked_arith.h"
 #include "FaceAlign.h"    // 任务12：实时路径人脸对齐（关键点优先，无关键点回退 bbox 112×112）
 #include "FaceSearch.h"   // 任务12：图库检索 searchTopK
 #include "pipeline/FacePostProcessor.h"  // 任务12：实时检测框统一后处理（NMS/包含抑制）
@@ -131,7 +131,7 @@ static bool fillI420FromYuv420888(const ExternalFrame& f, cv::Mat& outYuvI420, s
     // S-SEC-B09-003：32 位 checked 乘法——pixelStride 乘积溢出前拒绝；
     // 末字节用 int64 计算，32 位 size_t（armeabi-v7a）不再回绕导致越界读
     int yMaxCol = 0;
-    if (!rk_jni::mulS32Checked(w - 1, yPixelStride, yMaxCol)) {
+    if (!vf_jni::mulS32Checked(w - 1, yPixelStride, yMaxCol)) {
         err = "Y 平面 stride/pixelStride 乘积溢出";
         return false;
     }
@@ -181,7 +181,7 @@ static bool fillI420FromYuv420888(const ExternalFrame& f, cv::Mat& outYuvI420, s
     // S-SEC-B09-003：U/V pixelStride 为 JNI 侧 jint（无上限），(w2-1)*pixelStride
     // 可能 int32 溢出回绕为负导致检查失效；checked 乘法溢出前拒绝
     int uMaxCol = 0;
-    if (!rk_jni::mulS32Checked(w2 - 1, uPixelStride, uMaxCol)) {
+    if (!vf_jni::mulS32Checked(w2 - 1, uPixelStride, uMaxCol)) {
         err = "U 平面 stride/pixelStride 乘积溢出";
         return false;
     }
@@ -193,7 +193,7 @@ static bool fillI420FromYuv420888(const ExternalFrame& f, cv::Mat& outYuvI420, s
         return false;
     }
     int vMaxCol = 0;
-    if (!rk_jni::mulS32Checked(w2 - 1, vPixelStride, vMaxCol)) {
+    if (!vf_jni::mulS32Checked(w2 - 1, vPixelStride, vMaxCol)) {
         err = "V 平面 stride/pixelStride 乘积溢出";
         return false;
     }
@@ -426,8 +426,8 @@ static const char* throttleModeName(InferenceThrottleMode mode) {
     return "off";
 }
 
-static void logAccelSelfCheckStatus(const rk_accel::AccelContractStatus& status) {
-    vflog::logInfo("Engine", "performAccelSelfCheck", rk_accel::formatSelfCheckLine(status));
+static void logAccelSelfCheckStatus(const vf_accel::AccelContractStatus& status) {
+    vflog::logInfo("Engine", "performAccelSelfCheck", vf_accel::formatSelfCheckLine(status));
 }
 }  // namespace
 
@@ -499,7 +499,7 @@ void Engine::updateInferenceThrottle(const std::string& mode, int intervalMs) {
     vflog::logInfo(
         "Engine",
         "updateInferenceThrottle",
-        rk_accel::formatSelfCheckLine({
+        vf_accel::formatSelfCheckLine({
             "detection_throttle",
             m != InferenceThrottleMode::Off,
             m != InferenceThrottleMode::Off,
@@ -509,7 +509,7 @@ void Engine::updateInferenceThrottle(const std::string& mode, int intervalMs) {
     vflog::logInfo(
         "Engine",
         "updateInferenceThrottle",
-        rk_accel::formatSelfCheckLine({
+        vf_accel::formatSelfCheckLine({
             "recognition_throttle",
             m != InferenceThrottleMode::Off,
             m != InferenceThrottleMode::Off,
@@ -534,7 +534,7 @@ void Engine::updateDetectionThrottle(const std::string& mode, int intervalMs) {
     vflog::logInfo(
         "Engine",
         "updateDetectionThrottle",
-        rk_accel::formatSelfCheckLine({
+        vf_accel::formatSelfCheckLine({
             "detection_throttle",
             current != InferenceThrottleMode::Off,
             current != InferenceThrottleMode::Off,
@@ -558,7 +558,7 @@ void Engine::updateRecognitionThrottle(const std::string& mode, int intervalMs) 
     vflog::logInfo(
         "Engine",
         "updateRecognitionThrottle",
-        rk_accel::formatSelfCheckLine({
+        vf_accel::formatSelfCheckLine({
             "recognition_throttle",
             current != InferenceThrottleMode::Off,
             current != InferenceThrottleMode::Off,
@@ -1790,8 +1790,8 @@ void Engine::setOnResultCallback(std::function<void(std::string)> callback) {
     }
 }
 
-std::vector<rk_accel::AccelContractStatus> Engine::accelerationStatuses() const {
-    std::vector<rk_accel::AccelContractStatus> statuses;
+std::vector<vf_accel::AccelContractStatus> Engine::accelerationStatuses() const {
+    std::vector<vf_accel::AccelContractStatus> statuses;
     std::shared_ptr<RealtimeFacePipeline> pipeline;
     {
         std::lock_guard<std::mutex> lock(realtimeMu_);

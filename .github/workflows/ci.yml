@@ -129,7 +129,7 @@ jobs:
         if: steps.log_bypass_scan.outcome == 'failure'
         run: |
           {
-            echo ':warning: **生产日志旁路扫描失败** —— 发现绕过 rklog/AppLog/StructuredLogger 的裸输出调用。'
+            echo ':warning: **生产日志旁路扫描失败** —— 发现绕过 vflog/AppLog/StructuredLogger 的裸输出调用。'
             echo ''
             echo '扫描器只做词法判据（注释/字符串已剔除，不追踪别名或包装宏）；**本 step 非阻断**（稳定后再授权转门禁）。'
             echo '请定位违规行，或为确有必要的例外添加 `LOG_BYPASS_OK: <原因>` 注释。'

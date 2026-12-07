@@ -28,7 +28,7 @@ as_of=2026-12-07
   - `WinJsonConfigStore::ensureOrLoadKey()` 为私有方法且绑定 `config.key.dpapi` 生命周期
     （配置轮换/热重载会读写它）；提取到共享处会越出允许路径（`WinJsonConfig.*` 禁止修改）。
   - 决策：**复用 `WinCrypto` 公开原语**（`base64Encode/Decode`、`dpapiProtect/Unprotect`、
-    `aes256gcmEncrypt/Decrypt`、`randomBytes`——均为 `rk_win` 命名空间自由函数，可直接调用），
+    `aes256gcmEncrypt/Decrypt`、`randomBytes`——均为 `vf_service` 命名空间自由函数，可直接调用），
     **不重复实现加解密原语**；仅在本文件内实现极小的“密钥文件加载或创建”辅助（约 30 行，
     布局与 `config.key.dpapi` 完全一致：base64(DPAPI(32B key))）。
 - **密钥边界红线**：任何路径不得把 AES 主密钥或派生密钥明文落盘/入日志；错误消息不得包含
@@ -144,8 +144,8 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   （结构见 `src/service/include/vf_service/StructuredLogger.h:31-39`）。其中 `distance` 由
   `src/service/src/SideEffectSink.cpp:37` **恒写 0.0**（不携带任何信息），只有 `confidence` 是真实值。
 - **掩码的实现位置（2026-11-06 订正）**：`StructuredLogger` 走**自己的**掩码函数
-  `maskIdentityForLog()`，不经 `maskSensitiveData`。后者服务于 `rklog::` 那条链
-  （`src/cpp/src/NativeLog.cpp`；⚠️ 该链在 Windows 服务下**不落盘**，`src/service/` 未接入 rklog），
+  `maskIdentityForLog()`，不经 `maskSensitiveData`。后者服务于 `vflog::` 那条链
+  （`src/cpp/src/NativeLog.cpp`；⚠️ 该链在 Windows 服务下**不落盘**，`src/service/` 未接入 vflog），
   其敏感键预检清单与 KV 正则**已按 A10 补入** `personid` / `person_id`，因此两条链各自覆盖身份键。
   判别用例：`tests/win/test_log_rotation.cpp` 的「身份掩码（A10）」——断言真实 id 在 CSV 与 JSONL
   **两路**都消失、`***` 确实落盘、`Unknown` 与空身份保持原样。
@@ -184,18 +184,18 @@ offset 39: ciphertext   （AES-256-GCM，AAD = 前 11 字节头部）
   **人脸框坐标 + `confidence`**（`distance` 恒 0，不提供信息）；需要跨表关联身份时须另行引入
   可控手段。
 - 掩码**不消除全部**暴露路径：同一身份仍会经**预览画面像素**出现在实时帧里（见 §7.1 末两条）。
-- 相关但独立的既有事实（⚠️ **本批更正**，原文称「`logDir` 同时承载 `rklog::` 日志与上述结构化日志」）：
-  **`logDir` 下没有、也不会有 `rklog::` 日志**。`src/service/` **根本未接入 rklog**（全仓 `src/service/` 对
-  `rklog` 只命中 `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），
-  而 rklog 的文件落盘需先调 `rklog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android
+- 相关但独立的既有事实（⚠️ **本批更正**，原文称「`logDir` 同时承载 `vflog::` 日志与上述结构化日志」）：
+  **`logDir` 下没有、也不会有 `vflog::` 日志**。`src/service/` **根本未接入 vflog**（全仓 `src/service/` 对
+  `vflog` 只命中 `WinJsonConfig.cpp` 里那句「本服务未接入 vflog」的注释，无任何 `vflog::logXxx` 调用），
+  而 vflog 的文件落盘需先调 `vflog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android
   JNI（`src/cpp/jni/config.cpp`）与两个测试 ⇒ `win_local_service` 下 `logDir` **承载三份文件集**
   （`recognition.csv` / `recognition.jsonl` / `event_log.jsonl`，另有各自 `.1`…`.N` 滚动档位）。
-  ⚠️ **本批订正**：原文在此写「落盘面 = 3 份」「加 rklog 才是 4 份」——**该记账口径已不成立**。
+  ⚠️ **本批订正**：原文在此写「落盘面 = 3 份」「加 vflog 才是 4 份」——**该记账口径已不成立**。
   历史上第 4 份是 **`render_metrics.jsonl`**（`RenderMetricsLogger`），由旧版 UI 目标
   `win_camera_face_recognition` 写进同一个 `logDir`；该目标已随 Task 4a-2 下线，**当前没有可执行体
   再写这份文件**。`WinConfig.h` 的 `kLogFileSetCount` **仍保持 4**（3 份核心 + 1 份历史扩展预留）：
   这是为了让既有 `config.json` 的钳制结果不变，不表示第 4 份仍会落盘。
-  ⇒ 「按敏感数据保护 `logDir`」仍**不**与 §7.1 那条 `rklog::` 掩码链重叠：它是一条只针对这些
+  ⇒ 「按敏感数据保护 `logDir`」仍**不**与 §7.1 那条 `vflog::` 掩码链重叠：它是一条只针对这些
   **明文结构性日志**的运维约束；本条只订正份数，不改该结论。
 
 ### 7.3 仍然成立的约束（不因掩码解除）

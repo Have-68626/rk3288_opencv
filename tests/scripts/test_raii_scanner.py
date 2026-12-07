@@ -89,7 +89,7 @@ def test_closeSocket_wrapper_function_body_is_exempt():
 # Task 5c 复审：命名空间限定调用与实参位置调用的漏报回归。
 def test_namespace_qualified_bare_call_reported():
     from testing.raii import scan
-    r=scan('void g(){ rk_win::net::closeSocket(s); }')
+    r=scan('void g(){ vf_service::net::closeSocket(s); }')
     assert len(r)==1 and r[0]['reason']=='BARE_SOCKET_HANDLE'
 
 
@@ -150,11 +150,11 @@ def test_c_alloc_family_and_member_free_exempt():
 
 
 @pytest.mark.parametrize('source',[
-    'void f(){ foo(bar, rk_win::net::closeSocket(s)); }',
+    'void f(){ foo(bar, vf_service::net::closeSocket(s)); }',
     'void f(){ a && close(fd); }',
     'void f(){ return a ? b : close(fd); }',
     'void f(){ std::cout << close(fd); }',
-    'void f(){ a ? b : rk_win::net::closeSocket(s); }',
+    'void f(){ a ? b : vf_service::net::closeSocket(s); }',
 ])
 def test_bare_calls_in_arguments_ternary_logical_and_stream_are_detected(source):
     from testing.raii import scan

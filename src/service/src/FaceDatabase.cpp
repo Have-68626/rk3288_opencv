@@ -68,7 +68,7 @@ void reportMigrationWarning(MigrationOutcome outcome) {
         default: return;
     }
     // 迁移结果必须可见；仅输出固定结果码，避免路径、人员或底层错误携带的敏感值进入日志。
-    rklog::logWarn("FaceDatabase", __func__, std::string("face_database_migration outcome=") + code);
+    vflog::logWarn("FaceDatabase", __func__, std::string("face_database_migration outcome=") + code);
 }
 
 std::string makeHeader() {
@@ -436,7 +436,7 @@ bool FaceDatabase::load(const std::filesystem::path& path) {
         //      `std::filesystem` 异常**仍会抛穿**（修前是「全都不兜」，故不构成回归，但**不得**把
         //      现口径写成「对一切可预期的坏库都是受控返回」）；
         //      ② `cv::Exception` 也覆盖 `cv::Error::OutOfMemoryError` 等 ⇒ 真 OOM / 内部 bug 会被
-        //      报成「库不可读」，且本函数**没有日志依赖**（`FaceDatabase.cpp` 无 `rklog`）⇒
+        //      报成「库不可读」，且本函数**没有日志依赖**（`FaceDatabase.cpp` 无 `vflog`）⇒
         //      坏库与错密钥在诊断上**不可区分**。收窄它需引入日志依赖，**不在本轮改动面**。
         try {
             cv::FileStorage fs(path.string(), cv::FileStorage::READ);

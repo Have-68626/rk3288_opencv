@@ -53,11 +53,11 @@ struct ProfileTestFiles {
     }
 };
 
-class SyntheticProfileDetector final : public rk_core::IRealtimeDetector {
+class SyntheticProfileDetector final : public vf_core::IRealtimeDetector {
 public:
-    bool detect(const cv::Mat&, std::vector<rk_core::RealtimeFaceBox>& out, std::string& err) override {
+    bool detect(const cv::Mat&, std::vector<vf_core::RealtimeFaceBox>& out, std::string& err) override {
         err.clear();
-        rk_core::RealtimeFaceBox face{0, 0, 112, 112, 0.99f};
+        vf_core::RealtimeFaceBox face{0, 0, 112, 112, 0.99f};
         face.hasKeypoints = true;
         face.keypoints = {38.2946f, 51.6963f, 73.5318f, 51.5014f, 56.0252f, 71.7366f,
                           41.5493f, 92.3655f, 70.7299f, 92.2041f};
@@ -66,7 +66,7 @@ public:
     }
     const char* name() const override { return "synthetic_scrfd"; }
 };
-class SyntheticProfileEmbedder final : public rk_core::IRealtimeEmbedder {
+class SyntheticProfileEmbedder final : public vf_core::IRealtimeEmbedder {
 public:
     explicit SyntheticProfileEmbedder(std::size_t axis = 0) : axis_(axis) {}
     bool embed(const cv::Mat&, std::vector<float>& out, std::string& err) override {
@@ -77,12 +77,12 @@ public:
 private:
     std::size_t axis_;
 };
-rk_core::RealtimePipelineHooks syntheticProfileHooks(std::size_t axis = 0) {
-    auto hooks = rk_core::makeDefaultRealtimePipelineHooks();
-    hooks.loadDetector = [](const rk_core::FaceRuntimeProfile&, const std::string&, std::string&) {
+vf_core::RealtimePipelineHooks syntheticProfileHooks(std::size_t axis = 0) {
+    auto hooks = vf_core::makeDefaultRealtimePipelineHooks();
+    hooks.loadDetector = [](const vf_core::FaceRuntimeProfile&, const std::string&, std::string&) {
         return std::make_shared<SyntheticProfileDetector>();
     };
-    hooks.loadEmbedder = [axis](const rk_core::FaceRuntimeProfile&, const std::string&, std::string&) {
+    hooks.loadEmbedder = [axis](const vf_core::FaceRuntimeProfile&, const std::string&, std::string&) {
         return std::make_shared<SyntheticProfileEmbedder>(axis);
     };
     return hooks;

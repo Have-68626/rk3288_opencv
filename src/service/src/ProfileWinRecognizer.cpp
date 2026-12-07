@@ -35,7 +35,7 @@ const char* windowsProfileAbi() {
 }
 }
 
-ProfileWinRecognizer::ProfileWinRecognizer(rk_core::RealtimePipelineHooks hooks) : pipeline_(std::move(hooks)) {}
+ProfileWinRecognizer::ProfileWinRecognizer(vf_core::RealtimePipelineHooks hooks) : pipeline_(std::move(hooks)) {}
 
 bool ProfileWinRecognizer::initialize(const std::filesystem::path& profileDir,
                                       const std::filesystem::path& databasePath, std::string& err) {
@@ -48,7 +48,7 @@ bool ProfileWinRecognizer::initialize(const std::filesystem::path& profileDir,
     const auto state = pipeline_.snapshot();
     const auto& space = state->profile.templateSpaceId;
     // 空空间沿用原路径；新空间绝不探测、搬迁或自动导入旧模板。
-    if (!space.empty() && !rk_core::FaceRuntimeManifest::isValidTemplateSpaceId(space)) {
+    if (!space.empty() && !vf_core::FaceRuntimeManifest::isValidTemplateSpaceId(space)) {
         err = "templateSpaceId 非法"; return false;
     }
     dbPath_ = space.empty() ? databasePath : databasePath.parent_path() / "face_spaces" / space / databasePath.filename();
@@ -66,7 +66,7 @@ bool ProfileWinRecognizer::initialize(const std::filesystem::path& profileDir,
     return true;
 }
 
-std::shared_ptr<const rk_core::RealtimePipelineSnapshot> ProfileWinRecognizer::snapshot() const { return pipeline_.snapshot(); }
+std::shared_ptr<const vf_core::RealtimePipelineSnapshot> ProfileWinRecognizer::snapshot() const { return pipeline_.snapshot(); }
 
 void ProfileWinRecognizer::rebuildSearchIndex() {
     std::lock_guard<std::mutex> lock(indexMu_);
@@ -101,7 +101,7 @@ void ProfileWinRecognizer::rebuildSearchIndex() {
     std::atomic_store(&index_, std::shared_ptr<const FaceSearchLinearIndex>(std::move(next)));
 }
 
-bool ProfileWinRecognizer::embedFace(const cv::Mat& bgr, const rk_core::RealtimeFaceBox& box,
+bool ProfileWinRecognizer::embedFace(const cv::Mat& bgr, const vf_core::RealtimeFaceBox& box,
                                       std::vector<float>& out) const {
     FaceDetection detection;
     detection.bbox = {box.x, box.y, box.width, box.height};
@@ -120,7 +120,7 @@ bool ProfileWinRecognizer::embedFace(const cv::Mat& bgr, const rk_core::Realtime
 std::vector<FaceMatch> ProfileWinRecognizer::identify(const cv::Mat& bgr) {
     std::vector<FaceMatch> matches;
     if (!ready_ || bgr.empty()) return matches;
-    std::vector<rk_core::RealtimeFaceBox> boxes;
+    std::vector<vf_core::RealtimeFaceBox> boxes;
     std::string err;
     if (!pipeline_.detect(bgr, boxes, err)) return matches;
     const auto index = std::atomic_load(&index_);
@@ -167,7 +167,7 @@ bool ProfileWinRecognizer::enrollFromFrame(const std::string& personId, const cv
                                            int samplesToTake, int& samplesTakenOut) {
     samplesTakenOut = 0;
     if (!ready_ || personId.empty() || bgr.empty() || samplesToTake <= 0) return false;
-    std::vector<rk_core::RealtimeFaceBox> boxes;
+    std::vector<vf_core::RealtimeFaceBox> boxes;
     std::string err;
     if (!pipeline_.detect(bgr, boxes, err) || boxes.empty()) return false;
     const auto largest = std::max_element(boxes.begin(), boxes.end(), [](const auto& a, const auto& b) {

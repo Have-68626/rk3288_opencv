@@ -389,13 +389,13 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
     cfg.model.faceProfileDir = profileDir.empty() ? std::filesystem::path{} : resolvePathFromExeDir(profileDir);
     cfg.model.detection = utf8FromWide(readIniW(cfg.configPath, L"model", L"detection", wideFromUtf8(cfg.model.detection).c_str()));
     cfg.model.recognition = utf8FromWide(readIniW(cfg.configPath, L"model", L"recognition", wideFromUtf8(cfg.model.recognition).c_str()));
-    cfg.model.backend = rk_accel::normalizeBackendName(
+    cfg.model.backend = vf_accel::normalizeBackendName(
         utf8FromWide(readIniW(cfg.configPath, L"model", L"backend", wideFromUtf8(cfg.model.backend).c_str())),
         cfg.model.backend);
-    cfg.model.detectorBackend = rk_accel::normalizeBackendName(
+    cfg.model.detectorBackend = vf_accel::normalizeBackendName(
         utf8FromWide(readIniW(cfg.configPath, L"model", L"detector_backend", wideFromUtf8(cfg.model.backend).c_str())),
         cfg.model.backend);
-    cfg.model.recognitionBackend = rk_accel::normalizeBackendName(
+    cfg.model.recognitionBackend = vf_accel::normalizeBackendName(
         utf8FromWide(readIniW(cfg.configPath, L"model", L"recognition_backend", wideFromUtf8(cfg.model.backend).c_str())),
         cfg.model.backend);
     cfg.model.autoFallback = readIniBool(cfg.configPath, L"model", L"auto_fallback", cfg.model.autoFallback);
@@ -518,9 +518,9 @@ bool saveConfigToIni(const AppConfig& cfg) {
     ok = writeIniW(cfg.configPath, L"model", L"face_profile_dir", cfg.model.faceProfileDir.wstring()) && ok;
     ok = writeIniW(cfg.configPath, L"model", L"detection", wideFromUtf8(cfg.model.detection)) && ok;
     ok = writeIniW(cfg.configPath, L"model", L"recognition", wideFromUtf8(cfg.model.recognition)) && ok;
-    ok = writeIniW(cfg.configPath, L"model", L"backend", wideFromUtf8(rk_accel::normalizeBackendName(cfg.model.backend, "opencv_dnn"))) && ok;
-    ok = writeIniW(cfg.configPath, L"model", L"detector_backend", wideFromUtf8(rk_accel::normalizeBackendName(cfg.model.detectorBackend, "opencv_dnn"))) && ok;
-    ok = writeIniW(cfg.configPath, L"model", L"recognition_backend", wideFromUtf8(rk_accel::normalizeBackendName(cfg.model.recognitionBackend, "opencv_dnn"))) && ok;
+    ok = writeIniW(cfg.configPath, L"model", L"backend", wideFromUtf8(vf_accel::normalizeBackendName(cfg.model.backend, "opencv_dnn"))) && ok;
+    ok = writeIniW(cfg.configPath, L"model", L"detector_backend", wideFromUtf8(vf_accel::normalizeBackendName(cfg.model.detectorBackend, "opencv_dnn"))) && ok;
+    ok = writeIniW(cfg.configPath, L"model", L"recognition_backend", wideFromUtf8(vf_accel::normalizeBackendName(cfg.model.recognitionBackend, "opencv_dnn"))) && ok;
     ok = writeIniW(cfg.configPath, L"model", L"auto_fallback", toWStringInt(cfg.model.autoFallback ? 1 : 0)) && ok;
     ok = writeIniW(cfg.configPath, L"model", L"int8_enabled", toWStringInt(cfg.model.int8Enabled ? 1 : 0)) && ok;
 

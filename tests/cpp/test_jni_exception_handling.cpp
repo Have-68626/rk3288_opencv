@@ -98,7 +98,7 @@ TEST(JniExceptionHandling, ReadStringClearsPendingOomAndReturnsEmpty) {
     functions.ExceptionCheck = fakeExceptionCheck;
     functions.ExceptionClear = fakeExceptionClear;
     JNIEnv env{&functions};
-    const std::string out = rk_facebridge::readString(&env, reinterpret_cast<jstring>(1));
+    const std::string out = vf_facebridge::readString(&env, reinterpret_cast<jstring>(1));
     EXPECT_TRUE(out.empty());
     EXPECT_TRUE(g_exceptionCleared);
     EXPECT_FALSE(g_exceptionPending);
@@ -115,7 +115,7 @@ TEST(JniExceptionHandling, EnrollmentCaptureOomClearsPendingException) {
 
     std::vector<float> embedding(512, 0.25f);
     std::vector<float> buffer(512, 0.0f);
-    auto& slot = *rk_facebridge::state().captureSlot;
+    auto& slot = *vf_facebridge::state().captureSlot;
     slot.active = true;
     slot.embeddingBuffer = reinterpret_cast<jobject>(1);
     slot.bridgeClass = reinterpret_cast<jclass>(1);
@@ -127,7 +127,7 @@ TEST(JniExceptionHandling, EnrollmentCaptureOomClearsPendingException) {
     sample.embedding = embedding;
     sample.frameWidth = 640;
     sample.frameHeight = 480;
-    rk_facebridge::onEnrollmentCaptureSample(sample);
+    vf_facebridge::onEnrollmentCaptureSample(sample);
 
     EXPECT_EQ(g_newFloatArrayCalls, 1);
     EXPECT_TRUE(g_exceptionCleared);
@@ -149,12 +149,12 @@ TEST(JniExceptionHandling, TakeEnrollmentTemplateByteArrayOomClearsPendingExcept
     functions.ExceptionClear = fakeExceptionClear;
     JNIEnv env{&functions};
 
-    auto& s = rk_facebridge::state();
+    auto& s = vf_facebridge::state();
     s.enrollActive = true;
     s.enrollPersonId = "person";
     s.enrollEmbedding.assign(512, 0.25f);
 
-    EXPECT_EQ(rk_facebridge::bridge_takeEnrollmentTemplate(&env, nullptr), nullptr);
+    EXPECT_EQ(vf_facebridge::bridge_takeEnrollmentTemplate(&env, nullptr), nullptr);
     EXPECT_EQ(g_newByteArrayCalls, 1);
     EXPECT_TRUE(g_exceptionCleared);
     EXPECT_FALSE(g_exceptionPending);
@@ -171,13 +171,13 @@ TEST(JniExceptionHandling, ReadStringCheckedDistinguishesNullAndOom) {
     JNIEnv env{&functions};
 
     std::string out = "sentinel";
-    EXPECT_EQ(rk_facebridge::readStringChecked(&env, nullptr, out),
-              rk_facebridge::ReadStringStatus::Null);
+    EXPECT_EQ(vf_facebridge::readStringChecked(&env, nullptr, out),
+              vf_facebridge::ReadStringStatus::Null);
 
     g_exceptionPending = false;
     g_exceptionCleared = false;
-    EXPECT_EQ(rk_facebridge::readStringChecked(&env, reinterpret_cast<jstring>(1), out),
-              rk_facebridge::ReadStringStatus::Oom);
+    EXPECT_EQ(vf_facebridge::readStringChecked(&env, reinterpret_cast<jstring>(1), out),
+              vf_facebridge::ReadStringStatus::Oom);
     EXPECT_TRUE(g_exceptionCleared);
     EXPECT_FALSE(g_exceptionPending);
     EXPECT_TRUE(out.empty());
@@ -199,7 +199,7 @@ TEST(JniExceptionHandling, ReplaceGalleryPersonIdOomReturnsOomError) {
     functions.NewStringUTF = fakeNewStringUTF;
     JNIEnv env{&functions};
 
-    jstring result = rk_facebridge::bridge_replaceGallery(
+    jstring result = vf_facebridge::bridge_replaceGallery(
         &env, nullptr, reinterpret_cast<jstring>(1),
         reinterpret_cast<jobjectArray>(2), reinterpret_cast<jobjectArray>(3));
     EXPECT_NE(result, nullptr);

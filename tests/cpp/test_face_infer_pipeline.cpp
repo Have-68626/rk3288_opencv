@@ -12,7 +12,7 @@ using namespace vf_core;
 #include "adapters/ScrfdNcnnAdapter.h"
 #include "adapters/YoloFaceAdapter.h"
 #include "ncnn_test_models.h"
-#include "vf_service/JsonLite.h"
+#include "JsonLite.h"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -955,9 +955,9 @@ bool test_face_infer_profile_uses_manifest_identity_threshold() {
     if (!gallery->reset(std::move(entries), context.embedding.size(), err)) return false;
     req.gallerySnapshot = gallery;
     const auto decisionMatches = [](const FaceInferOutcome& out, double threshold, bool accepted) {
-        rk_win::JsonValue json;
+        vf_core::JsonValue json;
         std::string parseErr;
-        if (!out.ok || !rk_win::parseJson(out.json, json, parseErr)) return false;
+        if (!out.ok || !vf_core::parseJson(out.json, json, parseErr)) return false;
         const auto* decision = json.find("decision");
         if (!decision || !decision->isObject()) return false;
         const auto* score = decision->find("bestScore");

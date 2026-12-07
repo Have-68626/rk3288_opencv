@@ -891,7 +891,7 @@ static bool writeCsv(const std::filesystem::path &path, std::uint64_t ts,
          "pre_mean_ms,pre_p50_ms,pre_p95_ms,infer_mean_ms,infer_p50_ms,infer_"
          "p95_ms,rss_before_bytes,rss_after_bytes,rss_peak_bytes\n";
   const std::string oclReason =
-      rk_accel::normalizeReasonCode("", oclRequested, oclEffective);
+      vf_accel::normalizeReasonCode("", oclRequested, oclEffective);
   const std::string oclEvidence =
       "haveOpenCL=" + std::to_string(haveOpenCL ? 1 : 0) + " device=" +
       oclDeviceName + " vendor=" + oclDeviceVendor + " type=" + oclDeviceType;
@@ -996,7 +996,7 @@ static bool writeJson(const std::filesystem::path &path, std::uint64_t ts,
   out << "\"opencl_have_opencl\":" << (haveOpenCL ? "true" : "false") << ",";
   out << "\"opencl_reason\":\""
       << jsonEscape(
-             rk_accel::normalizeReasonCode("", oclRequested, oclEffective))
+             vf_accel::normalizeReasonCode("", oclRequested, oclEffective))
       << "\",";
   out << "\"opencl_evidence\":\""
       << jsonEscape("haveOpenCL=" + std::to_string(haveOpenCL ? 1 : 0) +
@@ -1212,7 +1212,7 @@ int main(int argc, char **argv) {
             << " opencl_effective=" << (oclEffective ? "true" : "false")
             << " opencl_have_opencl=" << (haveOpenCL ? "true" : "false")
             << " opencl_reason="
-            << rk_accel::normalizeReasonCode("", oclRequested, oclEffective)
+            << vf_accel::normalizeReasonCode("", oclRequested, oclEffective)
             << " opencl_device_name=" << oclDeviceName
             << " opencl_device_vendor=" << oclDeviceVendor
             << " opencl_device_version=" << oclDeviceVersion

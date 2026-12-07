@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <cstdint>
 #include <optional>
 #include <string>

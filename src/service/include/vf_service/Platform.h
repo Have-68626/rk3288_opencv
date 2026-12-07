@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 // 最小平台层：路径、环境、宽窄字符串、原子替换、终止信号。

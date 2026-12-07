@@ -16,7 +16,7 @@
 #include "vf_service/LogRotation.h"
 #include "vf_service/StructuredLogger.h"
 
-#include "NativeLog.h"  // A10：通用日志身份掩码（rklog::maskSensitiveData）
+#include "NativeLog.h"  // A10：通用日志身份掩码（vflog::maskSensitiveData）
 
 #include <cstdint>
 #include <exception>
@@ -940,7 +940,7 @@ bool test_structured_logger_masks_person_id() {
     return true;
 }
 
-// D2 通用日志（rklog）身份掩码：maskSensitiveData 的**快速敏感键集合**与**匹配规则**都须覆盖
+// D2 通用日志（vflog）身份掩码：maskSensitiveData 的**快速敏感键集合**与**匹配规则**都须覆盖
 //   personId / person_id（裸键、JSON 键、大小写、与其它敏感字段混合）。NativeLog.cpp 已链接进
 //   win_unit_tests（见 cmake/windows.cmake）⇒ 可在此以行为断言验证，无需构建 core 目标。
 //   判别点：敏感键集合或正则未加 personId/person_id ⇒ 真实身份原样输出 ⇒ 红。
@@ -955,16 +955,16 @@ bool test_native_log_masks_person_id() {
         {"personId=test_person_006 token=abcdef123456", "test_person_006"},
     };
     for (const Case& c : cases) {
-        const std::string out = rklog::maskSensitiveData(c.in);
+        const std::string out = vflog::maskSensitiveData(c.in);
         if (out.find(c.mustNotContain) != std::string::npos) {
             std::cerr << "[native_mask_person_id] 通用日志泄漏身份原值（未被掩码）" << std::endl;
             return false;
         }
     }
     // 掩码确实发生（值经首2+***+尾2 掩码后仍可辨），而非整行丢弃。
-    if (rklog::maskSensitiveData("personId=test_person_001").find("***") == std::string::npos) return false;
+    if (vflog::maskSensitiveData("personId=test_person_001").find("***") == std::string::npos) return false;
     // 负对照：非身份词不得被误伤（词边界）。
-    if (rklog::maskSensitiveData("monkey=banana") != "monkey=banana") return false;
-    if (rklog::maskSensitiveData("person identifier=42") != "person identifier=42") return false;
+    if (vflog::maskSensitiveData("monkey=banana") != "monkey=banana") return false;
+    if (vflog::maskSensitiveData("person identifier=42") != "person identifier=42") return false;
     return true;
 }

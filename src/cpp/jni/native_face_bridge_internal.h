@@ -243,5 +243,4 @@ bool injectGalleryToEngine(const std::shared_ptr<GallerySlot>& slot, const std::
 
 }  // namespace vf_facebridge
 
-// M2-2c 兼容桥：tests/cpp 等本批范围外的消费者继续使用旧名 rk_facebridge（M2-3b 清理）。
-namespace rk_facebridge = vf_facebridge;
+// M2-2c 兼容桥：tests/cpp 等本批范围外的消费者继续使用旧名 vf_facebridge（M2-3b 清理）。

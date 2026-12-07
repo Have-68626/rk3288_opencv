@@ -108,7 +108,7 @@ def _is_member_qualified(tokens,index,source,starts):
     """`.open` / `->open` 不是裸调用；`Type::open(...)` 定义与包装类工厂也不是裸调用。
 
     `std::fopen` 与全局 `::open` 仍按裸调用计。命名空间限定调用（如
-    `rk_win::net::closeSocket(s)`）必须与 `void MppDecoder::open(...)` 的定义形态区分：
+    `vf_service::net::closeSocket(s)`）必须与 `void MppDecoder::open(...)` 的定义形态区分：
     看限定链左侧 token —— `return`/语句边界/`=` 赋值是调用，返回类型/类型名是定义。"""
     if index<=0:
         return False
@@ -127,7 +127,7 @@ def _is_member_qualified(tokens,index,source,starts):
     if start is None:
         return False  # 全局 `::open`
     if tokens[index-2] in WRAPPER_FAMILY:
-        return True   # rk_core::ScopedFd::open / SocketGuard::createTcp 等工厂
+        return True   # vf_core::ScopedFd::open / SocketGuard::createTcp 等工厂
     if tokens[start] in WRAPPER_FAMILY:
         return True   # SocketGuard::createTcp / ScopedFd::open 等工厂
     if tokens[start]=='std':

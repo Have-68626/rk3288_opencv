@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include "FaceInferPipelineData.h"
 #include "FaceInferencePipeline.h"
 #include "ThresholdPolicy.h"

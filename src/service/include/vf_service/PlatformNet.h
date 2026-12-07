@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 // 套接字兼容层：Windows Winsock 与 POSIX socket 的统一最小面。

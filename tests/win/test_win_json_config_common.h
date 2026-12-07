@@ -1,5 +1,5 @@
 #include "vf_service/WinJsonConfig.h"
-#include "vf_service/JsonLite.h"
+#include "JsonLite.h"
 #include "vf_service/JsonSchemaValidator.h"
 #include "vf_service/WinCrypto.h"  // A6：按既有加密格式构造 postUrl 加密对象（验证「先解密再校验」）
 

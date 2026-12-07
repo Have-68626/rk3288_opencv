@@ -15,7 +15,7 @@ namespace vf_service {
 // 若原样写入快照 hash，会让模型变更检测被静默绕过（空值既不匹配也无人感知）。
 // 统一以明确占位符 "(unavailable)" 替代空串，保证消费方总能拿到非空值、感知“模型不可用”。
 static std::string modelSha256OrUnavailable(const std::filesystem::path& p) {
-    const std::string sha = rk_wcfr::calculateSHA256(p);
+    const std::string sha = vf_core::calculateSHA256(p);
     return sha.empty() ? std::string("(unavailable)") : sha;
 }
 
@@ -26,16 +26,16 @@ BootstrapResult RuntimeBootstrap::build(const AppConfig& cfg) {
 }
 
 #if defined(RK_ENABLE_TEST_SEAMS)
-BootstrapResult RuntimeBootstrap::buildForTesting(const AppConfig& cfg, const rk_core::RealtimePipelineHooks& hooks) {
+BootstrapResult RuntimeBootstrap::buildForTesting(const AppConfig& cfg, const vf_core::RealtimePipelineHooks& hooks) {
     return buildInternal(cfg, &hooks);
 }
 #endif
 
-BootstrapResult RuntimeBootstrap::buildInternal(const AppConfig& cfg, const rk_core::RealtimePipelineHooks* hooks) {
+BootstrapResult RuntimeBootstrap::buildInternal(const AppConfig& cfg, const vf_core::RealtimePipelineHooks* hooks) {
     BootstrapResult result;
 
     if (!cfg.model.faceProfileDir.empty()) {
-        auto recognizer = std::make_unique<ProfileWinRecognizer>(hooks ? *hooks : rk_core::makeDefaultRealtimePipelineHooks());
+        auto recognizer = std::make_unique<ProfileWinRecognizer>(hooks ? *hooks : vf_core::makeDefaultRealtimePipelineHooks());
         std::string err;
         result.ok = recognizer->initialize(cfg.model.faceProfileDir, cfg.recognition.databasePath, err);
         const auto state = recognizer->snapshot();

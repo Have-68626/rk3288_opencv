@@ -40,7 +40,7 @@ import static org.junit.Assert.assertTrue;
  *       EXPECTED 收不了它，与注册表比对也够不着 —— 必须单独核对；</li>
  *   <li>{@link #boundaryGuardsAndDirectBufferChecksPresent()} —— 边界常量（dim=512、gallery 上限 1000）
  *       与 direct ByteBuffer 守卫存在；</li>
- *   <li>{@link #logCallsNeverReferenceTemplateOrEmbeddingIdentifiers()} —— 安全红线：任何 rklog
+ *   <li>{@link #logCallsNeverReferenceTemplateOrEmbeddingIdentifiers()} —— 安全红线：任何 vflog
  *       调用行都不得引用模板/embedding 向量标识符；</li>
  *   <li>{@link #loadProfileSemanticsAreValidateAndStageNotEffective()} —— loadProfile 语义必须是
  *       「校验并暂存」而非「已生效」；</li>
@@ -587,7 +587,7 @@ public class NativeFaceBridgeJniContractTest {
         int idx = 0;
         for (String line : cppSrc.split("\\r?\\n", -1)) {
             idx++;
-            if (!line.contains("rklog::log")) {
+            if (!line.contains("vflog::log")) {
                 continue;
             }
             String lower = line.toLowerCase();

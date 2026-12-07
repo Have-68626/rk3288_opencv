@@ -8,7 +8,7 @@ as_of=2026-12-07
 
 ## 背景
 
-本文档定义所有 C++ 子系统（Core Engine / Windows Service / Linux Service / Android JNI）必须遵守的 6 条架构规则。每条规则附带已有正例（positive example）、违规清单和自动化检查方法。Linux 服务与 Windows 服务共用同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码，平台差异由 `rk_win::platform`、`rk_win::net` 与相机工厂收敛，因此两者受同一套契约约束。
+本文档定义所有 C++ 子系统（Core Engine / Windows Service / Linux Service / Android JNI）必须遵守的 6 条架构规则。每条规则附带已有正例（positive example）、违规清单和自动化检查方法。Linux 服务与 Windows 服务共用同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码，平台差异由 `vf_service::platform`、`vf_service::net` 与相机工厂收敛，因此两者受同一套契约约束。
 
 ---
 
@@ -94,7 +94,7 @@ currentState.store(
 
 ### 适用场景
 
-- 预览窗口与代次由 `rk_jni::PreviewWindowHolder`（`src/cpp/include/PreviewWindowHolder.h`）单一持有：`reset()` / `clear()` 是**唯一**释放点，读方经 `acquire()` 取得带 +1 引用的 `ScopedWindowRef`（窗口在渲染期间被替换也不会悬空）。全局持有者定义在 `src/cpp/native-lib.cpp`（注入 `ANativeWindow_acquire/release`），`src/cpp/jni/preview.cpp` 的 Set/Get 路径全部经它；宿主测试用计数替身验证引用计数与代次语义（M1-3，2026-12-06）
+- 预览窗口与代次由 `vf_jni::PreviewWindowHolder`（`src/cpp/include/PreviewWindowHolder.h`）单一持有：`reset()` / `clear()` 是**唯一**释放点，读方经 `acquire()` 取得带 +1 引用的 `ScopedWindowRef`（窗口在渲染期间被替换也不会悬空）。全局持有者定义在 `src/cpp/native-lib.cpp`（注入 `ANativeWindow_acquire/release`），`src/cpp/jni/preview.cpp` 的 Set/Get 路径全部经它；宿主测试用计数替身验证引用计数与代次语义（M1-3，2026-12-06）
 - `Engine::currentTracks_` 已演进为 `std::shared_ptr<const std::vector<TrackView>>` 不可变快照：写端持 `tracksMu_` 后经 C++17 自由函数 `std::atomic_store`/`std::atomic_load` 整体替换，读端无需取锁（C++20 的 `std::atomic<std::shared_ptr<T>>` 不可用，本项目为 C++17）
 
 ---
@@ -157,13 +157,13 @@ std::unique_ptr<IRecognizer> CreateArcFaceRecognizer(const RecognizerConfig&);
 
 ### 规则
 
-`src/cpp/` 是核心层，**不得反向 `#include` 服务层头**（当前服务层头为 `src/service/include/vf_service/` 下的 `vf_service/...`）。平台相关的 OpenCV 检测/特征提取实现下沉到 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`（命名空间 `rk_core::internal`），服务层头退化为兼容包装（继承或类型别名），核心适配器只包含核心接口与 internal 头。
+`src/cpp/` 是核心层，**不得反向 `#include` 服务层头**（当前服务层头为 `src/service/include/vf_service/` 下的 `vf_service/...`）。平台相关的 OpenCV 检测/特征提取实现下沉到 `src/cpp/include/internal/` 与 `src/cpp/src/internal/`（命名空间 `vf_core::internal`），服务层头退化为兼容包装（继承或类型别名），核心适配器只包含核心接口与 internal 头。
 
 ### 已有正例
 
-- `rk_core::internal::CascadeDetectorCore`、`rk_core::internal::DnnSsdDetectorCore`、`rk_core::internal::LbphEmbedderCore` 承载平台无关实现；
+- `vf_core::internal::CascadeDetectorCore`、`vf_core::internal::DnnSsdDetectorCore`、`vf_core::internal::LbphEmbedderCore` 承载平台无关实现；
 - `src/cpp/include/adapters/CascadeAdapter.h`、`DnnSsdAdapter.h`、`LbphAdapter.h` 仅包含 `FaceDetector.h` / `Embedder.h` 与 `internal/*`；
-- `rk_win::FaceDetector`、`rk_win::DnnSsdFaceDetector`、`rk_win::LbphEmbedder` 为薄继承包装，服务层签名不变。
+- `vf_service::FaceDetector`、`vf_service::DnnSsdFaceDetector`、`vf_service::LbphEmbedder` 为薄继承包装，服务层签名不变。
 
 ### 自动检查
 

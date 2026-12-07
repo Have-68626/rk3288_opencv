@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <jni.h>
 #include <memory>
 #include <mutex>
