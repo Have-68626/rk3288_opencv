@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # 人员注册与权限系统顶层设计（Win + Android 双端）

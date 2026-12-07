@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # Claude Code 权限自动审批：诊断、机制与方案

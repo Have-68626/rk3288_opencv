@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # 模型存储与消费者
@@ -36,6 +36,6 @@ rk3288_light与arm64_accuracy使用各自表项，不根据profile名称推断�
 - 新转换在cache/model-conversion内使用明确模型族和本次标识；量化输入保持唯一同stem配对，不覆盖正式消费目录。
 - 消费者优先读取明确profile/配置，不通过“发现哪个文件夹就启用哪个模型”扩张能力。
 - 先在独立输出验证父图、节点、ABI、预处理、四文件摘要和templateSpaceId，再单独批准切换正式消费件；本页登记不替代该批准。
-- 历史asset-paths记录当时移动，不追加本轮未实际移动的条目；新用途视图由本页维护。正式模型、校准集、父图和发行包保留原位；旧cache转换中间件按[专批退出记录](../audits/2026-10-19-legacy-build-retirement-result.md)处理，不能再以历史映射推定本机副本仍存在。
+- 历史asset-paths记录当时移动，不追加本轮未实际移动的条目；新用途视图由本页维护。正式模型、校准集、父图和发行包保留原位；旧cache转换中间件按[专批退出记录](../audits/archive/2026-10-19-legacy-build-retirement-result.md)处理，不能再以历史映射推定本机副本仍存在。
 
 校验命令从仓库根执行：`python scripts/verify_face_models.py`。模型身份报告仅留本机cache/reports/face-models，不把该缓存作为正式说明的稳定引用；不运行校准图片或真实精度任务。

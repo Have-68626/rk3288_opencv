@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-10-18
+as_of=2026-12-07
 -->
 
 # Android 层架构文档

@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-12-03
 -->
 
 # 缓存可复用工具并入项目方案
 
-> 用户已批准实施任务1–3，按 `superpowers:executing-plans` 顺序执行；任务4与清理未获批准。不得自动提交或推送。使用方式见[工具指南](../guides/android-validation-tools.md)。
+> 用户已批准实施任务1–3，按 `superpowers:executing-plans` 顺序执行；任务4与清理未获批准。不得自动提交或推送。使用方式见[工具指南](../../guides/android-validation-tools.md)。
 
 **目标**：从已验证缓存提取可长期维护的构建、静态校验与只读采样工具，排除一次性调试入口。
 
@@ -14,9 +14,9 @@ as_of=2026-12-03
 
 **技术栈**：沿用Python标准库、PowerShell、已有ADB/Android SDK/NDK/Java及FFmpegKit构建链；不引入新运行时依赖。WSL仅为Android交叉编译宿主，不新增Linux目标平台或Linux验收要求。
 
-**依据**：[缓存盘点](../audits/archive/2026-10-17-cache-inventory.md)、[实测反馈](../audits/2026-10-17-rk3288-runtime-feedback.md)、[FFmpegKit构建记录](2026-10-16-ffmpeg-kit-build.md)。整理后再执行[独立清理方案](2026-10-17-cache-cleanup.md)，两者可分别审批。
+**依据**：[缓存盘点](../../audits/archive/2026-10-17-cache-inventory.md)、[实测反馈](../../audits/archive/2026-10-17-rk3288-runtime-feedback.md)、[FFmpegKit构建记录](2026-10-16-ffmpeg-kit-build.md)。整理后再执行[独立清理方案](2026-10-17-cache-cleanup.md)，两者可分别审批。
 
-当前操作统一见[验证工具](../guides/android-validation-tools.md)、[FFmpegKit重建工具](../../scripts/ffmpegkit/README.md)和[存储布局](../guides/repository-storage-layout.md)。本页保留迁入取舍、来源映射和未勾选的交付/验收条件；任务5未完成前不能按已迁入推定缓存原件可删。
+当前操作统一见[验证工具](../../guides/android-validation-tools.md)、[FFmpegKit重建工具](../../../scripts/ffmpegkit/README.md)和[存储布局](../../guides/repository-storage-layout.md)。本页保留迁入取舍、来源映射和未勾选的交付/验收条件；任务5未完成前不能按已迁入推定缓存原件可删。
 
 ## 决策与边界
 
@@ -123,7 +123,7 @@ as_of=2026-12-03
 
 ## 待确认范围
 
-上一轮仅实施任务1–3。任务4已由[2026-10-18存储整理](archive/2026-10-18-storage-reorganization.md)承接：Java源码重建、双ABI原生构建、26库静态检查与独立候选AAR组装通过，见[执行报告](../audits/archive/2026-10-18-storage-reorganization-result.md)。上方含“组装APK”的复合项仍未勾选：新消费APK集成和设备验收不在本轮范围，不能套用旧APK结论。任务5的正式提交、完整历史证据归档与原件退出仍按各自确认边界执行；旧来源ZIP、镜像和唯一证据继续保留。
+上一轮仅实施任务1–3。任务4已由[2026-10-18存储整理](2026-10-18-storage-reorganization.md)承接：Java源码重建、双ABI原生构建、26库静态检查与独立候选AAR组装通过，见[执行报告](../../audits/archive/2026-10-18-storage-reorganization-result.md)。上方含“组装APK”的复合项仍未勾选：新消费APK集成和设备验收不在本轮范围，不能套用旧APK结论。任务5的正式提交、完整历史证据归档与原件退出仍按各自确认边界执行；旧来源ZIP、镜像和唯一证据继续保留。
 
 ## 本轮实现裁定与验证
 

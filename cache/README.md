@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-19
+as_of=2026-12-07
 -->
 
 # `cache/` —— 本项目本地可复用产物根目录
@@ -87,7 +87,7 @@ cmake -S . -B cache/builds/gtest -G "Visual Studio 17 2022" -A x64 \
 - 批量删除前逐项报告绝对路径、逻辑大小、风险和恢复方法，取得确认后再执行；检查路径留在仓库缓存内，不跟随重解析点。
 - 本目录有pytest链接、Windows路径安全测试链接等，不递归进入链接目标。逻辑文件大小不等于实际磁盘可回收空间。
 
-2026-10-19用户已单独批准按冻结清单退出旧构建、原始日志、唯一历史证据、旧Cypress副本及回滚ZIP，不再为该批历史内容保留备份；该授权不扩大到后续新产物或整个cache。执行与验收见[旧构建与历史缓存退出](../docs/audits/2026-10-19-legacy-build-retirement-result.md)。上面的默认保留要求不撤销这次明确批准。
+2026-10-19用户已单独批准按冻结清单退出旧构建、原始日志、唯一历史证据、旧Cypress副本及回滚ZIP，不再为该批历史内容保留备份；该授权不扩大到后续新产物或整个cache。执行与验收见[旧构建与历史缓存退出](../docs/audits/archive/2026-10-19-legacy-build-retirement-result.md)。上面的默认保留要求不撤销这次明确批准。
 
 本轮必要输入改存：`dependency-sources/ffmpegkit-6.0-lts/`为独立固定Git镜像及宿主路径映射，`dependency-sources/smart-exception/0.2.1/`为两份源码JAR和许可，`tools/android-ndk/android-ndk-r25c-linux.zip`为NDK25离线包，`tools/android-layout/{real,mock}-output.gradle`为隔离构建配置。消费AAR仍在`app/libs/ffmpeg-kit.aar`，不随历史缓存退出。
 

@@ -8,7 +8,7 @@ as_of=2026-10-19
 
 ## 结论与边界
 
-已按[目录审计](archive/2026-10-19-directory-organization-audit.md)的R01—R06及[实施计划](../plans/2026-10-19-directory-optimization.md)完成本轮目录改造。两份核心补丁和三个旧件退出均获用户确认；未提交、推送、合并或操作实机。构建来自当前含未提交改动的工作区，不是纯净HEAD的发行包。
+已按[目录审计](2026-10-19-directory-organization-audit.md)的R01—R06及[实施计划](../../plans/archive/2026-10-19-directory-optimization.md)完成本轮目录改造。两份核心补丁和三个旧件退出均获用户确认；未提交、推送、合并或操作实机。构建来自当前含未提交改动的工作区，不是纯净HEAD的发行包。
 
 Windows完整重建14个目标，最终CTest筛选5/5通过；Android真实双ABI与独立mock通道均完成构建、单测、lint及APK无内置模型检查；Web全量检查和现有覆盖率门槛通过。完整Python工具回归187项通过。**全量本地CI尚未全部通过**：文档与Node被其他会话基准文档阻断，详见下表；不能用前轮通过记录替代。
 
@@ -22,7 +22,7 @@ Windows完整重建14个目标，最终CTest筛选5/5通过；Android真实双AB
 | R02输出边界 | Host报告进入cache/reports/opencv-host，测试集进入test-set01，模型校验默认进入face-models | 外部cwd行为回归、真实默认模型校验、真实CLI合成输出 |
 | R03测试入口 | app/README明确tests/unit/java；退出不参与收集的DummyTest，保留sourceSets | Gradle实际只打印tests/unit/java；真实及mock各33份JUnit、401项测试，均零失败/零跳过 |
 | R04历史身份 | CivetWeb账本登记根副本到规范快照的SHA映射，根副本和历史审计正文保留 | 原始字节摘要相等；账本/文档回归 |
-| R05模型用途 | 新增[模型存储与消费者](../guides/model-storage-and-consumers.md)，区分父图、中间件、校准集与消费件 | Android两profile共8个源件身份校验通过；源表/manifest相关回归 |
+| R05模型用途 | 新增[模型存储与消费者](../../guides/model-storage-and-consumers.md)，区分父图、中间件、校准集与消费件 | Android两profile共8个源件身份校验通过；源表/manifest相关回归 |
 | R06工具归属 | 校准CPP迁入src/cpp/tools，8组公共参数迁入tests/fixtures/opencv；补scripts、app及OpenCV桩说明 | 新CPP实际编译并通过letterbox/合成量化回归；新CSV真实grid执行8组，每组eval=1 |
 
 批处理同时修复了路径迁移暴露的NDK块内标签解析、配置失败继续执行、SUMMARY掩盖失败和manifest空格拆参。Android preset与三个入口去掉不完整的5模块覆盖，复用项目15模块链接契约。没有全局改名、整体移动Java源码或改动CI临时目录契约。
@@ -62,7 +62,7 @@ Windows完整重建14个目标，最终CTest筛选5/5通过；Android真实双AB
 2. 首轮Node作业清理回归与本会话E2E争用5173端口，205/206；E2E结束后串行复跑206/206。后续独立复跑又被新基准文档阻断，用户指定由所属会话修订，不弱化门禁。
 3. 初次完整Python为183通过/4失败，CTest为1通过/4失败。原生最小探针对外部临时目录的CreateFileW返回错误码5，std文件打开errno13；同一探针在仓内可写。仅为测试进程设置仓内TEMP/TMP及pytest --basetemp后，完整Python187/187、CTest5/5通过。不修改系统ACL、生产工具或断言。
 
-[构建与测试](../guides/build-and-test.md)已补NCNN_DIR平台边界及本机可写临时目录前提。包装脚本行为使用真实cmd与原生命令替身；真实CLI另用纯合成空白图执行8组参数，不能把这些结果当作真人精度或性能验收。完整数据库性能基准、私有数据量化、实机及Linux参考编译未执行。
+[构建与测试](../../guides/build-and-test.md)已补NCNN_DIR平台边界及本机可写临时目录前提。包装脚本行为使用真实cmd与原生命令替身；真实CLI另用纯合成空白图执行8组参数，不能把这些结果当作真人精度或性能验收。完整数据库性能基准、私有数据量化、实机及Linux参考编译未执行。
 
 ## 可复用内容与落点
 

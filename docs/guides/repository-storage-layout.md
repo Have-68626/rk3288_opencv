@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-10-19
+as_of=2026-12-07
 -->
 
 # 仓库存储布局
@@ -28,7 +28,7 @@ as_of=2026-10-19
 | 当前知识图谱 | `graphify-out/` | 当前图、标签、manifest、反思及语义缓存留址 |
 | 历史图谱归档 | `cache/reports/graphify/` | ZIP保留原路径，逐项SHA与CRC验证后退出展开副本 |
 
-旧cache混合目录通常保留原名以兼容历史证据和盘符绑定；退出前先检查工具、输入和现行消费者。2026-10-19用户明确批准冻结批次中的历史日志、唯一证据和旧备份无备份退出，该次授权及验收见[执行记录](../audits/2026-10-19-legacy-build-retirement-result.md)，不扩大到未列入清单的内容。正式Cypress使用`D:/ProgramData/CypressCache`，已验证的旧仓内副本可退出，web/node_modules内缓存未纳入。外部SDK/NDK/OpenCV直接引用配置位置，不复制整套进项目。
+旧cache混合目录通常保留原名以兼容历史证据和盘符绑定；退出前先检查工具、输入和现行消费者。2026-10-19用户明确批准冻结批次中的历史日志、唯一证据和旧备份无备份退出，该次授权及验收见[执行记录](../audits/archive/2026-10-19-legacy-build-retirement-result.md)，不扩大到未列入清单的内容。正式Cypress使用`D:/ProgramData/CypressCache`，已验证的旧仓内副本可退出，web/node_modules内缓存未纳入。外部SDK/NDK/OpenCV直接引用配置位置，不复制整套进项目。
 
 FFmpegKit固定依赖裸镜像改存`cache/dependency-sources/ffmpegkit-6.0-lts/`，smart-exception源码与许可改存`cache/dependency-sources/smart-exception/0.2.1/`，NDK25离线包改存`cache/tools/android-ndk/`；具体宿主映射及锁定契约见[重建工具](../../scripts/ffmpegkit/README.md)。Android隔离构建配置放`cache/tools/android-layout/`，不能依赖已退出的旧reports目录。
 

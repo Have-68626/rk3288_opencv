@@ -1,6 +1,6 @@
 <!-- DOCSYNC_DOC
 type=design
-status=living
+status=snapshot
 as_of=2026-11-06
 -->
 

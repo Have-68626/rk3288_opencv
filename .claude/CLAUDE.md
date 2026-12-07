@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-09-15
+as_of=2026-12-07
 -->
 
 # graphify

@@ -238,6 +238,28 @@ test("extractHeadUpdateTime 只扫前 60 行，无日期时返回 null", () => {
   assert.equal(extractHeadUpdateTime("# 标题\n\n正文\n"), null);
 });
 
+// ── DOCSYNC_DOC as_of：元数据基准日（3A 治本） ────────────────────────────
+
+test("extractHeadUpdateTimeRecognizesDocSyncAsOf", () => {
+  // 仅含 DOCSYNC_DOC 元数据 as_of 且无中文更新标签的文档 → 取 as_of 的 UTC 基准
+  const md = "<!-- DOCSYNC_DOC\ntype=design\nstatus=living\nas_of=2026-12-06\n-->\n\n# T\n";
+  assert.equal(extractHeadUpdateTime(md), Date.UTC(2026, 11, 6) / 1000);
+});
+
+test("extractHeadUpdateTimePreservesChineseDateLabelAndRejectsInvalidAsOf", () => {
+  // 既有中文标签优先于 DOCSYNC_DOC as_of
+  const both = "<!-- DOCSYNC_DOC\ntype=design\nstatus=living\nas_of=2026-12-01\n-->\n\n更新日期: 2026-12-05\n";
+  assert.equal(extractHeadUpdateTime(both), Date.UTC(2026, 11, 5) / 1000);
+  // 非法日历日期不得放行
+  const invalid = "<!-- DOCSYNC_DOC\ntype=design\nstatus=living\nas_of=2026-13-45\n-->\n";
+  assert.equal(extractHeadUpdateTime(invalid), null);
+  const rollover = "<!-- DOCSYNC_DOC\ntype=design\nstatus=living\nas_of=2026-02-31\n-->\n";
+  assert.equal(extractHeadUpdateTime(rollover), null);
+  // 正文（元数据块之外）出现的 as_of= 不算
+  const bodyOnly = "# 标题\n\n配置示例：`as_of=2026-12-01`\n";
+  assert.equal(extractHeadUpdateTime(bodyOnly), null);
+});
+
 // ── 滞后判定：基准、阈值边界 ──────────────────────────────────────────────
 
 test("computeLagDays 对缺失基准或时间戳返回 null 而非 NaN", () => {

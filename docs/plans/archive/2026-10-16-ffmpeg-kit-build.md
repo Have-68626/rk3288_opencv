@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-10-18
 -->
 
 # FFmpegKit Android 本地源码构建
 
-用户明确选择沿用现有 `libx264` 调用，启用 GPL，编译 ARMv7 与 ARM64。本机已完成 AAR 及 APK 集成验证；构建说明和来源登记已纳入本地提交 `c1dbd95`，AAR 本身不入库。该构建轮未连接设备或执行推流；后续双机实测已执行，当前结果见[实测反馈](../audits/2026-10-17-rk3288-runtime-feedback.md)。
+用户明确选择沿用现有 `libx264` 调用，启用 GPL，编译 ARMv7 与 ARM64。本机已完成 AAR 及 APK 集成验证；构建说明和来源登记已纳入本地提交 `c1dbd95`，AAR 本身不入库。该构建轮未连接设备或执行推流；后续双机实测已执行，当前结果见[实测反馈](../../audits/archive/2026-10-17-rk3288-runtime-feedback.md)。
 
 ## 用途、安装位置与保留要求
 
@@ -31,9 +31,9 @@ if ((Get-FileHash -LiteralPath $aarTarget -Algorithm SHA256).Hash.ToLowerInvaria
 }
 ```
 
-暂时保留消费位置和缓存副本、原始源码ZIP、构建输入清单及适配/打包脚本；没有独立备份前，不按普通临时文件清理。缓存分类见[本地缓存盘点](../audits/archive/2026-10-17-cache-inventory.md)。文档已入库，AAR仍为本地产物；真机验收状态以下方记录为准。
+暂时保留消费位置和缓存副本、原始源码ZIP、构建输入清单及适配/打包脚本；没有独立备份前，不按普通临时文件清理。缓存分类见[本地缓存盘点](../../audits/archive/2026-10-17-cache-inventory.md)。文档已入库，AAR仍为本地产物；真机验收状态以下方记录为准。
 
-用户已选择局域网验证：本机接收、RK3288推送。历史设备地址和TCP ADB方式已在[设备验收清单](../guides/rk3288-device-acceptance.md)确认文档出处；后续已按机A、机B顺序完成推流功能分段，结果与未通过项见[局域网验收计划](2026-10-17-rtmp-lan-validation.md)，不据历史地址推断设备此刻在线。实际相机链须使用真实核心JNI包，不能用下方桩APK替代。
+用户已选择局域网验证：本机接收、RK3288推送。历史设备地址和TCP ADB方式已在[设备验收清单](../../guides/rk3288-device-acceptance.md)确认文档出处；后续已按机A、机B顺序完成推流功能分段，结果与未通过项见[局域网验收计划](2026-10-17-rtmp-lan-validation.md)，不据历史地址推断设备此刻在线。实际相机链须使用真实核心JNI包，不能用下方桩APK替代。
 
 ## 输入与产物
 
@@ -58,7 +58,7 @@ WSL原生工作目录为 `/var/tmp/rk3288-ffmpeg-kit-20261016`；结果与脱敏
 
 ## 构建适配与命令
 
-下文为原消费件构建记录；当前可复用准备/编译/打包接口以[正式工具README](../../scripts/ffmpegkit/README.md)为准。来源和消费件状态由[供应链账本](../security/supply-chain-ledger.md)维护，不用原命令直接覆盖后续候选。
+下文为原消费件构建记录；当前可复用准备/编译/打包接口以[正式工具README](../../../scripts/ffmpegkit/README.md)为准。来源和消费件状态由[供应链账本](../../security/supply-chain-ledger.md)维护，不用原命令直接覆盖后续候选。
 
 仅在缓存源码适配：禁用完整环境变量转储；ZIP构建标签使用已知哈希；限制6路编译；cpu-features添加 `-DBUILD_TESTING=OFF`，不下载无法在宿主执行的Android交叉测试；旧LTS JNI的 `MY_ARM_NEON := false` 改为true以满足NDK r25及本项目NEON要求。生产Gradle/CMake和Java推流调用未改。
 

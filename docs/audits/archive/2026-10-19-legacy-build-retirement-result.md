@@ -73,4 +73,4 @@ Cypress启动器本次重新创建cache/web-e2e，按既有逻辑归档上一轮
 
 按用户明确授权，本批历史原始日志、唯一实测材料、未入库检查点、旧APK/二进制及旧回滚ZIP不另备份；删除后不能恢复原始正文或历史二进制身份。正式报告与SHA摘要不能替代这些原件。已入Git内容仍可回读，必要输入可支持当前构建重建，但不承诺恢复历史字节。
 
-此前快照中的“保留”与“可从ZIP恢复”描述的是当时状态；本次退出以本页最终执行结果为准，不改写旧验收数字和失败结论。当前规则入口见[存储布局](../guides/repository-storage-layout.md)、[模型消费者](../guides/model-storage-and-consumers.md)及[FFmpegKit重建工具](../../scripts/ffmpegkit/README.md)。
+此前快照中的“保留”与“可从ZIP恢复”描述的是当时状态；本次退出以本页最终执行结果为准，不改写旧验收数字和失败结论。当前规则入口见[存储布局](../../guides/repository-storage-layout.md)、[模型消费者](../../guides/model-storage-and-consumers.md)及[FFmpegKit重建工具](../../../scripts/ffmpegkit/README.md)。

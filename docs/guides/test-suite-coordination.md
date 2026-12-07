@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-06
+as_of=2026-12-07
 -->
 
 # 本地测试套件统筹
 
-统一入口为 `scripts/run-test-suites.py`，在Windows宿主使用Python 3.10+。本工具复用现有命令，不代替远端CI，不自动访问设备、私有媒体或推流；完整范围见[设计](../specs/2026-10-20-test-suite-coordination-design.md)。
+统一入口为 `scripts/run-test-suites.py`，在Windows宿主使用Python 3.10+。本工具复用现有命令，不代替远端CI，不自动访问设备、私有媒体或推流；完整范围见[设计](../specs/archive/2026-10-20-test-suite-coordination-design.md)。
 
 ## 先查看计划
 

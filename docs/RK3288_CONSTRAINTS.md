@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-09-18
+as_of=2026-12-07
 -->
 
 # RK3288 目标设备画像与约束清单

@@ -53,8 +53,8 @@ Batch 5 (测试覆盖) ────────── 依赖 Batch 2 + Batch 3
 ```markdown
 ## 项目治理计划
 
-> 基于 2026-07-04 全项目审计报告 ([AUDIT_REPORT.md](AUDIT_REPORT.md))，按模块分批次渐进治理。
-> 设计文档: [governance-plan-design.md](docs/specs/2026-07-04-governance-plan-design.md)
+> 基于 2026-07-04 全项目审计报告 ([../../audits/archive/../../audits/archive/AUDIT_REPORT.md](AUDIT_REPORT.md))，按模块分批次渐进治理。
+> 设计文档: [governance-plan-design.md](../../specs/archive/2026-07-04-governance-plan-design.md)
 
 ### 进度总览
 
