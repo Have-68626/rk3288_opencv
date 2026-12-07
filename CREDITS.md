@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-07
+as_of=2026-12-08
 -->
 
 # 致谢与许可证（CREDITS）

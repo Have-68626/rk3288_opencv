@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-07
+as_of=2026-12-08
 -->
 
 # RK3288 机器视觉引擎
