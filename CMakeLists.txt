@@ -66,8 +66,16 @@ option(RK_NCNN_FETCHCONTENT "当 ncnn 未安装时，允许通过 FetchContent �
 set(RK_NCNN_GIT_REPOSITORY "https://github.com/Tencent/ncnn.git" CACHE STRING "ncnn 仓库地址（仅 FetchContent 时使用）")
 set(RK_NCNN_GIT_TAG "e956fbf9bd97fe945df35d736747dc816f8b5f42" CACHE STRING "ncnn 20260113 官方提交（仅 FetchContent 时使用）")
 
-option(RK_ENABLE_MPP "启用 RK MPP 硬解码加速（默认开启，缺失依赖时自动回退为占位实现）" ON)
-option(RK_ENABLE_QUALCOMM "启用 Qualcomm SDK 推理加速（默认开启，缺失依赖时自动回退为占位实现）" ON)
+# M2-4：MPP / Qualcomm SNPE 属纯可选平台插件单元——仅在目标平台（Android / ARM）
+# 默认探测；宿主机 x86/x64 默认 OFF，避免非目标平台也默认寻找依赖并输出误导性告警。
+# 显式 -DRK_ENABLE_MPP=ON / -DVF_ENABLE_MPP=ON（或 Qualcomm 对应项）仍可覆盖。
+if(ANDROID OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|arm64|ARM)")
+    set(_vf_platform_accel_default ON)
+else()
+    set(_vf_platform_accel_default OFF)
+endif()
+option(RK_ENABLE_MPP "启用 RK MPP 硬解码加速（默认仅目标平台开启，缺失依赖时自动回退为占位实现）" ${_vf_platform_accel_default})
+option(RK_ENABLE_QUALCOMM "启用 Qualcomm SDK 推理加速（默认仅目标平台开启，缺失依赖时自动回退为占位实现）" ${_vf_platform_accel_default})
 
 option(RK_SKIP_OPENCV "跳过 OpenCV 构建（仅可用于不依赖 OpenCV 的目标，如 core_unit_tests）" OFF)
 option(RK_BUILD_CORE_UNIT_TESTS "Build core unit tests" ON)
@@ -379,6 +387,7 @@ if(NOT ANDROID)
         "tests/cpp/test_scrfd_ncnn_adapter.cpp"
         "tests/cpp/test_frame_transform.cpp"
         "tests/cpp/test_platform.cpp"
+        "tests/cpp/test_inference_backend_registry.cpp"
         "tests/cpp/test_camera_format_enumeration.cpp"
         "tests/cpp/test_scoped_handles.cpp"
         "src/cpp/src/JsonLite.cpp"

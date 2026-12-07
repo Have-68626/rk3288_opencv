@@ -1,5 +1,6 @@
 #include "ArcFaceAdapter.h"
 
+#include "InferenceBackendRegistry.h"
 #include "NativeLog.h"
 
 using namespace vf_core;
@@ -23,6 +24,42 @@ ArcFaceAdapter::~ArcFaceAdapter() = default;
 void ArcFaceAdapter::configure(const ArcFaceEmbedderConfig& cfg) {
     cfg_ = cfg;
     configured_ = true;
+}
+
+bool ArcFaceAdapter::configure(const EmbedderBackendOptions& options, std::string& err) {
+    // 以构造期默认（scale/mean/swapRB/版本）为基底，只覆盖后端与装配字段，
+    // 与旧 dynamic_cast 分支逐字段等价。
+    ArcFaceEmbedderConfig cfg = cfg_;
+    cfg.inputW = options.inputW;
+    cfg.inputH = options.inputH;
+    cfg.modelVersion = options.modelVersion;
+    cfg.preprocessVersion = options.preprocessVersion;
+    cfg.opencvModel = options.modelPath;
+    cfg.opencvConfig = options.configPath;
+    cfg.opencvFramework = options.framework;
+    cfg.opencvOutput = options.outputName;
+    cfg.opencvInput = options.inputName;
+
+    const std::string backend = normalizeBackendKey(options.backend);
+    if (backend == "opencv_dnn") {
+        cfg.backend = ArcFaceEmbedderConfig::BackendType::OpenCvDnn;
+    } else if (backend == "ncnn") {
+        cfg.backend = ArcFaceEmbedderConfig::BackendType::Ncnn;
+        cfg.ncnnParam = options.ncnnParam.empty() ? options.modelPath : options.ncnnParam;
+        cfg.ncnnBin = options.ncnnBin;
+        cfg.ncnnInput = options.ncnnInput;
+        cfg.ncnnOutput = options.ncnnOutput;
+        cfg.ncnnThreads = options.ncnnThreads;
+        cfg.ncnnLightmode = options.ncnnLightmode;
+    } else if (backend == "qualcomm") {
+        cfg.backend = ArcFaceEmbedderConfig::BackendType::Qualcomm;
+        cfg.qualcommModel = options.modelPath;
+    } else {
+        err = "arc_backend_unsupported: " + options.backend;
+        return false;
+    }
+    configure(cfg);
+    return true;
 }
 
 bool ArcFaceAdapter::load(const std::string& modelPath, std::string& err) {

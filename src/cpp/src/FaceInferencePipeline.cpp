@@ -30,11 +30,10 @@ using namespace vf_core;
 #include "FaceInferPipelineData.h"
 #include "FaceInferStages.h"
 #include "FaceProfileRequest.h"
+#include "InferenceBackendRegistry.h"
 #include "ModelRegistry.h"
 #include "NcnnPrecisionGuard.h"
-#include "adapters/ArcFaceAdapter.h"
 #include "adapters/ScrfdNcnnAdapter.h"
-#include "adapters/YoloFaceAdapter.h"
 #endif
 
 namespace {
@@ -260,6 +259,8 @@ FaceInferOutcome runFaceInferOnce(const FaceInferRequest& reqIn) {
                 ModelRegistry::ensureBuiltinRegistered();
                 std::unique_ptr<FaceDetector> det;
                 std::string assembleErr;
+                // scrfd 分支在内部完成 configFromProfile + load；其它分支在分支后统一 load。
+                bool detectorLoadedByBranch = false;
 
                 if (req.detectorId == "scrfd_0.5gf") {
                     // 无 profile 的真实 SCRFD 不能猜 distance/anchor/节点 ⇒ 明确失败。
@@ -277,68 +278,79 @@ FaceInferOutcome runFaceInferOnce(const FaceInferRequest& reqIn) {
                             if (!det->load(req.yoloModelPath, loadErr)) {
                                 assembleErr = loadErr.empty() ? "scrfd_load_failed" : loadErr;
                                 det.reset();
+                            } else {
+                                detectorLoadedByBranch = true;
                             }
                         }
                     }
-                } else {
-                    // yolo_face 及其它已注册 ID：经注册表按 ID 取适配器（未知 ID ⇒ 明确失败）。
+                } else if (req.detectorId == "yolo_face" || req.detectorId == "yolo_face_int8") {
+                    // M2-4：优先经 ModelRegistry 按 ID 取适配器（保留 reload/自定义工厂接缝），
+                    // 后端配置走虚接口（不再 dynamic_cast，兼容 -fno-rtti）；配置层不认识的后端
+                    // 若已注册为 InferenceBackendRegistry 提供方，则改由注册表创建——自定义后端
+                    // 无需改动本函数即可装配。
+                    DetectorBackendOptions opts;
+                    opts.backend = req.yoloBackend;
+                    opts.detectorId = req.detectorId;
+                    opts.modelPath = req.yoloModelPath;
+                    opts.configPath = req.yoloConfigPath;
+                    opts.framework = req.yoloFramework;
+                    opts.outputName = req.yoloOutputName;
+                    opts.inputW = req.yoloInputW;
+                    opts.inputH = req.yoloInputH;
+                    opts.scoreThreshold = req.yoloScoreThreshold;
+                    opts.nmsIouThreshold = req.yoloNmsIouThreshold;
+                    opts.enableKeypoints5 = req.yoloEnableKeypoints5;
+                    opts.letterbox = req.yoloLetterbox;
+                    opts.swapRB = req.yoloSwapRB;
+                    opts.scale = req.yoloScale;
+                    opts.meanB = req.yoloMeanB;
+                    opts.meanG = req.yoloMeanG;
+                    opts.meanR = req.yoloMeanR;
+                    opts.opencvBackend = req.yoloOpenCvBackend;
+                    opts.opencvTarget = req.yoloOpenCvTarget;
+                    opts.ncnnParam = req.yoloNcnnParam;
+                    opts.ncnnBin = req.yoloNcnnBin;
+                    opts.ncnnInput = req.yoloNcnnInput;
+                    opts.ncnnOutput = req.yoloNcnnOutput;
+                    opts.ncnnThreads = req.yoloNcnnThreads;
+                    opts.ncnnLightmode = req.yoloNcnnLightmode;
+
                     std::string crErr;
                     det = ModelRegistry::instance().createDetector(req.detectorId, &crErr);
                     if (!det) {
                         assembleErr = crErr.empty() ? ("detector_not_found: " + req.detectorId) : crErr;
                     } else {
-                        // YoloFaceAdapter：按后端名显式配置（不按扩展名猜后端）。
-                        if (auto* yolo = dynamic_cast<YoloFaceAdapter*>(det.get())) {
-                            const std::string& be = req.yoloBackend;
-                            YoloFaceOptions opt;
-                            opt.inputW = req.yoloInputW;
-                            opt.inputH = req.yoloInputH;
-                            opt.scoreThreshold = req.yoloScoreThreshold;
-                            opt.nmsIouThreshold = req.yoloNmsIouThreshold;
-                            opt.enableKeypoints5 = req.yoloEnableKeypoints5;
-                            opt.letterbox = req.yoloLetterbox;
-                            opt.swapRB = req.yoloSwapRB;
-                            opt.scale = req.yoloScale;
-                            opt.meanB = req.yoloMeanB;
-                            opt.meanG = req.yoloMeanG;
-                            opt.meanR = req.yoloMeanR;
-                            opt.opencvBackend = req.yoloOpenCvBackend;
-                            opt.opencvTarget = req.yoloOpenCvTarget;
-                            if (be == "opencv" || be == "opencv_dnn" || be == "qualcomm") {
-                                // qualcomm 无独立实现，历史即回落 CPU（OpenCV）⇒ 与 opencv 同装配。
-                                YoloFaceModelSpec spec;
-                                spec.modelPath = req.yoloModelPath;
-                                spec.configPath = req.yoloConfigPath;
-                                spec.framework = req.yoloFramework;
-                                spec.outputName = req.yoloOutputName;
-                                yolo->configureOpenCv(spec, opt);
-                            } else if (be == "ncnn") {
-#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
-                                NcnnYoloFaceModelSpec ns;
-                                ns.paramPath = req.yoloNcnnParam.empty() ? req.yoloModelPath : req.yoloNcnnParam;
-                                ns.binPath = req.yoloNcnnBin;
-                                ns.inputName = req.yoloNcnnInput;
-                                ns.outputName = req.yoloNcnnOutput;
-                                ns.threads = req.yoloNcnnThreads;
-                                ns.lightmode = req.yoloNcnnLightmode;
-                                yolo->configureNcnn(ns, opt);
-#else
-                                assembleErr = "ncnn_backend_unavailable";
-#endif
+                        std::string cfgErr;
+                        if (!det->configure(opts, cfgErr) && cfgErr != kConfigureUnsupported) {
+                            if (InferenceBackendRegistry::instance().hasDetectorBackend(req.yoloBackend)) {
+                                std::string regErr;
+                                det = InferenceBackendRegistry::instance().createDetector(
+                                    req.yoloBackend, opts, regErr);
+                                if (!det) assembleErr = regErr.empty() ? cfgErr : regErr;
                             } else {
-                                assembleErr = "yolo_backend_unsupported: " + be;
-                            }
-                        }
-                        if (assembleErr.empty()) {
-                            std::string loadErr;
-                            if (!det->load(req.yoloModelPath, loadErr)) {
-                                assembleErr = loadErr.empty() ? "yolo_load_failed" : loadErr;
+                                assembleErr = cfgErr;
                                 det.reset();
                             }
-                        } else {
-                            det.reset();
                         }
                     }
+                } else {
+                    // 其它已注册 ID：经 ModelRegistry 按 ID 取适配器，无需后端配置
+                    // （未知 ID ⇒ 明确失败；仍不按 yoloBackend 猜后端）。
+                    std::string crErr;
+                    det = ModelRegistry::instance().createDetector(req.detectorId, &crErr);
+                    if (!det) {
+                        assembleErr = crErr.empty() ? ("detector_not_found: " + req.detectorId) : crErr;
+                    }
+                }
+
+                if (det && assembleErr.empty() && !detectorLoadedByBranch) {
+                    std::string loadErr;
+                    if (!det->load(req.yoloModelPath, loadErr)) {
+                        assembleErr = loadErr.empty() ? "yolo_load_failed" : loadErr;
+                        det.reset();
+                    }
+                } else if (!det && assembleErr.empty()) {
+                    assembleErr = "detector_unavailable";
                 }
 
                 if (det) {
@@ -393,35 +405,31 @@ FaceInferOutcome runFaceInferOnce(const FaceInferRequest& reqIn) {
                 if (!emb) {
                     assembleErr = crErr.empty() ? ("embedder_not_found: " + req.embedderId) : crErr;
                 } else {
-                    if (auto* arc = dynamic_cast<ArcFaceAdapter*>(emb.get())) {
-                        ArcFaceEmbedderConfig cfg;
-                        cfg.inputW = req.arcInputW;
-                        cfg.inputH = req.arcInputH;
-                        cfg.modelVersion = req.arcModelVersion;
-                        cfg.preprocessVersion = req.arcPreprocessVersion;
-                        cfg.opencvModel = req.arcModelPath;
-                        cfg.opencvConfig = req.arcConfigPath;
-                        cfg.opencvFramework = req.arcFramework;
-                        cfg.opencvOutput = req.arcOutputName;
-                        cfg.opencvInput = req.arcInputName;
-                        const std::string& be = req.arcBackend;
-                        if (be == "opencv" || be == "opencv_dnn") {
-                            cfg.backend = ArcFaceEmbedderConfig::BackendType::OpenCvDnn;
-                        } else if (be == "ncnn") {
-                            cfg.backend = ArcFaceEmbedderConfig::BackendType::Ncnn;
-                            cfg.ncnnParam = req.arcNcnnParam.empty() ? req.arcModelPath : req.arcNcnnParam;
-                            cfg.ncnnBin = req.arcNcnnBin;
-                            cfg.ncnnInput = req.arcNcnnInput;
-                            cfg.ncnnOutput = req.arcNcnnOutput;
-                            cfg.ncnnThreads = req.arcNcnnThreads;
-                            cfg.ncnnLightmode = req.arcNcnnLightmode;
-                        } else if (be == "qualcomm") {
-                            cfg.backend = ArcFaceEmbedderConfig::BackendType::Qualcomm;
-                            cfg.qualcommModel = req.arcModelPath;
-                        } else {
-                            assembleErr = "arc_backend_unsupported: " + be;
-                        }
-                        if (assembleErr.empty()) arc->configure(cfg);
+                    // M2-4：后端配置经虚接口完成（不再 dynamic_cast，兼容 -fno-rtti）；
+                    // 不支持配置的适配器返回 kConfigureUnsupported，视为无需配置。
+                    EmbedderBackendOptions opts;
+                    opts.backend = req.arcBackend;
+                    opts.embedderId = req.embedderId;
+                    opts.modelPath = req.arcModelPath;
+                    opts.configPath = req.arcConfigPath;
+                    opts.framework = req.arcFramework;
+                    opts.outputName = req.arcOutputName;
+                    opts.inputName = req.arcInputName;
+                    opts.inputW = req.arcInputW;
+                    opts.inputH = req.arcInputH;
+                    opts.modelVersion = req.arcModelVersion;
+                    opts.preprocessVersion = req.arcPreprocessVersion;
+                    opts.ncnnParam = req.arcNcnnParam;
+                    opts.ncnnBin = req.arcNcnnBin;
+                    opts.ncnnInput = req.arcNcnnInput;
+                    opts.ncnnOutput = req.arcNcnnOutput;
+                    opts.ncnnThreads = req.arcNcnnThreads;
+                    opts.ncnnLightmode = req.arcNcnnLightmode;
+                    std::string cfgErr;
+                    if (!emb->configure(opts, cfgErr) && cfgErr != kConfigureUnsupported) {
+                        assembleErr = cfgErr.empty()
+                                          ? ("arc_backend_unsupported: " + req.arcBackend)
+                                          : cfgErr;
                     }
                     if (assembleErr.empty()) {
                         std::string loadErr;

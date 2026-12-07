@@ -9,6 +9,9 @@
 
 namespace vf_core {
 
+// M2-4：嵌入后端配置参数（定义于 InferenceBackendRegistry.h）。前向声明避免循环包含。
+struct EmbedderBackendOptions;
+
 /**
  * @brief Unified embedder (face recognition) interface for ModelRegistry.
  *
@@ -19,6 +22,17 @@ namespace vf_core {
 class Embedder {
 public:
     virtual ~Embedder() = default;
+
+    /**
+     * @brief 后端配置入口（M2-4）。
+     *
+     * 以虚接口替代 dynamic_cast<ArcFaceAdapter*>，兼容 -fno-rtti 目标。
+     * 默认实现返回 false 并置 err=kConfigureUnsupported（调用方视为「跳过配置」）。
+     */
+    virtual bool configure(const EmbedderBackendOptions& /*options*/, std::string& err) {
+        err = "configure_unsupported";
+        return false;
+    }
 
     /**
      * @brief Load recognition model from the given path.

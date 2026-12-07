@@ -1,5 +1,6 @@
 #include "YoloFaceAdapter.h"
 
+#include "InferenceBackendRegistry.h"
 #include "NativeLog.h"
 
 using namespace vf_core;
@@ -21,6 +22,53 @@ YoloFaceAdapter::YoloFaceAdapter() {
 }
 
 YoloFaceAdapter::~YoloFaceAdapter() = default;
+
+bool YoloFaceAdapter::configure(const DetectorBackendOptions& options, std::string& err) {
+    YoloFaceOptions opt;
+    opt.inputW = options.inputW;
+    opt.inputH = options.inputH;
+    opt.scoreThreshold = options.scoreThreshold;
+    opt.nmsIouThreshold = options.nmsIouThreshold;
+    opt.enableKeypoints5 = options.enableKeypoints5;
+    opt.letterbox = options.letterbox;
+    opt.swapRB = options.swapRB;
+    opt.scale = options.scale;
+    opt.meanB = options.meanB;
+    opt.meanG = options.meanG;
+    opt.meanR = options.meanR;
+    opt.opencvBackend = options.opencvBackend;
+    opt.opencvTarget = options.opencvTarget;
+
+    const std::string backend = normalizeBackendKey(options.backend);
+    if (backend == "opencv_dnn" || backend == "qualcomm") {
+        // qualcomm 无独立实现，历史行为即回落 CPU（OpenCV DNN）⇒ 与 opencv 同装配。
+        YoloFaceModelSpec spec;
+        spec.modelPath = options.modelPath;
+        spec.configPath = options.configPath;
+        spec.framework = options.framework;
+        spec.outputName = options.outputName;
+        configureOpenCv(spec, opt);
+        return true;
+    }
+    if (backend == "ncnn") {
+#if defined(VF_HAVE_NCNN) && VF_HAVE_NCNN
+        NcnnYoloFaceModelSpec ns;
+        ns.paramPath = options.ncnnParam.empty() ? options.modelPath : options.ncnnParam;
+        ns.binPath = options.ncnnBin;
+        ns.inputName = options.ncnnInput;
+        ns.outputName = options.ncnnOutput;
+        ns.threads = options.ncnnThreads;
+        ns.lightmode = options.ncnnLightmode;
+        configureNcnn(ns, opt);
+        return true;
+#else
+        err = "ncnn_backend_unavailable";
+        return false;
+#endif
+    }
+    err = "yolo_backend_unsupported: " + options.backend;
+    return false;
+}
 
 void YoloFaceAdapter::configureOpenCv(const YoloFaceModelSpec& spec, const YoloFaceOptions& opt) {
     configuredBackend_ = ConfiguredBackend::kOpenCv;
