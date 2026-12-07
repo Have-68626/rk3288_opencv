@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-10-20
+as_of=2026-12-08
 -->
 
 # Claude Code 项目入口
@@ -39,7 +39,7 @@ merge_strategy=squash_and_merge
 | 修改文档 | [文档规范](docs/DOC_STANDARD.md)、[文档索引](docs/index.md) |
 | 提交或推进 PR | [授权与合并规则](AGENTS.md#提交pr-与合并权限)、[CI 边界](AGENTS.md#ci-pipeline) |
 
-不要从历史记忆直接推定当前代码、分支、设备或测试状态；记忆仅作检索线索，使用前核对当前事实。跨会话记忆入口与 Claude 子目录约定见 [.claude/CLAUDE.md](.claude/CLAUDE.md)，不把个人机器路径或私有记忆内容复制到公共文档。
+不要从历史记忆直接推定当前代码、分支、设备或测试状态；记忆仅作检索线索，使用前核对当前事实。跨会话记忆入口与 Claude 子目录约定见 [.claude/CLAUDE.md](.claude/CLAUDE.md)；除该文件中的本机记忆目录指针（工具链约定的例外）外，不把个人机器路径或私有记忆内容复制到公共文档。
 
 ## graphify
 
