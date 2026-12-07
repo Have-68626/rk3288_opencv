@@ -4,9 +4,9 @@
 #include <vector>
 
 TEST(ConnectionQuota, AcquireRelease) {
-    rk_win::ConnectionQuota q(4);
+    vf_service::ConnectionQuota q(4);
 
-    std::vector<rk_win::ConnectionQuota::Lease> leases;
+    std::vector<vf_service::ConnectionQuota::Lease> leases;
     for (int i = 0; i < 4; i++) {
         auto l = q.tryAcquire();
         ASSERT_TRUE(l.has_value()) << "tryAcquire should succeed at i=" << i;

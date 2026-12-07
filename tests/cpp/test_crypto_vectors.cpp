@@ -49,35 +49,35 @@ TEST(CryptoVectorTest, Aes256GcmMatchesReferenceVectors) {
     const auto key = range(32);
     const auto nonce = range(12);
     const auto plain = range(16);
-    ASSERT_TRUE(rk_win::aes256gcmSetNonceForTesting(nonce));
+    ASSERT_TRUE(vf_service::aes256gcmSetNonceForTesting(nonce));
     for (const auto& v : kVectors) {
-        rk_win::AesGcmCiphertext out;
+        vf_service::AesGcmCiphertext out;
         std::string err;
-        ASSERT_TRUE(rk_win::aes256gcmEncrypt(key, plain, out, err, v.aad)) << err;
+        ASSERT_TRUE(vf_service::aes256gcmEncrypt(key, plain, out, err, v.aad)) << err;
         EXPECT_EQ(hex(out.nonce), hex(nonce));
         EXPECT_EQ(hex(out.ciphertext), v.ciphertext) << "aad=" << v.aad;
         EXPECT_EQ(hex(out.tag), v.tag) << "aad=" << v.aad;
     }
-    rk_win::aes256gcmClearNonceForTesting();
+    vf_service::aes256gcmClearNonceForTesting();
 }
 
 TEST(CryptoVectorTest, DecryptRoundTripsAndRejectsTamperedTagOrAad) {
     const auto key = range(32);
     const auto nonce = range(12);
     const auto plain = range(16);
-    ASSERT_TRUE(rk_win::aes256gcmSetNonceForTesting(nonce));
-    rk_win::AesGcmCiphertext out;
+    ASSERT_TRUE(vf_service::aes256gcmSetNonceForTesting(nonce));
+    vf_service::AesGcmCiphertext out;
     std::string err;
-    ASSERT_TRUE(rk_win::aes256gcmEncrypt(key, plain, out, err, "poster.postUrl")) << err;
-    rk_win::aes256gcmClearNonceForTesting();
+    ASSERT_TRUE(vf_service::aes256gcmEncrypt(key, plain, out, err, "poster.postUrl")) << err;
+    vf_service::aes256gcmClearNonceForTesting();
 
     std::vector<std::uint8_t> back;
-    ASSERT_TRUE(rk_win::aes256gcmDecrypt(key, out, back, err, "poster.postUrl")) << err;
+    ASSERT_TRUE(vf_service::aes256gcmDecrypt(key, out, back, err, "poster.postUrl")) << err;
     EXPECT_EQ(back, plain);
 
     auto tampered = out;
     tampered.tag[0] ^= 0x01;
-    EXPECT_FALSE(rk_win::aes256gcmDecrypt(key, tampered, back, err, "poster.postUrl"));
+    EXPECT_FALSE(vf_service::aes256gcmDecrypt(key, tampered, back, err, "poster.postUrl"));
 
-    EXPECT_FALSE(rk_win::aes256gcmDecrypt(key, out, back, err, "other.aad"));
+    EXPECT_FALSE(vf_service::aes256gcmDecrypt(key, out, back, err, "other.aad"));
 }

@@ -265,16 +265,16 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         const std::filesystem::path path = "/dev/video" + std::to_string(i);
         // 采集驱动多数要求 O_RDWR；仅枚举时若权限不足再回退 O_RDONLY。
         // ScopedFd 保证每个节点在继续前关闭。
-        rk_core::ScopedFd fd = rk_core::ScopedFd::open(
+        vf_core::ScopedFd fd = vf_core::ScopedFd::open(
             path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (!fd) {
-            fd = rk_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            fd = vf_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         }
         if (!fd) {
             const int savedErrno = errno;
             // /dev/video0..63 中不存在的节点是常态，不打印告警避免刷屏。
             if (savedErrno != ENOENT) {
-                rklog::logWarn("CameraSource", __func__,
+                vflog::logWarn("CameraSource", __func__,
                                "skip " + path.string() + " open failed errno=" + std::to_string(savedErrno));
             }
             continue;
@@ -284,7 +284,7 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) {
             const int savedErrno = errno;
             if (savedErrno != ENOENT) {
-                rklog::logWarn("CameraSource", __func__,
+                vflog::logWarn("CameraSource", __func__,
                                "skip " + path.string() + " QUERYCAP failed errno=" + std::to_string(savedErrno));
             }
             continue;
@@ -305,7 +305,7 @@ std::vector<CameraDevice> enumerateCameraDevices() {
         appendFormats(fd.get(), device.formats);
         // 无法枚举出任何“尺寸+fps”的节点不加入列表：宁可少列，也不伪造 0x0 或 30fps。
         if (device.formats.empty()) {
-            rklog::logWarn("CameraSource", __func__,
+            vflog::logWarn("CameraSource", __func__,
                            "skip " + path.string() + " no enumerable size/fps");
             continue;
         }

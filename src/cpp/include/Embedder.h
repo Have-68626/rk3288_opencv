@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <opencv2/core.hpp>
 
 #include <memory>

@@ -380,7 +380,7 @@ add_executable(win_face_database_perf
     "src/service/src/FaceDatabase.cpp"
     # E3-1：perf 对照需要与 ProfileWinRecognizer 相同的线性检索实现。
     "src/cpp/src/FaceSearch.cpp"
-    # Task 4b 后 FaceDatabase.cpp 调用 rklog::logWarn，需要 NativeLog.cpp 参与链接。
+    # Task 4b 后 FaceDatabase.cpp 调用 vflog::logWarn，需要 NativeLog.cpp 参与链接。
     "src/cpp/src/NativeLog.cpp"
     "src/service/src/WinCrypto.cpp"
     "src/service/src/Platform.cpp"

@@ -38,6 +38,3 @@ struct PreviewGeomCache {
 };
 
 } // namespace vf_jni
-
-// M2-1 兼容桥：旧名 rk_jni 保留至 M2-3b 统一清理（本批 JNI 内部已使用 vf_jni）。
-namespace rk_jni = vf_jni;

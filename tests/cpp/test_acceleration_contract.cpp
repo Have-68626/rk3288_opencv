@@ -15,8 +15,8 @@ bool contains(const std::string& s, const std::string& sub) {
 }  // namespace
 
 TEST(AccelerationContract, NormalizeKeyAndBackend) {
-    using rk_accel::normalizeBackendName;
-    using rk_accel::normalizeContractKey;
+    using vf_accel::normalizeBackendName;
+    using vf_accel::normalizeContractKey;
 
     EXPECT_EQ(normalizeContractKey("enable_opencl"), "opencl");
     EXPECT_EQ(normalizeContractKey("RK_USE_MPP"), "mpp");
@@ -33,14 +33,14 @@ TEST(AccelerationContract, NormalizeKeyAndBackend) {
 }
 
 TEST(AccelerationContract, FormatSelfCheckLine) {
-    rk_accel::AccelContractStatus st;
+    vf_accel::AccelContractStatus st;
     st.key = "opencl";
     st.requested = true;
     st.effective = false;
     st.reason = "missing_dependency";
     st.evidence = "haveOpenCL=0";
 
-    const std::string line = rk_accel::formatSelfCheckLine(st);
+    const std::string line = vf_accel::formatSelfCheckLine(st);
     EXPECT_TRUE(contains(line, "ACCEL_SELF_CHECK"));
     EXPECT_TRUE(contains(line, "[path=opencl]"));
     EXPECT_TRUE(contains(line, "key=opencl"));
@@ -59,7 +59,7 @@ TEST(AccelerationContract, FormatSelfCheckLine) {
 // 「已设置」而跳过 setBuffersGeometry，新 Surface 沿用旧 geometry，渲染守卫
 // 持续失败 → EXPECT_TRUE 判红。修复后缓存以代次为第一失效维度 → 判绿。
 TEST(PreviewGeomCache, SurfaceRebuildSameSizeMustResend) {
-    rk_jni::PreviewGeomCache cache;
+    vf_jni::PreviewGeomCache cache;
     const int fmt = 1; // WINDOW_FORMAT_RGBA_8888 占位（与尺寸无关）
     // 初始 Surface S1，代次 1，尺寸 A
     cache.update(1, 1280, 720, fmt);
@@ -71,7 +71,7 @@ TEST(PreviewGeomCache, SurfaceRebuildSameSizeMustResend) {
 
 // 新 Surface 尺寸 B 必须生效：重建后不同尺寸立即触发下发，下发后同代次不重复
 TEST(PreviewGeomCache, NewSurfaceSizeTakesEffect) {
-    rk_jni::PreviewGeomCache cache;
+    vf_jni::PreviewGeomCache cache;
     const int fmt = 1;
     cache.update(1, 1280, 720, fmt);
     // 重建为 S2（代次 2）且帧尺寸变为 B —— 必须重新下发
@@ -83,7 +83,7 @@ TEST(PreviewGeomCache, NewSurfaceSizeTakesEffect) {
 
 // 同代次内格式变化仍需下发（守卫依赖 buffer->format == RGBA_8888）
 TEST(PreviewGeomCache, FormatChangeWithinGeneration) {
-    rk_jni::PreviewGeomCache cache;
+    vf_jni::PreviewGeomCache cache;
     cache.update(1, 1280, 720, 1);
     EXPECT_TRUE(cache.shouldSetGeometry(1, 1280, 720, 2));
 }
@@ -136,7 +136,7 @@ TEST(AccelerationContract, VfAccelNamespaceAcceptsVfAndRkKeys) {
     EXPECT_EQ(normalizeContractKey("RK_USE_OPENCL"), "opencl");
     EXPECT_EQ(normalizeContractKey("vf_use_qualcomm"), "qualcomm");
     // 兼容别名与主命名空间必须是同一符号集合。
-    EXPECT_EQ(rk_accel::normalizeContractKey("vf-use-libyuv"), "libyuv");
+    EXPECT_EQ(vf_accel::normalizeContractKey("vf-use-libyuv"), "libyuv");
 }
 
 TEST(EnvCompat, PrimaryWinsWithoutWarningAndLegacyWarnsOnce) {

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -32,7 +30,7 @@ struct DnnSsdDetection {
 };
 
 // OpenCV DNN SSD 人脸检测核心（平台无关）。
-// 对外兼容名 rk_win::DnnSsdFaceDetector 继承本类，配置/结果类型保留别名。
+// 对外兼容名 vf_service::DnnSsdFaceDetector 继承本类，配置/结果类型保留别名。
 class DnnSsdDetectorCore {
 public:
     DnnSsdDetectorCore();

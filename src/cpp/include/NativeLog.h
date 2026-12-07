@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <string>
 
 namespace vflog {
@@ -21,8 +19,5 @@ std::string maskSensitiveData(const std::string& msg);
 // 无分隔符或全为分隔符时分别返回原串/空串。
 std::string basenameForLog(const std::string& path);
 }  // namespace vflog
-
-// M2-1 兼容桥：外部/存量调用点继续使用 vflog，清理步再收口。
-namespace rklog = vflog;
 
 #define RKLOG_ENTER(MODULE) vflog::logDebug((MODULE), __func__, "ENTER")

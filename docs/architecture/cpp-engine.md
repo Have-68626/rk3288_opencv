@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=architecture
 status=living
-as_of=2026-11-06
+as_of=2026-12-07
 -->
 
 # C++ 引擎架构文档
@@ -147,7 +147,7 @@ graph TD
     Engine-->InferenceThrottle
     Engine-->Config
     Engine-->Storage
-    Engine-->rk_accel_Accel["rk_accel 自检"]
+    Engine-->rk_accel_Accel["vf_accel 自检"]
 
     BioAuth-->Storage
     BioAuth-->Types
@@ -327,7 +327,7 @@ graph TD
         setLogDirs
     end
 
-    subgraph "rk_accel::"
+    subgraph "vf_accel::"
         AccelContractStatus
     end
 
@@ -368,8 +368,8 @@ graph TD
 | `全局` | `include/*.h` | 顶层类：Engine, BioAuth, VideoManager, EventManager, ModelRegistry, FaceInferStages |
 | `pipeline` | `include/pipeline/*.h` | 管线组件：TrackCoordinator, ResultPublisher, PerfReporter |
 | `Config` | `include/Config.h` | 全局常量内联命名空间 |
-| `rklog` | `include/NativeLog.h` | 日志工具函数 |
-| `rk_accel` | `include/AccelerationContract.h` | 加速器自检合约（AccelContractStatus） |
+| `vflog` | `include/NativeLog.h` | 日志工具函数 |
+| `vf_accel` | `include/AccelerationContract.h` | 加速器自检合约（AccelContractStatus） |
 | `rk_wcfr` | `include/FileHash.h` | Wasserstein CRC 文件指纹工具 |
 | `匿名` | 各 `.cpp` | 实现内部辅助函数（YUV 转换、环境变量解析等） |
 

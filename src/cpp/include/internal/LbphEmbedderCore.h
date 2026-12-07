@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -9,7 +7,7 @@
 namespace vf_core::internal {
 
 // LBPH 灰度直方图嵌入核心（平台无关）。
-// 对外兼容名 rk_win::LbphEmbedder 继承本类，公开字段与方法签名保持不变。
+// 对外兼容名 vf_service::LbphEmbedder 继承本类，公开字段与方法签名保持不变。
 class LbphEmbedderCore {
 public:
     int gridX = 8;

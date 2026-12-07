@@ -2,7 +2,7 @@
 #include "vf_service/FaceRecognizer.h"
 #include "NativeLog.h"
 
-using namespace rk_core;
+using namespace vf_core;
 
 #include <opencv2/imgproc.hpp>
 
@@ -77,7 +77,7 @@ bool ArcFaceWinRecognizer::initialize(const std::string& cascadePath, const std:
 
     std::string err;
     if (!embedder_.initialize(embedderCfg_, &err)) {
-        rklog::logError("ArcFaceWinRecognizer", __func__, "initialize failed: " + err);
+        vflog::logError("ArcFaceWinRecognizer", __func__, "initialize failed: " + err);
         return false;
     }
 
@@ -97,7 +97,7 @@ bool ArcFaceWinRecognizer::initialize(const std::string& cascadePath, const std:
         std::string selfCheckErr;
         auto selfCheck = embedder_.embedAlignedFaceBgr(selfCheckProbe, &selfCheckErr);
         if (!selfCheck.has_value()) {
-            rklog::logError("ArcFaceWinRecognizer", __func__,
+            vflog::logError("ArcFaceWinRecognizer", __func__,
                             "初始化自检失败（节点名或模型不可用）: " + selfCheckErr);
             return false;
         }

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "NamespaceCompat.h"
-
 // Task 1.3b（P-CPP-05）：文件描述符的 RAII 守卫。
 // POSIX 下用 ::close；Windows 下 NativeLog 走 _open 返回的 int fd，故关闭改用 ::_close
 // （与 NativeLog.cpp 的 _WIN32 宏分支同语义），保证同一门面在两个平台都能编译。

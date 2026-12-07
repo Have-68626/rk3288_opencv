@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 // 运行时快照的内部共享定义（Task 4c 拆分的 ODR 修正）。

@@ -295,7 +295,7 @@ bool StaticFileRoot::open(const std::filesystem::path& docRoot) {
 #else
     // POSIX：固定根目录 fd；逐层 openat + O_NOFOLLOW 读取，根目录重绑定与 symlink 换出均 fail-closed。
     // Task 5c-1：打开经 ScopedFd 工厂；所有权以 release() 转交给 nativeHandle_（close() 负责关闭）。
-    rk_core::ScopedFd rootGuard = rk_core::ScopedFd::open(docRoot.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    vf_core::ScopedFd rootGuard = vf_core::ScopedFd::open(docRoot.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (!rootGuard) return false;
     nativeHandle_ = static_cast<std::uintptr_t>(rootGuard.release()) + 1;  // 0 保留给「未打开」
     fallbackRoot_.clear();
@@ -308,7 +308,7 @@ void StaticFileRoot::close() {
 #ifdef _WIN32
         CloseHandle(reinterpret_cast<HANDLE>(nativeHandle_));
 #else
-        rk_core::ScopedFd guard(static_cast<int>(nativeHandle_ - 1));  // Task 5c-1：析构即关闭，语义不变
+        vf_core::ScopedFd guard(static_cast<int>(nativeHandle_ - 1));  // Task 5c-1：析构即关闭，语义不变
 #endif
         nativeHandle_ = 0;
     }
@@ -364,7 +364,7 @@ bool readFileWithinRoot(const StaticFileRoot& docRoot,
 
     // Task 5c-1：局部 fd 全部交由 ScopedFd 管理（早退分支由析构关闭，语义不变）。
     const int rootFd = static_cast<int>(docRoot.nativeHandle_ - 1);
-    rk_core::ScopedFd dirFd(::dup(rootFd));
+    vf_core::ScopedFd dirFd(::dup(rootFd));
     if (!dirFd) return false;
 
     std::vector<std::string> segments;
@@ -377,11 +377,11 @@ bool readFileWithinRoot(const StaticFileRoot& docRoot,
     if (segments.empty()) return false;
 
     for (std::size_t i = 0; i + 1 < segments.size(); ++i) {
-        rk_core::ScopedFd next(::openat(dirFd.get(), segments[i].c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        vf_core::ScopedFd next(::openat(dirFd.get(), segments[i].c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
         if (!next) return false;
         dirFd = std::move(next);
     }
-    rk_core::ScopedFd fd(::openat(dirFd.get(), segments.back().c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+    vf_core::ScopedFd fd(::openat(dirFd.get(), segments.back().c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
     if (!fd) return false;
 
     struct stat st {};

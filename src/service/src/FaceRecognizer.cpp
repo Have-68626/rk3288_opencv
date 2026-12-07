@@ -10,13 +10,13 @@
 namespace vf_service {
 
 bool FaceRecognizer::initialize(const std::string& cascadePath, const std::filesystem::path& dbPath, int minFaceSizePx, double identifyThreshold) {
-    std::string hash = rk_wcfr::calculateSHA256(cascadePath);
+    std::string hash = vf_core::calculateSHA256(cascadePath);
     if (hash.empty()) {
-        rklog::logError("FaceRecognizer", __func__, "Failed to read Cascade model: " + rklog::basenameForLog(cascadePath));
-        rklog::logError("FaceRecognizer", __func__, "Please ensure the model file exists.");
+        vflog::logError("FaceRecognizer", __func__, "Failed to read Cascade model: " + vflog::basenameForLog(cascadePath));
+        vflog::logError("FaceRecognizer", __func__, "Please ensure the model file exists.");
     } else {
-        rklog::logInfo("FaceRecognizer", __func__,
-                       "Loaded Cascade model: " + rklog::basenameForLog(cascadePath) + " | SHA256: " + hash);
+        vflog::logInfo("FaceRecognizer", __func__,
+                       "Loaded Cascade model: " + vflog::basenameForLog(cascadePath) + " | SHA256: " + hash);
     }
     
     if (!detector_.loadCascade(cascadePath)) return false;

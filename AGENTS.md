@@ -96,7 +96,7 @@ merge_strategy=squash_and_merge
 
 [架构契约](docs/architecture/ARCHITECTURE.md)是目标及待办的事实源。RAII 现有词法边界检查（`scripts/check-raii-violations.sh` → `scripts/check-raii-violations.py`）已覆盖 6 个符号族（`ANativeWindow`/`AndroidBitmap`、`fopen`/`fclose`、`open`/`close`/`_open`/`_close`、`socket`/`closesocket`/`closeSocket`、WinHTTP/libcurl 句柄、`malloc`/`calloc`/`realloc`/`free`，仅扫描生产目录 `src/cpp/` 与 `src/service/`，当前 0 违规）；该检查已在 `repo-hygiene` job 以**阻断 step** 运行（失败写 Step Summary 与 `raii-scan-failed` 注解并令 job 变红）。获取动作须收敛进包装类安全工厂（如 `ScopedFd::open`、`CurlEasyGuard::init`）。`begin/end` 等其余族及其他契约仍需按清单推进，不把其通过写成全体契约已闭环。
 
-生产日志另有非阻断词法扫描 `scripts/check-log-bypass.py`：拦截 `src/cpp/`、`src/service/` 与 `src/java/` 生产目录中绕过 `rklog`/`AppLog`/`StructuredLogger` 的裸 `std::cerr`、`std::cout`、`fprintf(stderr` 与 Java `printStackTrace(`；CLI/工具入口与日志实现本体按文件放行，必要例外须加 `LOG_BYPASS_OK: <原因>` 行级标记。它只做词法判据（注释/字符串已剔除），不追踪别名、包装宏或代码生成路径，也不证明日志真的可达。
+生产日志另有非阻断词法扫描 `scripts/check-log-bypass.py`：拦截 `src/cpp/`、`src/service/` 与 `src/java/` 生产目录中绕过 `vflog`/`AppLog`/`StructuredLogger` 的裸 `std::cerr`、`std::cout`、`fprintf(stderr` 与 Java `printStackTrace(`；CLI/工具入口与日志实现本体按文件放行，必要例外须加 `LOG_BYPASS_OK: <原因>` 行级标记。它只做词法判据（注释/字符串已剔除），不追踪别名、包装宏或代码生成路径，也不证明日志真的可达。
 
 ## 测试和证据判读
 

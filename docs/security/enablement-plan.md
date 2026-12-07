@@ -21,7 +21,7 @@ as_of=2026-12-07
 | REST API 认证（Bearer token） | **关（默认）** | 是 | token 为空 → `requestAuthorized` 放行（兼容模式）；启用后除匿名白名单外一律 401 |
 | CSRF 防护（写方法） | **开（无条件）** | 否 | `csrfCheckPasses` 对 POST/PUT/DELETE 恒校验；读方法恒放行；认证兼容模式下仍生效（纵深正交） |
 | 人脸特征库加密（AES-256-GCM） | **开（无条件）** | 否 | `save()` 一律写加密容器；`load()` 自动迁移旧明文 YAML（本次迁移副本为 `<path>.pre-encrypt.pending`，回读验证通过后自动删除；历史 `<path>.pre-encrypt` 一旦存在会让迁移中止，见 `FaceDatabase::migratePlaintextToEncrypted`）。**密钥缺失不会自动换钥**：库已存在（非空）而密钥文件缺失 ⇒ `save` 受控失败；只有首次落盘（库不存在或为空）才新建密钥 |
-| 日志敏感字段脱敏 | 开 | 否 | 两条**独立**的链：① `rklog::maskSensitiveData`（S-SEC-B07-001）按键白名单掩码 `password` / `token` / `secret` / `api_key` / `authorization` / `bearer` **以及 `personId` / `person_id`** 的**值**，全仓唯一调用点在 `NativeLog.cpp`；② `StructuredLogger` 的 A10 身份掩码 `maskIdentityForLog` 把 `recognition.csv` / `recognition.jsonl` 里的 personId 写成 `***`。⚠️ 两条链都**不经过** `EventLogger` 的 `event_log.jsonl`（该文件不含身份字段）。详见 `face-db-encryption.md` §7 |
+| 日志敏感字段脱敏 | 开 | 否 | 两条**独立**的链：① `vflog::maskSensitiveData`（S-SEC-B07-001）按键白名单掩码 `password` / `token` / `secret` / `api_key` / `authorization` / `bearer` **以及 `personId` / `person_id`** 的**值**，全仓唯一调用点在 `NativeLog.cpp`；② `StructuredLogger` 的 A10 身份掩码 `maskIdentityForLog` 把 `recognition.csv` / `recognition.jsonl` 里的 personId 写成 `***`。⚠️ 两条链都**不经过** `EventLogger` 的 `event_log.jsonl`（该文件不含身份字段）。详见 `face-db-encryption.md` §7 |
 | 日志 URI userinfo 脱敏 | 开 | 否 | `sanitizeUriForLog`（S-SEC-B07-002） |
 | JNI/整数溢出防护（32 位 checked arithmetic） | 开 | 否 | S-SEC-B09-003 |
 | CivetWeb TLS 证书校验 | 不适用 | — | 当前未编入；重新接入条件只在[CivetWeb账本](../../src/service/third_party/civetweb/LEDGER.md#tls适用性与重新接入要求)维护 |

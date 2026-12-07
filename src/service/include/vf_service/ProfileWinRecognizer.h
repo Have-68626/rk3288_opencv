@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 #include "IRecognizer.h"
@@ -17,9 +16,9 @@ namespace vf_service {
 // Windows 的配置入口复用核心模型装配，模板持久化仍沿用 DPAPI 保护的加密数据库。
 class ProfileWinRecognizer final : public IRecognizer {
 public:
-    explicit ProfileWinRecognizer(rk_core::RealtimePipelineHooks hooks = rk_core::makeDefaultRealtimePipelineHooks());
+    explicit ProfileWinRecognizer(vf_core::RealtimePipelineHooks hooks = vf_core::makeDefaultRealtimePipelineHooks());
     bool initialize(const std::filesystem::path& profileDir, const std::filesystem::path& databasePath, std::string& err);
-    std::shared_ptr<const rk_core::RealtimePipelineSnapshot> snapshot() const;
+    std::shared_ptr<const vf_core::RealtimePipelineSnapshot> snapshot() const;
     std::vector<FaceMatch> identify(const cv::Mat& bgr) override;
     bool enrollFromFrame(const std::string& personId, const cv::Mat& bgr, int samplesToTake, int& samplesTakenOut) override;
     bool saveDb() const override;
@@ -36,10 +35,10 @@ public:
 #endif
 
 private:
-    bool embedFace(const cv::Mat& bgr, const rk_core::RealtimeFaceBox& box, std::vector<float>& out) const;
+    bool embedFace(const cv::Mat& bgr, const vf_core::RealtimeFaceBox& box, std::vector<float>& out) const;
     /** 从 db_ 快照重建只读检索索引并原子发布；失败时清空索引，识别回退到线性扫描。 */
     void rebuildSearchIndex();
-    rk_core::RealtimeFacePipeline pipeline_;
+    vf_core::RealtimeFacePipeline pipeline_;
     FaceDatabase db_;
     std::filesystem::path dbPath_;
     double threshold_ = 0.45;

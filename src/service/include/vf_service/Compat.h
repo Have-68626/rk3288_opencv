@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 #if __has_include(<filesystem>)

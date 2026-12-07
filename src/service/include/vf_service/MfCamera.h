@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 // Windows Media Foundation 相机实现。接口与数据结构见 CameraSource.h（跨平台）。

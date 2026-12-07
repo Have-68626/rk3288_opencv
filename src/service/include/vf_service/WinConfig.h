@@ -1,5 +1,4 @@
 #pragma once
-#include "ServiceNamespaceCompat.h"  // M2-2b: rk_win 兼容别名（M2-3b 移除）
 
 
 #include "Compat.h"
@@ -145,7 +144,7 @@ struct ModelConfig {
     // ⚠️ **如实口径**：Windows 运行时**没有**可用的 INT8 推理路径（`ArcFaceWinRecognizer` 把后端
     //    定死为 `OpenCvDnn`，而 INT8 产物是 ncnn 的 `.param`/`.bin`；`DnnSsdFaceDetector` 亦无 INT8
     //    入口）⇒ 置 true **不会**真的启用 INT8，只是把「该请求未被满足」变得可见。
-    // ⚠️ 本键**不是** `rk_core::FaceInferRequest::int8Enabled` 的生产者：Windows 运行时
+    // ⚠️ 本键**不是** `vf_core::FaceInferRequest::int8Enabled` 的生产者：Windows 运行时
     //    （FramePipeline / RuntimeBootstrap）不构造 `FaceInferRequest`，核心 INT8 回落链的生产者是
     //    `vf_cli` 的 `--int8 1|0`（见 src/cpp/main.cpp 与 FaceInferencePipeline.h 的字段注释）。
     //    两者同名但走不同通路，**勿**据此推断「配了就走了核心 INT8 链」。

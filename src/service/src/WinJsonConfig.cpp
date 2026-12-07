@@ -215,9 +215,9 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
         md.o["faceProfileDir"] = JsonValue::makeString(cfg.model.faceProfileDir.string());
         md.o["detection"] = JsonValue::makeString(cfg.model.detection);
         md.o["recognition"] = JsonValue::makeString(cfg.model.recognition);
-        md.o["backend"] = JsonValue::makeString(rk_accel::normalizeBackendName(cfg.model.backend, "opencv_dnn"));
-        md.o["detectorBackend"] = JsonValue::makeString(rk_accel::normalizeBackendName(cfg.model.detectorBackend, cfg.model.backend));
-        md.o["recognitionBackend"] = JsonValue::makeString(rk_accel::normalizeBackendName(cfg.model.recognitionBackend, cfg.model.backend));
+        md.o["backend"] = JsonValue::makeString(vf_accel::normalizeBackendName(cfg.model.backend, "opencv_dnn"));
+        md.o["detectorBackend"] = JsonValue::makeString(vf_accel::normalizeBackendName(cfg.model.detectorBackend, cfg.model.backend));
+        md.o["recognitionBackend"] = JsonValue::makeString(vf_accel::normalizeBackendName(cfg.model.recognitionBackend, cfg.model.backend));
         md.o["autoFallback"] = JsonValue::makeBool(cfg.model.autoFallback);
         md.o["int8Enabled"] = JsonValue::makeBool(cfg.model.int8Enabled);
         root.o["model"] = std::move(md);
@@ -460,9 +460,9 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
         if (detail::getString(*m, "faceProfileDir", s)) cfg.model.faceProfileDir = s.empty() ? std::filesystem::path{} : resolvePathFromExeDir(s);
         if (detail::getString(*m, "detection", s)) cfg.model.detection = s;
         if (detail::getString(*m, "recognition", s)) cfg.model.recognition = s;
-        if (detail::getString(*m, "backend", s)) cfg.model.backend = rk_accel::normalizeBackendName(s, cfg.model.backend);
-        if (detail::getString(*m, "detectorBackend", s)) cfg.model.detectorBackend = rk_accel::normalizeBackendName(s, cfg.model.backend);
-        if (detail::getString(*m, "recognitionBackend", s)) cfg.model.recognitionBackend = rk_accel::normalizeBackendName(s, cfg.model.backend);
+        if (detail::getString(*m, "backend", s)) cfg.model.backend = vf_accel::normalizeBackendName(s, cfg.model.backend);
+        if (detail::getString(*m, "detectorBackend", s)) cfg.model.detectorBackend = vf_accel::normalizeBackendName(s, cfg.model.backend);
+        if (detail::getString(*m, "recognitionBackend", s)) cfg.model.recognitionBackend = vf_accel::normalizeBackendName(s, cfg.model.backend);
         bool b = false;
         if (detail::getBool(*m, "autoFallback", b)) cfg.model.autoFallback = b;
         if (detail::getBool(*m, "int8Enabled", b)) cfg.model.int8Enabled = b;
@@ -831,7 +831,7 @@ bool WinJsonConfigStore::initialize(std::string& warnOut) {
 
     // 独立可见通道：stderr 是 initialize 阶段**唯一**不依赖任何配置来源的输出通道——它只写 fd 2，
     // 既不读配置，也不需要 EventLogger/StructuredLogger 已打开（那两者此刻尚未初始化，其目录还要由
-    // 随后生效的配置决定）。此处刻意不用 rklog：本服务（src/service/）**根本未接入 rklog**。
+    // 随后生效的配置决定）。此处刻意不用 vflog：本服务（src/service/）**根本未接入 vflog**。
     // 仅装载失败时输出，正常启动零输出（不污染既有测试输出）。
     if (loadRejected) {
         // LOG_BYPASS_OK: 配置装载失败时 logger 尚未初始化，stderr 是唯一不依赖配置的可见通道（详见上方说明）。

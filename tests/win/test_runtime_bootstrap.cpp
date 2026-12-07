@@ -1,7 +1,7 @@
 #include "vf_service/RuntimeBootstrap.h"
 #include "vf_service/IRecognizer.h"  // threshold()：BootstrapResult::recognizer 是 unique_ptr<IRecognizer>，需完整类型
 #include "vf_service/WinConfig.h"
-#include "FileHash.h"  // rk_wcfr::calculateSHA256：与 RuntimeBootstrap 同源哈希实现
+#include "FileHash.h"  // vf_core::calculateSHA256：与 RuntimeBootstrap 同源哈希实现
 
 #include <filesystem>
 #include <iostream>
@@ -106,7 +106,7 @@ bool test_bootstrap_arcface_snapshot_hash_uses_cascade_path() {
         // 断言 hash == cascadePath 实际 SHA256 钉住 RW2 修复。
         // 注：arcface 模式 recognizerOk（快照 status 的来源）同时依赖 embedder（onnx）初始化，
         // 本配置下 status 为 "failed" 属预期；hash 才是本用例的判别点。
-        return m.hash == rk_wcfr::calculateSHA256(cfg.recognition.cascadePath);
+        return m.hash == vf_core::calculateSHA256(cfg.recognition.cascadePath);
     }
     return false;  // 未找到 cascade 快照
 }

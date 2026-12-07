@@ -70,7 +70,7 @@ bool test_cleanup_file_write_and_read() {
 bool test_preview_window_holder_single_release_owner() {
     FakeWindow winA;
     FakeWindow winB;
-    rk_jni::PreviewWindowHolder holder(fakeAcquire, fakeRelease);
+    vf_jni::PreviewWindowHolder holder(fakeAcquire, fakeRelease);
     ANativeWindow* a = reinterpret_cast<ANativeWindow*>(&winA);
     ANativeWindow* b = reinterpret_cast<ANativeWindow*>(&winB);
 
@@ -117,7 +117,7 @@ bool test_preview_window_holder_single_release_owner() {
 // ScopedWindowRef 的移动不得造成双重释放；release() 交出的引用不释放。
 bool test_preview_window_ref_move_and_release() {
     FakeWindow win;
-    rk_jni::PreviewWindowHolder holder(fakeAcquire, fakeRelease);
+    vf_jni::PreviewWindowHolder holder(fakeAcquire, fakeRelease);
     ANativeWindow* w = reinterpret_cast<ANativeWindow*>(&win);
     holder.reset(w);
     {

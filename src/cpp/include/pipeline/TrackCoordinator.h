@@ -1,6 +1,4 @@
 #pragma once
-
-#include "NamespaceCompat.h"
 #include <array>
 #include <vector>
 #include <string>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查生产目录内绕过 rklog / AppLog / StructuredLogger 的裸输出调用；仅词法判据。"""
+"""检查生产目录内绕过 vflog / AppLog / StructuredLogger 的裸输出调用；仅词法判据。"""
 from pathlib import Path
 import subprocess
 import sys

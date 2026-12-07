@@ -9,15 +9,15 @@
 
 namespace {
 
-using rk_win::CameraFormat;
-using rk_win::detail::FrameFormatSource;
-using rk_win::detail::FrameInterval;
-using rk_win::detail::FrameIntervalType;
-using rk_win::detail::FrameSize;
-using rk_win::detail::FrameSizeType;
-using rk_win::detail::buildCameraFormats;
-using rk_win::detail::fpsFromFraction;
-using rk_win::detail::retryOnEintr;
+using vf_service::CameraFormat;
+using vf_service::detail::FrameFormatSource;
+using vf_service::detail::FrameInterval;
+using vf_service::detail::FrameIntervalType;
+using vf_service::detail::FrameSize;
+using vf_service::detail::FrameSizeType;
+using vf_service::detail::buildCameraFormats;
+using vf_service::detail::fpsFromFraction;
+using vf_service::detail::retryOnEintr;
 
 FrameSize discreteSize(int width, int height) {
     FrameSize size;
@@ -142,28 +142,28 @@ TEST(CameraFormatEnumeration, RetryOnEintrRetriesThenSucceeds) {
 }
 
 TEST(CameraFormatEnumeration, V4l2MappingPreservesTypeAndBounds) {
-    const auto sizeDiscrete = rk_win::detail::makeFrameSize(1, 640, 480, 0, 0, 0, 0, 0, 0);
+    const auto sizeDiscrete = vf_service::detail::makeFrameSize(1, 640, 480, 0, 0, 0, 0, 0, 0);
     EXPECT_EQ(sizeDiscrete.type, FrameSizeType::Discrete);
     EXPECT_EQ(sizeDiscrete.width, 640);
     EXPECT_EQ(sizeDiscrete.height, 480);
 
-    const auto sizeContinuous = rk_win::detail::makeFrameSize(2, 0, 0, 320, 1920, 8, 240, 1080, 8);
+    const auto sizeContinuous = vf_service::detail::makeFrameSize(2, 0, 0, 320, 1920, 8, 240, 1080, 8);
     EXPECT_EQ(sizeContinuous.type, FrameSizeType::Continuous);
     EXPECT_EQ(sizeContinuous.minWidth, 320);
     EXPECT_EQ(sizeContinuous.maxHeight, 1080);
 
-    const auto sizeStepwise = rk_win::detail::makeFrameSize(3, 0, 0, 320, 1920, 8, 240, 1080, 8);
+    const auto sizeStepwise = vf_service::detail::makeFrameSize(3, 0, 0, 320, 1920, 8, 240, 1080, 8);
     EXPECT_EQ(sizeStepwise.type, FrameSizeType::Stepwise);
 
-    const auto intervalDiscrete = rk_win::detail::makeFrameInterval(1, 1, 30, 0, 0, 0, 0, 0, 0);
+    const auto intervalDiscrete = vf_service::detail::makeFrameInterval(1, 1, 30, 0, 0, 0, 0, 0, 0);
     EXPECT_EQ(intervalDiscrete.type, FrameIntervalType::Discrete);
     EXPECT_EQ(intervalDiscrete.denominator, 30);
 
-    const auto intervalContinuous = rk_win::detail::makeFrameInterval(2, 0, 0, 1, 60, 1, 15, 1, 1);
+    const auto intervalContinuous = vf_service::detail::makeFrameInterval(2, 0, 0, 1, 60, 1, 15, 1, 1);
     EXPECT_EQ(intervalContinuous.type, FrameIntervalType::Continuous);
     EXPECT_EQ(intervalContinuous.maxDenominator, 15);
 
-    EXPECT_EQ(rk_win::detail::makeFrameInterval(3, 0, 0, 1, 60, 1, 15, 1, 1).type,
+    EXPECT_EQ(vf_service::detail::makeFrameInterval(3, 0, 0, 1, 60, 1, 15, 1, 1).type,
               FrameIntervalType::Stepwise);
 }
 

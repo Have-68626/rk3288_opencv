@@ -1,6 +1,4 @@
 #pragma once
-
-#include "NamespaceCompat.h"
 #include <functional>
 #include <string>
 #include <mutex>

@@ -17,7 +17,7 @@
 #include "NcnnParamGuard.h"
 #include "NcnnPrecisionGuard.h"
 #include "adapters/ScrfdNcnnAdapter.h"
-#include "vf_service/JsonLite.h"
+#include "JsonLite.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -149,7 +149,7 @@ bool testDetectionMetricContract() {
 
 struct ModelPair { fs::path fp32Param, fp32Bin, int8Param, int8Bin; };
 
-std::string requiredString(const rk_win::JsonValue& report, const std::string& key) {
+std::string requiredString(const vf_core::JsonValue& report, const std::string& key) {
     const auto* value = report.find(key);
     if (!value || !value->isString() || value->s.empty()) throw std::runtime_error("量化报告字段缺失: " + key);
     return value->s;
@@ -158,9 +158,9 @@ std::string requiredString(const rk_win::JsonValue& report, const std::string& k
 ModelPair loadPair(const fs::path& reportPath, const std::string& model) {
     std::ifstream file(reportPath);
     const std::string text((std::istreambuf_iterator<char>(file)), {});
-    rk_win::JsonValue report;
+    vf_core::JsonValue report;
     std::string error;
-    if (!rk_win::parseJson(text, report, error) || !report.isObject()) throw std::runtime_error("量化报告不可解析");
+    if (!vf_core::parseJson(text, report, error) || !report.isObject()) throw std::runtime_error("量化报告不可解析");
     if (requiredString(report, "model") != model) throw std::runtime_error("量化报告架构不匹配");
     if (model == "scrfd" && requiredString(report, "geometry") != "letterbox_center_pad0")
         throw std::runtime_error("SCRFD 校准几何与生产不一致");

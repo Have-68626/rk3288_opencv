@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * FaceModelManifest —— manifest v1 的 Java 侧解析与安全校验（任务 14）。
  *
- * <p>本类是 C++ 契约 {@code rk_core::FaceRuntimeManifest::parseV1}（{@code src/cpp/include/FaceRuntimeProfile.h}）
+ * <p>本类是 C++ 契约 {@code vf_core::FaceRuntimeManifest::parseV1}（{@code src/cpp/include/FaceRuntimeProfile.h}）
  * 的 Java 镜像：字段名、缺省值、非法判定必须与之一致，否则会出现「Java 通过、native 拒绝」或反之。
  * native 侧 {@code NativeFaceBridge.loadProfile(manifestJson, abi)} 仍会<b>再解析一次</b>（权威判定），
  * 本类只负责在导入前尽早发现非法 manifest，避免把坏包写到磁盘后再回滚。

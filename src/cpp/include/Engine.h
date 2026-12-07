@@ -7,8 +7,6 @@
  */
 #pragma once
 
-#include "NamespaceCompat.h"
-
 #include "VideoManager.h"
 #include "AccelerationContract.h"
 #include "MotionDetector.h"
@@ -224,7 +222,7 @@ public:
     bool hasRealtimePipeline() const { return realtimeEnabled_.load(); }
 
     // 每次读取实时证据，避免初始化时的宏/环境变量被误报为运行成功。
-    std::vector<rk_accel::AccelContractStatus> accelerationStatuses() const;
+    std::vector<vf_accel::AccelContractStatus> accelerationStatuses() const;
 
     /** 实时管线当前快照代次（无管线为 0），供状态展示。 */
     uint64_t getRealtimeGeneration() const;

@@ -77,13 +77,13 @@ as_of=2026-12-07
   （3 份核心 + 1 份历史扩展预留），以保持既有 `config.json` 的钳制结果不变：
   `log.maxFileBytes` / `log.maxRollFiles` 是同一份 `config.json` 的键，分母改回 3 会让老部署的
   生效值突然放大。
-  ⚠️ **更正旧说法**（原文：本目录「两个日志链共用」——`rklog::` 常规日志 + 结构化识别日志）：
-  **本目录没有 `rklog::` 日志**。`src/service/` **根本未接入 rklog**（全仓 `src/service/` 对 `rklog` 只命中
-  `WinJsonConfig.cpp` 里那句「本服务未接入 rklog」的注释，无任何 `rklog::logXxx` 调用），而 rklog 的
-  文件落盘需先调 `rklog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android JNI
-  （`src/cpp/jni/config.cpp`）与两个测试 ⇒ **Windows 服务下不产生任何 rklog 文件**。
+  ⚠️ **更正旧说法**（原文：本目录「两个日志链共用」——`vflog::` 常规日志 + 结构化识别日志）：
+  **本目录没有 `vflog::` 日志**。`src/service/` **根本未接入 vflog**（全仓 `src/service/` 对 `vflog` 只命中
+  `WinJsonConfig.cpp` 里那句「本服务未接入 vflog」的注释，无任何 `vflog::logXxx` 调用），而 vflog 的
+  文件落盘需先调 `vflog::setLogDirs`（`src/cpp/src/NativeLog.cpp`），其调用方只有 Android JNI
+  （`src/cpp/jni/config.cpp`）与两个测试 ⇒ **Windows 服务下不产生任何 vflog 文件**。
   连带地，落盘面的记账口径（`WinConfig.h` 的 `kLogFileSetCount`、`WinJsonConfig.cpp` 的钳制告警文案）
-  固定为 **4 份**（3 份核心 + 1 份历史扩展预留；**不含** rklog）——分母不再随「写日志最多的可执行体」
+  固定为 **4 份**（3 份核心 + 1 份历史扩展预留；**不含** vflog）——分母不再随「写日志最多的可执行体」
   变化：旧 UI 已下线，保留 4 是为了让既有配置的钳制结果保持不变。
   写放大总预算（`WinConfig.h`）：`log.maxFileBytes × (log.maxRollFiles + 1) × 4 ≤ 512 MiB`
   （`kLogBudgetBytes`；单份均分额 `kLogPerSetBudgetBytes = 512 MiB / 4 = 134217728 字节`，单文件上限

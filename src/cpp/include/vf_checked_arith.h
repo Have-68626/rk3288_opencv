@@ -7,7 +7,7 @@
  * 产生负偏移/回绕，导致越界读写。本头提供溢出前拒绝的纯函数，host 可直接
  * 单测（tests/cpp/test_checked_arith.cpp）。
  *
- * M2-1：中性命名空间主定义落在 vf_jni；旧名 rk_jni 由 rk_checked_arith.h 转发。
+ * M2-3b：主定义命名空间为 vf_jni；M2-1 的兼容转发头已在清理步移除。
  */
 #pragma once
 

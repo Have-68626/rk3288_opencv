@@ -42,9 +42,6 @@ target_include_directories(vf_core INTERFACE
 )
 target_compile_definitions(vf_core INTERFACE RK_CORE_LIBRARY)
 
-# M2-3a 过渡：旧目标名保留为 ALIAS，避免漏改的外部脚本立刻断开（M2-3b 清理）。
-add_library(rk_core ALIAS vf_core)
-
 # ── C++ 编译器契约（T9）：仅 Clang/GNU ──
 # 注意: vf_core 是 INTERFACE 库，不能在此设置 compile_options。
 # -fno-exceptions -fno-rtti -fvisibility=hidden 需要逐 target 应用

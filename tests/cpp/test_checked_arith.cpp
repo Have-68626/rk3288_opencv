@@ -5,7 +5,7 @@
 // 失败，不写缓冲）；边界用例覆盖 INT_MAX/INT_MIN 及 46340² 边界。
 // 结构测试验证接入点：preview.cpp/camera.cpp/Engine.cpp 的调用点已替换为
 // checked 乘法（并移除裸 `* 4` / `row * dstStrideBytes` 表达式）。
-#include "rk_checked_arith.h"
+#include "vf_checked_arith.h"
 #include <gtest/gtest.h>
 
 #include <climits>
@@ -18,35 +18,35 @@ namespace {
 // ── 纯函数边界用例：合法乘积精确返回 ───────────────────────────
 TEST(MulS32Checked, InRangeProductsAreExact) {
     int out = 0;
-    EXPECT_TRUE(rk_jni::mulS32Checked(0, INT_MAX, out));
+    EXPECT_TRUE(vf_jni::mulS32Checked(0, INT_MAX, out));
     EXPECT_EQ(out, 0);
-    EXPECT_TRUE(rk_jni::mulS32Checked(INT_MAX, 1, out));
+    EXPECT_TRUE(vf_jni::mulS32Checked(INT_MAX, 1, out));
     EXPECT_EQ(out, INT_MAX);
-    EXPECT_TRUE(rk_jni::mulS32Checked(INT_MIN, 1, out));
+    EXPECT_TRUE(vf_jni::mulS32Checked(INT_MIN, 1, out));
     EXPECT_EQ(out, INT_MIN);
-    EXPECT_TRUE(rk_jni::mulS32Checked(INT_MAX, -1, out));
+    EXPECT_TRUE(vf_jni::mulS32Checked(INT_MAX, -1, out));
     EXPECT_EQ(out, -INT_MAX);
-    EXPECT_TRUE(rk_jni::mulS32Checked(-0x40000000, 2, out));  // -2^31 = INT_MIN
+    EXPECT_TRUE(vf_jni::mulS32Checked(-0x40000000, 2, out));  // -2^31 = INT_MIN
     EXPECT_EQ(out, INT_MIN);
-    EXPECT_TRUE(rk_jni::mulS32Checked(46340, 46340, out));  // 2147395600 < INT_MAX
+    EXPECT_TRUE(vf_jni::mulS32Checked(46340, 46340, out));  // 2147395600 < INT_MAX
     EXPECT_EQ(out, 46340 * 46340);
-    EXPECT_TRUE(rk_jni::mulS32Checked(1, 4, out));  // preview stride*4 常规值
+    EXPECT_TRUE(vf_jni::mulS32Checked(1, 4, out));  // preview stride*4 常规值
     EXPECT_EQ(out, 4);
 }
 
 // ── 负面用例：溢出必须在计算前拒绝（受控失败，不写 out） ─────────
 TEST(MulS32Checked, OverflowRejectedBeforeResult) {
     int out = 12345;  // 哨兵：失败时不得被写入
-    EXPECT_FALSE(rk_jni::mulS32Checked(INT_MAX, 2, out));
+    EXPECT_FALSE(vf_jni::mulS32Checked(INT_MAX, 2, out));
     EXPECT_EQ(out, 12345);  // 溢出路径不写 out
-    EXPECT_FALSE(rk_jni::mulS32Checked(INT_MIN, -1, out));
-    EXPECT_FALSE(rk_jni::mulS32Checked(0x40000000, 2, out));  // 2^31 > INT_MAX
-    EXPECT_FALSE(rk_jni::mulS32Checked(46341, 46341, out));   // 46341² 溢出
-    EXPECT_FALSE(rk_jni::mulS32Checked(INT_MAX, INT_MAX, out));
+    EXPECT_FALSE(vf_jni::mulS32Checked(INT_MIN, -1, out));
+    EXPECT_FALSE(vf_jni::mulS32Checked(0x40000000, 2, out));  // 2^31 > INT_MAX
+    EXPECT_FALSE(vf_jni::mulS32Checked(46341, 46341, out));   // 46341² 溢出
+    EXPECT_FALSE(vf_jni::mulS32Checked(INT_MAX, INT_MAX, out));
     // preview.cpp 场景：超大 stride（driver 异常）时 stride*4 溢出
-    EXPECT_FALSE(rk_jni::mulS32Checked(0x40000000, 4, out));
+    EXPECT_FALSE(vf_jni::mulS32Checked(0x40000000, 4, out));
     // Engine.cpp 场景：超大 pixelStride * (w-1)（w≤1920）溢出
-    EXPECT_FALSE(rk_jni::mulS32Checked(1919, 0x40000000, out));
+    EXPECT_FALSE(vf_jni::mulS32Checked(1919, 0x40000000, out));
 }
 
 // ── 结构测试：接入点验证（源文件必须已替换为 checked 乘法） ──────
@@ -81,7 +81,7 @@ TEST(MulS32CheckedIntegration, EngineCallSitesUseCheckedArith) {
     const std::string src = readSource("src/cpp/src/Engine.cpp");
     ASSERT_FALSE(src.empty()) << "无法读取 Engine.cpp";
     // 接入点：stride/pixelStride 乘积与缓冲末字节必须 checked/int64
-    EXPECT_NE(src.find("rk_jni::mulS32Checked"), std::string::npos);
+    EXPECT_NE(src.find("vf_jni::mulS32Checked"), std::string::npos);
     EXPECT_NE(src.find("int64_t yLast"), std::string::npos);
     EXPECT_NE(src.find("int64_t uLast"), std::string::npos);
     EXPECT_NE(src.find("int64_t needY"), std::string::npos);

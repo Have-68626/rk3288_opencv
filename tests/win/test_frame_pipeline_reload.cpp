@@ -7,7 +7,7 @@
 #if defined(RK_HAVE_NCNN) && RK_HAVE_NCNN
 #include "../cpp/ncnn_test_models.h"
 #endif
-#include "FileHash.h"  // rk_wcfr::calculateSHA256：断言捕获日志中 hash 与临时文件实际值一致
+#include "FileHash.h"  // vf_core::calculateSHA256：断言捕获日志中 hash 与临时文件实际值一致
 
 #include <atomic>
 #include <chrono>
@@ -627,8 +627,8 @@ bool test_pipeline_reload_reruns_manifest_check() {
     const auto lines = extractCascadeManifestLines(log);
     if (lines.size() != 2) return false;
 
-    const std::string shaA = rk_wcfr::calculateSHA256(tmp.fileA);
-    const std::string shaB = rk_wcfr::calculateSHA256(tmp.fileB);
+    const std::string shaA = vf_core::calculateSHA256(tmp.fileA);
+    const std::string shaB = vf_core::calculateSHA256(tmp.fileB);
     if (shaA == shaB) return false;  // 防御：内容不同则 hash 必不同
     // 首行反映 initialize 的 hashA；末行必须反映重载后的 hashB（reload 重跑了校验）
     return lines.front().find(shaA) != std::string::npos &&

@@ -125,5 +125,4 @@ private:
 
 }  // namespace vf_jni
 
-// M2-1 兼容桥：存量调用点继续使用 rk_jni，清理步再收口。
-namespace rk_jni = vf_jni;
+// M2-1 兼容桥：存量调用点继续使用 vf_jni，清理步再收口。
