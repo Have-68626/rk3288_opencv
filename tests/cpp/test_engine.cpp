@@ -309,6 +309,8 @@ struct RunningEngineGuard {
 
 // Task 1.1：推送一帧 NV21 并等待其发布（有界）；返回是否在超时内观察到新的发布序号。
 bool feedExternalFrameAndWait(Engine& engine, uint64_t& sequence, int width = 4, int height = 6) {
+    // M3-3：无消费端时发布器丢弃渲染帧；本辅助在驱动前把消费端置活（测试接缝，绕过时间窗）。
+    engine.setRenderConsumerActiveForTest(true);
     ExternalFrame input;
     input.format = ExternalFrameFormat::NV21;
     input.width = width;
@@ -1059,6 +1061,8 @@ TEST(EngineTest, RealtimeMissingModelPreviewsWithExplicitReason) {
     cv::Mat input(vf_core::config::FRAME_HEIGHT, vf_core::config::FRAME_WIDTH,
                   CV_8UC3, cv::Scalar(5, 5, 5));
     cv::Mat before = input.clone();
+    // M3-3：发布前置活消费端，否则渲染帧按「无消费端」被丢弃，下方的预览断言将不成立。
+    engine.setRenderConsumerActiveForTest(true);
     EXPECT_TRUE(engine.processFrameOnce(input));
     EXPECT_EQ(engine.getRealtimeReason(), "missing_model");
     EXPECT_TRUE(engine.getTrackViews().empty());
@@ -1887,6 +1891,7 @@ TEST(EngineTest, RevocationBetweenSnapshotAndPublishDropsStaleVerified) {
     ASSERT_TRUE(emptyIdx->reset({}, 512, e2)) << e2;
 
     // 启用发布屏障（仅对受测帧生效）：把引擎线程钉在「快照拷贝后、发布前」窗口。
+    engine.setRenderConsumerActiveForTest(true);  // M3-3：受测帧发布须被保存，供下方像素断言
     {
         std::lock_guard<std::mutex> lock(engine.mu);
         engine.armed = true;
@@ -1972,6 +1977,7 @@ TEST(EngineTest, RevocationCannotReturnBetweenFinalCheckAndEmit) {
         std::lock_guard<std::mutex> lock(engine.mu);
         engine.emitArmed = true;  // 仅对受测帧启用「发射临界区」屏障
     }
+    engine.setRenderConsumerActiveForTest(true);  // M3-3：受测帧发布须被保存，供下方像素断言
 
     std::thread framer([&] { engine.processFrameOnce(frame); });
     bool enteredOk = false;
@@ -2508,6 +2514,7 @@ TEST(EngineAccelerationEvidence, LibyuvSuccessRefreshesEvidenceAndFallbackRevoke
         ~RunningEngine() { engine.stop(); worker.join(); }
     } running(engine);
     uint64_t sequence = 0;
+    engine.setRenderConsumerActiveForTest(true);  // M3-3：单帧驱动须保存渲染帧
     auto feed = [&](ExternalFrameFormat format) {
         ExternalFrame input;
         input.format = format;

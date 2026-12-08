@@ -303,18 +303,10 @@ HttpResp handlePrivacyOpen(const HttpReq&, EndpointContext& ctx) {
 HttpResp handlePreviewJpg(const HttpReq&, EndpointContext& ctx) {
 #if RK_HANDLERS_HAS_OPENCV
     if (!ctx.pipe) return errJson(503, "pipeline_unavailable", "Pipeline 不可用");
-    RenderState rs;
-    if (!ctx.pipe->tryGetRenderState(rs)) return errJson(503, "frame_unavailable", "暂无可用画面");
-
-    cv::Mat img = rs.bgr;
-    if (img.empty()) return errJson(503, "frame_unavailable", "暂无可用画面");
-
-    for (const auto& f : rs.faces) {
-        cv::rectangle(img, f.rect, cv::Scalar(255, 255, 255), 2, cv::LINE_AA);
-    }
-    static const std::vector<int> jpegParams = {cv::IMWRITE_JPEG_QUALITY, 80};
-    std::vector<uchar> buf;
-    if (!cv::imencode(".jpg", img, buf, jpegParams)) return errJson(500, "encode_failed", "JPEG 编码失败");
+    // M3-2：直接复用帧级共享 JPEG（按 frameSeq 懒编码）；旧实现每次请求深拷贝整帧、
+    // 额外绘制白色人脸框并独立编码，多路预览对同一帧重复编码且画面出现双重框。
+    const auto jpeg = ctx.pipe->getPreviewJpeg(80);
+    if (!jpeg || jpeg->empty()) return errJson(503, "frame_unavailable", "暂无可用画面");
 
     HttpResp r;
     r.status = 200;
@@ -324,7 +316,7 @@ HttpResp handlePreviewJpg(const HttpReq&, EndpointContext& ctx) {
     r.headers.push_back({"X-Content-Type-Options", "nosniff"});
     r.headers.push_back({"X-Frame-Options", "DENY"});
     r.headers.push_back({"Content-Security-Policy", "default-src 'none'"});
-    r.body.assign(reinterpret_cast<const char*>(buf.data()), buf.size());
+    r.body.assign(reinterpret_cast<const char*>(jpeg->data()), jpeg->size());
     return r;
 #else
     (void)ctx;

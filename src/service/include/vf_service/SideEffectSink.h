@@ -22,7 +22,8 @@ public:
 
     // 调用方持渲染锁：Overlay 绘制 → 渲染态发布 → 结构化日志
     // logEntry 由调用方填充元数据（时间戳、相机名等），本方法补充 faces 后写入 logger_
-    void publish(FrameResult& result, FrameLogEntry& logEntry);
+    // drawOverlay=false 时跳过像素绘制（无活跃预览消费端，M3-3）；faces 发布与日志照常。
+    void publish(FrameResult& result, FrameLogEntry& logEntry, bool drawOverlay = true);
     // 在渲染锁外通知，使回调可以读取当前帧快照。
     void notifyFaces(const std::vector<DetectMatch>& matches);
 

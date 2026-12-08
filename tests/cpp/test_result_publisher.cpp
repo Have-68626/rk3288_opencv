@@ -162,6 +162,8 @@ bool test_publisher_monotonic_first_frame_emits() {    pipeline::ResultPublisher
 // 同 seq 不重复返回；新一帧（无命令）不得继承上一帧的像素绘制。
 bool test_publisher_applies_draw_commands_on_get_render_frame() {
     pipeline::ResultPublisher pub;
+    // M3-3：发布时按「消费端活跃窗口」决定是否保存整帧；本测试聚焦惰性合成，强制活跃。
+    pub.setPreviewConsumerActiveForTest(true);
     pipeline::FrameOutcome outcome;
     outcome.renderFrame = cv::Mat(120, 480, CV_8UC3, cv::Scalar(10, 10, 10));
     pipeline::DrawCommand rect;
@@ -200,6 +202,96 @@ bool test_publisher_applies_draw_commands_on_get_render_frame() {
     const cv::Vec3b cleanPixel = next.at<cv::Vec3b>(20, 150);
     if (cleanPixel[0] != 10 || cleanPixel[1] != 10 || cleanPixel[2] != 10) {
         std::cerr << "publisher: stale draw commands leaked into next frame" << std::endl;
+        return false;
+    }
+    return true;
+}
+
+// M3-3：无活跃渲染消费端时发布器不保存整帧与绘制命令；活跃时保存，
+// 绘制命令只在 getRenderFrame 返回副本时应用一次（同 seq 不重复应用）。
+bool test_publisher_drops_render_frame_without_active_consumer() {
+    pipeline::ResultPublisher pub;
+    pub.setPreviewConsumerActiveForTest(false);
+    pipeline::FrameOutcome idle;
+    idle.renderFrame = cv::Mat(120, 480, CV_8UC3, cv::Scalar(10, 10, 10));
+    pub.publish(std::move(idle));
+    if (pub.storedFramesForTest() != 0) {
+        std::cerr << "publisher: frame stored without active consumer, count="
+                  << pub.storedFramesForTest() << std::endl;
+        return false;
+    }
+    cv::Mat out;
+    uint64_t seq = 0;
+    if (pub.getRenderFrame(out, seq)) {
+        std::cerr << "publisher: dropped frame must not be retrievable" << std::endl;
+        return false;
+    }
+
+    pub.setPreviewConsumerActiveForTest(true);
+    pipeline::FrameOutcome active;
+    active.renderFrame = cv::Mat(120, 480, CV_8UC3, cv::Scalar(10, 10, 10));
+    pipeline::DrawCommand rect;
+    rect.kind = pipeline::DrawCommand::Kind::Rect;
+    rect.rect = cv::Rect(100, 20, 100, 80);
+    rect.bgrColor = {{0, 255, 0}};
+    rect.thickness = 3;
+    active.drawCommands.push_back(rect);
+    pub.publish(std::move(active));
+    if (pub.storedFramesForTest() != 1) {
+        std::cerr << "publisher: active consumer must store frame, count="
+                  << pub.storedFramesForTest() << std::endl;
+        return false;
+    }
+    if (!pub.getRenderFrame(out, seq) || pub.drawApplicationsForTest() != 1) {
+        std::cerr << "publisher: stored frame must be returned with draw applied once" << std::endl;
+        return false;
+    }
+    if (pub.getRenderFrame(out, seq) || pub.drawApplicationsForTest() != 1) {
+        std::cerr << "publisher: same seq must not reapply draw commands" << std::endl;
+        return false;
+    }
+    return true;
+}
+
+// M3-3：默认时间窗判据——getRenderFrame 刷新活跃窗口；超过 maxIdleMs 后发布不再保存。
+bool test_publisher_consumer_activity_window() {
+    pipeline::ResultPublisher pub;
+    long long clockMs = 1000;
+    pub.setNowFnForTest([&] { return clockMs; });
+
+    cv::Mat out;
+    uint64_t seq = 0;
+    pub.getRenderFrame(out, seq);  // 消费端首次轮询（尚无帧）：建立活跃窗口
+
+    clockMs = 1200;  // 窗口内（≤500ms）
+    pipeline::FrameOutcome first;
+    first.renderFrame = cv::Mat(60, 80, CV_8UC3, cv::Scalar(5, 5, 5));
+    pub.publish(std::move(first));
+    if (pub.storedFramesForTest() != 1) {
+        std::cerr << "publisher: publish within activity window must store, count="
+                  << pub.storedFramesForTest() << std::endl;
+        return false;
+    }
+
+    clockMs = 2000;  // 距上次消费 1000ms > 500ms：消费端视为不活跃
+    pipeline::FrameOutcome stale;
+    stale.renderFrame = cv::Mat(60, 80, CV_8UC3, cv::Scalar(5, 5, 5));
+    pub.publish(std::move(stale));
+    if (pub.storedFramesForTest() != 1) {
+        std::cerr << "publisher: publish after idle window must be dropped, count="
+                  << pub.storedFramesForTest() << std::endl;
+        return false;
+    }
+
+    clockMs = 2100;  // 重新轮询后恢复存储
+    pub.getRenderFrame(out, seq);
+    clockMs = 2200;
+    pipeline::FrameOutcome resumed;
+    resumed.renderFrame = cv::Mat(60, 80, CV_8UC3, cv::Scalar(5, 5, 5));
+    pub.publish(std::move(resumed));
+    if (pub.storedFramesForTest() != 2) {
+        std::cerr << "publisher: poll must re-arm activity window, count="
+                  << pub.storedFramesForTest() << std::endl;
         return false;
     }
     return true;

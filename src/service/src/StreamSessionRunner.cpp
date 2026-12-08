@@ -147,22 +147,43 @@ void StreamSessionRunner::runMjpeg(std::uintptr_t sock) {
                 continue;
             }
         }
-        cv::Mat frame;
-        if (!provider_(frame)) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(kMjpegIdleMs));
-            continue;
-        }
+        // M3-2：有 FramePipeline 时优先复用帧级共享 JPEG（同一 frameSeq 全服务只编码一次，
+        // 多路 MJPEG 会话共享同一只读缓冲）；无 pipe（单元测试的合成 provider）时保持
+        // 原逐会话编码路径，避免改变测试与嵌入式装配语义。
+        EncodedPreviewCache::JpegPtr cached;
+        if (pipe_) cached = pipe_->getPreviewJpeg(80);
 
-        std::vector<uchar> jpeg;
-        cv::imencode(".jpg", frame, jpeg, {cv::IMWRITE_JPEG_QUALITY, 80});
+        const unsigned char* jpegData = nullptr;
+        std::size_t jpegSize = 0;
+        std::vector<uchar> fallback;
+        if (cached && !cached->empty()) {
+            jpegData = cached->data();
+            jpegSize = cached->size();
+        } else {
+            if (!provider_) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(kMjpegIdleMs));
+                continue;
+            }
+            cv::Mat frame;
+            if (!provider_(frame)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(kMjpegIdleMs));
+                continue;
+            }
+            if (!cv::imencode(".jpg", frame, fallback, {cv::IMWRITE_JPEG_QUALITY, 80})) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(kMjpegIdleMs));
+                continue;
+            }
+            jpegData = fallback.data();
+            jpegSize = fallback.size();
+        }
 
         std::string part;
         part.reserve(128);
         part += "--rk_boundary\r\nContent-Type: image/jpeg\r\nContent-Length: ";
-        part += std::to_string(jpeg.size());
+        part += std::to_string(jpegSize);
         part += "\r\n\r\n";
         if (!writeRaw(sock, part.data(), part.size())) break;
-        if (!writeRaw(sock, reinterpret_cast<const char*>(jpeg.data()), jpeg.size())) break;
+        if (!writeRaw(sock, reinterpret_cast<const char*>(jpegData), jpegSize)) break;
         if (!writeRaw(sock, "\r\n", 2)) break;
         nextFrameAt = std::chrono::steady_clock::now() + minInterval;
     }

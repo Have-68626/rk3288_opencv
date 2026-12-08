@@ -50,6 +50,7 @@ add_executable(linux_local_service
     "src/service/src/HttpFacesServerPath.cpp"
     "src/service/src/HttpFacesPoster.cpp"
     "src/service/src/FramePipeline.cpp"
+    "src/service/src/EncodedPreviewCache.cpp"
     "src/service/src/CameraSwitchCoordinator.cpp"
     "src/service/src/RuntimeReloadCoordinator.cpp"
     "src/service/src/FrameProcessor.cpp"
