@@ -5,6 +5,7 @@
 
 using namespace vf_core;
 
+#include <algorithm>
 #include <filesystem>
 
 ArcFaceAdapter::ArcFaceAdapter() {
@@ -49,7 +50,10 @@ bool ArcFaceAdapter::configure(const EmbedderBackendOptions& options, std::strin
         cfg.ncnnBin = options.ncnnBin;
         cfg.ncnnInput = options.ncnnInput;
         cfg.ncnnOutput = options.ncnnOutput;
-        cfg.ncnnThreads = options.ncnnThreads;
+        // M3-4：<=0 视为「自动」（取统一线程预算）；显式值收敛到预算上界，防拉满逻辑核。
+        cfg.ncnnThreads = options.ncnnThreads > 0
+                              ? std::min(options.ncnnThreads, vf_core::inferenceThreadBudget())
+                              : vf_core::inferenceThreadBudget();
         cfg.ncnnLightmode = options.ncnnLightmode;
     } else if (backend == "qualcomm") {
         cfg.backend = ArcFaceEmbedderConfig::BackendType::Qualcomm;

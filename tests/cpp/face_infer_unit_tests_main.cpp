@@ -87,6 +87,7 @@ bool test_face_align_empty_image();
 bool test_face_align_negative_bbox();
 bool test_face_align_keypoints_out_non112();
 bool test_face_align_keypoints_uniform_fit_non_square();
+bool test_face_align_reuses_output_buffer();
 
 bool test_cleanup_temp_file_removed();
 bool test_cleanup_temp_dir_created_and_removed();
@@ -198,6 +199,7 @@ int main() {
         {"face_align_negative_bbox", test_face_align_negative_bbox},
         {"face_align_keypoints_out_non112", test_face_align_keypoints_out_non112},
         {"face_align_keypoints_uniform_fit_non_square", test_face_align_keypoints_uniform_fit_non_square},
+        {"face_align_reuses_output_buffer", test_face_align_reuses_output_buffer},
         {"cleanup_temp_file_removed", test_cleanup_temp_file_removed},
         {"cleanup_temp_dir_created_and_removed", test_cleanup_temp_dir_created_and_removed},
         {"cleanup_file_write_and_read", test_cleanup_file_write_and_read},

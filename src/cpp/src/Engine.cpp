@@ -1133,7 +1133,9 @@ void Engine::captureEnrollmentFaces(const cv::Mat& frame,
             }
             det.keypoints5 = kp;
         }
-        const FaceAlignResult ar = alignFaceForArcFace112(frame, det, alignOpt);
+        // M3-4：对齐输出复用线程本地缓冲，同尺寸连续人脸不再每脸重新分配。
+        static thread_local cv::Mat alignScratch;
+        const FaceAlignResult ar = alignFaceForArcFace112Into(frame, det, alignOpt, alignScratch);
         if (ar.alignedBgr.empty()) {
             // 对齐失败早退（逐脸路径**第 5 处**丢弃，此前只有裸 continue ⇒ 静默）。
             // 无向量可清（对齐阶段不产出特征向量），只补记一条限频日志——与下方 ①②③ 共用同一
@@ -1452,7 +1454,9 @@ void Engine::assignRealtimeIdentities(const cv::Mat& frame,
             }
             det.keypoints5 = kp;
         }
-        const FaceAlignResult ar = alignFaceForArcFace112(frame, det, alignOpt);
+        // M3-4：与 captureEnrollmentFaces 同口径，复用线程本地对齐缓冲（注册/匹配均无额外分配）。
+        static thread_local cv::Mat alignScratch;
+        const FaceAlignResult ar = alignFaceForArcFace112Into(frame, det, alignOpt, alignScratch);
         if (ar.alignedBgr.empty()) {
             // 对齐失败早退（逐脸路径**第 6 处**丢弃，此前只有裸 continue ⇒ 静默）。
             // 与 captureEnrollmentFaces 同口径：无向量可清，只补记一条限频日志，共用同一

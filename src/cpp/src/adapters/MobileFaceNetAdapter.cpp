@@ -1,5 +1,6 @@
 #include "adapters/MobileFaceNetAdapter.h"
 
+#include "InferenceBackendRegistry.h"
 #include "NativeLog.h"
 #include "NcnnParamGuard.h"
 
@@ -65,8 +66,8 @@ bool MobileFaceNetAdapter::load(const std::string& modelPath, std::string& err) 
     }
 
     net_.opt.lightmode = true;
-    net_.opt.num_threads = static_cast<int>(std::thread::hardware_concurrency());
-    if (net_.opt.num_threads < 1) net_.opt.num_threads = 1;
+    // M3-4：旧实现拉满 hardware_concurrency()，会与采集/HTTP 线程争核；改用统一预算。
+    net_.opt.num_threads = inferenceThreadBudget();
 
     {
         std::lock_guard<std::mutex> lock(mu_);

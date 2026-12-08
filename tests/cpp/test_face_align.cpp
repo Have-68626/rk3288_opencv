@@ -259,3 +259,72 @@ bool test_face_align_keypoints_out_non112() {
 bool test_face_align_keypoints_uniform_fit_non_square() {
     return assertKeypointsUniformFit(160, 96);
 }
+
+// M3-4：Into 版本在同一输出缓冲上连续调用 20 次——同尺寸不得重新分配（data 指针稳定），
+// 输出与旧接口逐字节一致；bbox 回退与关键点仿射两条路径都覆盖。
+bool test_face_align_reuses_output_buffer() {
+    cv::Mat img(480, 640, CV_8UC3, cv::Scalar(90, 120, 60));
+    cv::rectangle(img, cv::Rect(200, 100, 120, 140), cv::Scalar(255, 255, 255), cv::FILLED);
+
+    FaceDetection det;
+    det.bbox = cv::Rect2f(200.0f, 100.0f, 120.0f, 140.0f);
+    FaceAlignOptions opt;
+    opt.outW = 112;
+    opt.outH = 112;
+
+    cv::Mat buf;
+    const FaceAlignResult first = alignFaceForArcFace112Into(img, det, opt, buf);
+    if (first.alignedBgr.empty() || !first.usedBboxFallback) {
+        std::fprintf(stderr, "reuse: first call must take bbox fallback, got empty=%d fallback=%d\n",
+                     int(first.alignedBgr.empty()), int(first.usedBboxFallback));
+        return false;
+    }
+    if (first.alignedBgr.data != buf.data) {
+        std::fprintf(stderr, "reuse: result must alias the caller-provided buffer\n");
+        return false;
+    }
+    const uchar* stable = buf.data;
+    for (int i = 0; i < 20; ++i) {
+        const FaceAlignResult r = alignFaceForArcFace112Into(img, det, opt, buf);
+        if (r.alignedBgr.empty() || buf.data != stable || r.alignedBgr.data != stable) {
+            std::fprintf(stderr, "reuse: iteration %d reallocated the output buffer\n", i);
+            return false;
+        }
+    }
+    const FaceAlignResult legacy = alignFaceForArcFace112(img, det, opt);
+    if (legacy.alignedBgr.size() != buf.size() || legacy.alignedBgr.type() != buf.type() ||
+        cv::norm(legacy.alignedBgr, buf, cv::NORM_INF) != 0.0) {
+        std::fprintf(stderr, "reuse: bbox path output differs from legacy API\n");
+        return false;
+    }
+
+    // 关键点仿射路径：同尺寸复用同样不得重分配，且与旧接口一致。
+    FaceAlignOptions kOpt;
+    kOpt.outW = 112;
+    kOpt.outH = 112;
+    kOpt.preferKeypoints5 = true;
+    const cv::Mat probe = probeImage();
+    const FaceDetection probeDet = probeDetection();
+    cv::Mat kbuf;
+    const FaceAlignResult kFirst = alignFaceForArcFace112Into(probe, probeDet, kOpt, kbuf);
+    if (kFirst.alignedBgr.empty() || !kFirst.usedKeypoints5) {
+        std::fprintf(stderr, "reuse: keypoints path must be taken (empty=%d kp=%d)\n",
+                     int(kFirst.alignedBgr.empty()), int(kFirst.usedKeypoints5));
+        return false;
+    }
+    const uchar* kStable = kbuf.data;
+    for (int i = 0; i < 20; ++i) {
+        const FaceAlignResult r = alignFaceForArcFace112Into(probe, probeDet, kOpt, kbuf);
+        if (r.alignedBgr.empty() || kbuf.data != kStable) {
+            std::fprintf(stderr, "reuse: keypoints iteration %d reallocated the buffer\n", i);
+            return false;
+        }
+    }
+    const FaceAlignResult kLegacy = alignFaceForArcFace112(probe, probeDet, kOpt);
+    if (kLegacy.alignedBgr.size() != kbuf.size() || kLegacy.alignedBgr.type() != kbuf.type() ||
+        cv::norm(kLegacy.alignedBgr, kbuf, cv::NORM_INF) != 0.0) {
+        std::fprintf(stderr, "reuse: keypoints path output differs from legacy API\n");
+        return false;
+    }
+    return true;
+}

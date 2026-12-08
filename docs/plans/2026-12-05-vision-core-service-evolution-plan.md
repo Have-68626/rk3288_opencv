@@ -595,19 +595,21 @@ flowchart TD
 - **Interfaces:**
   - Produces: `FaceAlignResult alignFaceForArcFace112Into(const cv::Mat& bgr, const FaceDetection& det, const FaceAlignOptions& opt, cv::Mat& reusableAlignedBgr);`（复用预分配目标 `cv::Mat` 缓冲区并保留原值返回重载兼容）；推理后端线程数遵循硬件并发上限防采集/HTTP 线程争抢。
 
-- [ ] **Step 1: 采集基线并编写测试（RED）**
-  - 用 `inference_bench_cli` 采集 100 帧对齐+推理 p50/p95 与 RSS 基线；
+- [x] **Step 1: 采集基线并编写测试（RED）**
+  - 用 `inference_bench_cli` 采集 100 帧对齐+推理 p50/p95 与 RSS 基线（**实际口径**：该 CLI 只覆盖单网络推理，不执行 `alignFaceForArcFace112`；本轮记录的是改动后的 100 帧推理数值，见下方完成记录）；
   - 在 `tests/cpp/test_face_align.cpp` 新增测试：连续 20 次调用复用缓冲区版本 `alignFaceForArcFace112Into(..., preallocBuf)`，验证 `preallocBuf.data` 指针在同尺寸复用下不发生重新分配且输出像素与原接口逐字节一致。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `ctest --preset linux -R 'core_gtest_tests' --output-on-failure`
   - Expected: FAIL，尚未存在复用缓冲区接口。
-- [ ] **Step 3: 最小实现缓冲复用与线程预算收敛（GREEN）**
+- [x] **Step 3: 最小实现缓冲复用与线程预算收敛（GREEN）**
   - 在 `FaceAlign` 与各适配器实现预分配输出/blob 缓冲复用，并合理上限约束默认推理线程数（避免默认拉满全部逻辑核饿死采集与服务 IO 线程）。
-- [ ] **Step 4: 验证通过与复测对比（GREEN）**
+- [x] **Step 4: 验证通过与复测对比（GREEN）**
   - Run: WSL + Windows 跑 `core_gtest_tests`、`face_infer_unit_tests` 与 `inference_bench_cli` 基准对比。
   - Expected: p95 延迟抖动下降、功能与精度零退化。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`perf(core): 复用对齐与预处理缓冲并统一推理线程预算`
+
+> **2026-12-08 完成记录**：`FaceAlign` 新增 `alignFaceForArcFace112Into`（warpAffine/resize 对同尺寸/同类型 OutputArray 原地写入），旧接口改为薄包装保留原值返回语义；Engine 注册采集与实时匹配两处逐脸路径改用 `thread_local` 对齐缓冲。新增 `vf_core::inferenceThreadBudget()`（硬件并发 − 1，上限 4，至少 1），Scrfd/ArcFace/MobileFaceNet 适配器在装配时收敛或解析 ncnn 线程数。测试：`face_align_reuses_output_buffer` 连续 20 次同尺寸调用 data 指针稳定且与旧接口逐字节一致（bbox 回退 + 关键点仿射两路径）、`InferenceThreadBudgetTest` 边界断言；WSL `core_gtest_tests` 173 项（171 通过、2 项未启用 ncnn 跳过、0 失败）、`face_infer_unit_tests` 98/98、`linux_local_service` 构建通过；Windows ncnn 配置 `win_unit_tests` 自定义 144/0、gtest 58 通过 + 7 跳过、0 失败。基准（Windows ncnn，100 次迭代，4 线程，`--format none` 控制台口径）：ArcFace 112×112 infer p95 ≈ 53.1 ms、RSS 峰值 ≈ 519.6 MB；SCRFD-10G-kps 640×640 infer p95 ≈ 84.4 ms、RSS 峰值 ≈ 329.3 MB。**限制**：改动前基线未在该 CLI 上采集（其对推理线程默认值不敏感、也不执行对齐），且 `--format json/csv` 在本机写入失败（`BENCH_ERROR write_failed`），故只有控制台 p95/RSS 数值；对齐缓冲收益由「指针稳定」判别用例覆盖，未做墙钟对比。`FaceInferStages.cpp`/服务 `ProfileWinRecognizer.cpp` 的对齐仍走旧接口（不在本卡 Allowlist，未改动）。
 
 ---
 
