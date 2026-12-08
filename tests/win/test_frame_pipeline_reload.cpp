@@ -711,6 +711,51 @@ bool test_pipeline_processor_metrics_match_identify() {
         first.consumedCommand.detectStride == 8 && second.consumedCommand.detectStride == 8;
 }
 
+// M3-3：无预览消费端（从未调用 tryGetRenderState / getPreviewJpeg）时不绘制人脸框；
+// 首次预览消费建立活跃窗口后，下一帧恢复 Overlay。判别像素：底图灰 (64,64,64) vs
+// TimedRecognizer 未认证匹配的红框 (0,0,200)（框 {4,4,12,12}，厚度 2，取顶边 (4,10)）。
+bool test_pipeline_skips_overlay_without_preview_consumer() {
+    vf_service::AppConfig cfg;
+    cfg.model.recognition = "lbph";
+    cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
+    cfg.recognition.databasePath = ".";
+    cfg.dnn.enable = false;
+
+    vf_service::FramePipeline fp;
+    if (!fp.initialize(cfg)) return false;
+    fp.setRecognizerForTest(std::make_shared<TimedRecognizer>());
+
+    const cv::Mat image(32, 32, CV_8UC3, cv::Scalar(64, 64, 64));
+
+    // 帧 1：此前无任何预览像素消费 → 发布帧不画 Overlay。
+    auto seq = fp.currentFacesSeq();
+    fp.injectFrameForTest(image);
+    std::uint64_t done = 0;
+    if (!fp.waitFacesSeqChanged(seq, 3000, done)) { fp.shutdown(); return false; }
+    vf_service::RenderState first;
+    if (!fp.tryGetRenderState(first)) { fp.shutdown(); return false; }
+    const cv::Vec3b idlePixel = first.bgr.at<cv::Vec3b>(4, 10);
+    const bool overlaySkipped =
+        idlePixel[0] == 64 && idlePixel[1] == 64 && idlePixel[2] == 64;
+    if (!overlaySkipped) {
+        std::cerr << "[overlay] 无消费端帧仍被绘制: " << int(idlePixel[0]) << ","
+                  << int(idlePixel[1]) << "," << int(idlePixel[2]) << std::endl;
+        fp.shutdown();
+        return false;
+    }
+
+    // 上方 tryGetRenderState 已建立活跃窗口：帧 2 必须恢复绘制（红框顶边）。
+    seq = fp.currentFacesSeq();
+    fp.injectFrameForTest(image);
+    if (!fp.waitFacesSeqChanged(seq, 3000, done)) { fp.shutdown(); return false; }
+    vf_service::RenderState second;
+    if (!fp.tryGetRenderState(second)) { fp.shutdown(); return false; }
+    const cv::Vec3b border = second.bgr.at<cv::Vec3b>(4, 10);
+    const bool overlayDrawn = border[2] > 150 && border[1] < 100;
+    fp.shutdown();
+    return overlaySkipped && overlayDrawn;
+}
+
 namespace {
 // E3-2：可切换「返回人脸 / 空检测」与「是否认证」的脚本化识别器。
 class ScriptedProcessorRecognizer : public vf_service::IRecognizer {

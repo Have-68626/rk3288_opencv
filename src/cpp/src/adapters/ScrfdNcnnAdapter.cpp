@@ -1,5 +1,6 @@
 #include "adapters/ScrfdNcnnAdapter.h"
 
+#include "InferenceBackendRegistry.h"
 #include "NativeLog.h"
 #include "NcnnParamGuard.h"
 #include "pipeline/ScrfdDecoder.h"
@@ -53,7 +54,8 @@ public:
     bool load(const ScrfdNcnnConfig& cfg, std::string& err) {
         net_.clear();
         net_.opt.use_vulkan_compute = false;
-        net_.opt.num_threads = std::max(1, cfg.threads);
+        // M3-4：显式线程数收敛到统一下限/预算（cfg.threads<=0 时 std::clamp 也落到 1，而非 0 线程）。
+        net_.opt.num_threads = std::clamp(cfg.threads, 1, inferenceThreadBudget());
         // CVE-2026-50144：.param 文本预校验（与 YoloFace ncnn 路径一致的防护）
         std::string paramErr;
         if (!vf_core::validateNcnnParamFile(cfg.paramPath.c_str(), paramErr)) {

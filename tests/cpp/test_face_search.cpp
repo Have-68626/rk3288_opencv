@@ -3,13 +3,20 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <new>
 #include <limits>
+#include <random>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 
 namespace {
 
@@ -26,7 +33,7 @@ TEST(FaceSearchFiniteInputs, RejectsInfiniteTemplatesWithoutReplacingGallery) {
         ASSERT_FALSE(index.reset(std::move(entries), 2, err));
         EXPECT_FALSE(err.empty());
         ASSERT_EQ(index.size(), 1u);
-        EXPECT_EQ(index.entries()[0].id, "valid");
+        EXPECT_EQ(index.ids()[0], "valid");
         ASSERT_EQ(entries.size(), 1u);
         EXPECT_FLOAT_EQ(entries[0].embedding[0], 0.0f);
         EXPECT_FLOAT_EQ(entries[0].embedding[1], 0.0f);
@@ -435,37 +442,37 @@ TEST(FaceSearch, IndexSnapshotCopySupportedAndIndependent) {
     ASSERT_EQ(snap->size(), 1u);
     ASSERT_EQ(snap->dim(), 8u);
 
-    snap.reset();  // 快照析构：其内嵌模板缓冲经 ~FaceSearchEntry 清零后释放
+    snap.reset();  // 快照析构：其 SoA 矩阵与 ids 先就地清零，再释放缓冲
 
     EXPECT_EQ(idx.size(), 1u);  // 原索引不受影响
-    ASSERT_EQ(idx.entries().size(), 1u);
-    EXPECT_EQ(idx.entries()[0].id, "alice");
+    ASSERT_EQ(idx.ids().size(), 1u);
+    EXPECT_EQ(idx.ids()[0], "alice");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FACE-ENROLL-009（任务 B 补缺）：**成功替换路径**旧模板堆缓冲的清零——套件内直测
 // ═══════════════════════════════════════════════════════════════════════════════
 //
-// 缺口（本文件上方已自陈）：reset() 成功替换（`FaceSearchLinearIndex::reset` 对 `entries_` 的整体替换）
-// 时，旧 entries_ 的元素被析构 —— `~FaceSearchEntry` 先**就地清零** embedding/id、再释放各自堆缓冲。该
-// 「旧 embedding 堆缓冲已清零」此前**只在套件外**由一次性分配器探针给出内存级证据；套件内既有析构用例
-// （`EntryDestructorZeroizesInPlaceTemplateBytes`）只钉「析构就地清零」这一**类型级**性质，**并不**覆盖
-// 「**成功替换路径**会析构旧元素」这一调用路径 ⇒ 本用例补的正是后者（套件内此前**无成功替换路径**的观察手段）。
+// 缺口（本文件上方已自陈）：reset() 成功替换时，旧 SoA 矩阵由
+// `AlignedFloatMatrix::resetAndZero` 先**就地清零**再释放；调用方容器中的模板副本由 reset 结束时
+// `eraseEntriesSecretsInPlace` 清零。该「旧矩阵堆缓冲已清零」此前**只在套件外**由一次性分配器探针给出
+// 内存级证据；套件内既有析构用例（`EntryDestructorZeroizesInPlaceTemplateBytes`）只钉 FaceSearchEntry
+// 这一**类型级**性质，**并不**覆盖「**成功替换路径**会释放旧矩阵」这一调用路径 ⇒ 本用例补的正是后者。
 //
-// 本用例把该观测**收回套件内**：通过一个进程级 `operator new/delete` 拦截器，在**被测嵌入缓冲
+// 本用例把该观测**收回套件内**：通过一个进程级 `operator new/delete` 拦截器，在**被测矩阵缓冲
 // 即将被 free 的那一刻**把它的字节 memcpy 到测试自有缓冲（快照后照常 free ⇒ **绝不读取已释放内存**，
 // 与上方析构用例「不触碰已释放内存」的口径一致），随后只对**快照**做断言。
 //   · 控制组：一条**不经过任何清零路径**的对照缓冲，其在 free 时应被快照到明文（非全零）⇒ 证明
 //     拦截器确实能观察到「未清零」的缓冲（否则本用例的判据形同虚设）。
-//   · 判别组：被测旧模板缓冲在 free 时的快照必须**全零**。
+//   · 判别组：被测旧矩阵缓冲在 free 时的快照必须**全零**。
 //
-// 判别力：短路该清零（把 `~FaceSearchEntry` 里的 `eraseFaceSearchEntrySecrets(*this)` 注释掉，
-// 或把成功路径改成不析构旧元素）⇒ 快照保留明文 ⇒ 本用例翻红；还原 ⇒ 绿。
+// 判别力：短路该清零（把 `AlignedFloatMatrix::resetAndZero` 里的 `std::fill` 注释掉，
+// 或让 reset 不替换旧矩阵）⇒ 快照保留明文 ⇒ 本用例翻红；还原 ⇒ 绿。
 //
 // ⚠️ 代价与边界（如实登记）：
-//   ① 该 `operator new/delete` 是**进程级替换**，会对整个 core_unit_tests 二进制生效；实现为
-//      malloc/free 透传 + 一个「单指针观察窗」，未命中时零额外行为（新增/删除行为与默认一致）。
-//      over-aligned 分配走默认的对齐版 new/delete（未替换），与本次标量替换互不交叉。
+//   ① 该 `operator new/delete`（含对齐版）是**进程级替换**，会对整个 core_unit_tests 二进制
+//      生效；实现为 malloc/free 透传 + 一个「单指针观察窗」，未命中时零额外行为。对齐版
+//      new/delete 同时纳入观察窗，以覆盖 M3-1 的 SoA 矩阵缓冲。
 //   ② 观察窗恒定在测试作用域内 arm/disarm，gtest 默认顺序执行 ⇒ 无并发交错。
 //   ③ 它证明「旧模板缓冲在成功替换语义下被清零」，判据落在**释放那一刻的字节**上；不依赖分配器
 //      是否复用该块、也不读已释放内存。
@@ -482,6 +489,32 @@ bool allZeroBytes(const unsigned char* p, std::size_t n) {
     }
     return true;
 }
+
+// 命中观察窗时先快照再照常释放；快照容量不足时不捕获（防越界）。
+bool captureIfWatched(const void* p) {
+    if (p != nullptr && g_faceSearchArmed && p == g_faceSearchWatchPtr &&
+        g_faceSearchWatchBytes <= sizeof(g_faceSearchSnapshot)) {
+        std::memcpy(g_faceSearchSnapshot, p, g_faceSearchWatchBytes);
+        g_faceSearchCaptured = true;
+        return true;
+    }
+    return false;
+}
+
+// RAII 观察窗：fatal 断言提前返回时析构仍会 disarm，避免陈旧监视指针在后续分配中误命中。
+struct FaceSearchWatchArm {
+    FaceSearchWatchArm() = default;
+    FaceSearchWatchArm(const void* p, std::size_t n) { watch(p, n); }
+    void watch(const void* p, std::size_t n) {
+        g_faceSearchWatchPtr = const_cast<void*>(p);
+        g_faceSearchWatchBytes = n;
+        g_faceSearchCaptured = false;
+        g_faceSearchArmed = true;
+    }
+    ~FaceSearchWatchArm() { g_faceSearchArmed = false; }
+    FaceSearchWatchArm(const FaceSearchWatchArm&) = delete;
+    FaceSearchWatchArm& operator=(const FaceSearchWatchArm&) = delete;
+};
 }  // namespace
 
 // 进程级替换：malloc/free 透传；命中观察窗时先把字节快照下来再照常释放。
@@ -491,16 +524,44 @@ void* operator new(std::size_t n) {
     return p;
 }
 void operator delete(void* p) noexcept {
-    if (p != nullptr && g_faceSearchArmed && p == g_faceSearchWatchPtr) {
-        std::memcpy(g_faceSearchSnapshot, p, g_faceSearchWatchBytes);
-        g_faceSearchCaptured = true;
-    }
+    captureIfWatched(p);
     std::free(p);
 }
 void operator delete(void* p, std::size_t) noexcept { ::operator delete(p); }
 void* operator new[](std::size_t n) { return ::operator new(n); }
 void operator delete[](void* p) noexcept { ::operator delete(p); }
 void operator delete[](void* p, std::size_t) noexcept { ::operator delete(p); }
+
+// M3-1：SoA 矩阵经 `::operator new(bytes, std::align_val_t{32})` 分配，故对齐版
+// operator new/delete 也必须纳入同一观察窗，才能对「矩阵释放前已清零」做套件内观测。
+namespace {
+void* alignedAllocate(std::size_t n, std::size_t alignment) {
+#if defined(_WIN32)
+    return ::_aligned_malloc(n ? n : 1u, alignment);
+#else
+    const std::size_t rounded = ((n ? n : 1u) + alignment - 1u) / alignment * alignment;
+    return std::aligned_alloc(alignment, rounded);
+#endif
+}
+void alignedRelease(void* p) {
+#if defined(_WIN32)
+    ::_aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+}  // namespace
+void* operator new(std::size_t n, std::align_val_t al) {
+    void* p = alignedAllocate(n, static_cast<std::size_t>(al));
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+void operator delete(void* p, std::align_val_t) noexcept {
+    captureIfWatched(p);
+    alignedRelease(p);
+}
+void* operator new[](std::size_t n, std::align_val_t al) { return ::operator new(n, al); }
+void operator delete[](void* p, std::align_val_t al) noexcept { ::operator delete(p, al); }
 
 TEST(FaceSearch, SuccessfulReplaceZeroizesOldEmbeddingHeapBuffer) {
     FaceSearchLinearIndex idx;
@@ -512,10 +573,10 @@ TEST(FaceSearch, SuccessfulReplaceZeroizesOldEmbeddingHeapBuffer) {
     ASSERT_TRUE(idx.reset(std::move(oldEntries), 8, err)) << err;
     ASSERT_EQ(idx.size(), 1u);
 
-    // 取旧 embedding 堆缓冲（其所属元素即将被下一次成功替换析构）。
-    const float* oldBuf = idx.entries()[0].embedding.data();
+    // 取旧矩阵第 0 行的首指针（其所属缓冲即将被下一次成功替换清零并释放）。
+    const float* oldBuf = idx.rowData(0);
     ASSERT_NE(oldBuf, nullptr);
-    const std::size_t oldBytes = idx.entries()[0].embedding.size() * sizeof(float);
+    const std::size_t oldBytes = idx.dim() * sizeof(float);
     ASSERT_GT(oldBytes, 0u);
     ASSERT_LE(oldBytes, sizeof(g_faceSearchSnapshot));
 
@@ -524,12 +585,8 @@ TEST(FaceSearch, SuccessfulReplaceZeroizesOldEmbeddingHeapBuffer) {
     {
         auto* plain = new std::vector<float>(8, 7.0f);
         const float* plainBuf = plain->data();
-        g_faceSearchWatchPtr = const_cast<void*>(static_cast<const void*>(plainBuf));
-        g_faceSearchWatchBytes = plain->size() * sizeof(float);
-        g_faceSearchArmed = true;
-        g_faceSearchCaptured = false;
+        FaceSearchWatchArm arm(static_cast<const void*>(plainBuf), plain->size() * sizeof(float));
         delete plain;  // 释放对照缓冲（无清零路径）
-        g_faceSearchArmed = false;
         ASSERT_TRUE(g_faceSearchCaptured) << "控制组：未捕获到对照缓冲的释放";
         EXPECT_FALSE(allZeroBytes(g_faceSearchSnapshot, g_faceSearchWatchBytes))
                 << "控制组失败：未清零的对照缓冲快照却是全零 ⇒ 拦截器不可信，本用例无判别力";
@@ -537,22 +594,222 @@ TEST(FaceSearch, SuccessfulReplaceZeroizesOldEmbeddingHeapBuffer) {
 
     // 判别组：成功替换（install 一条新模板）。观察窗覆盖 reset 调用**及其后调用方容器的析构**——
     // 以防实现把旧缓冲 swap 回调用方容器、留到作用域末才释放（两臂都会经 ~FaceSearchEntry 清零）。
-    g_faceSearchWatchPtr = const_cast<void*>(static_cast<const void*>(oldBuf));
-    g_faceSearchWatchBytes = oldBytes;
-    g_faceSearchArmed = true;
-    g_faceSearchCaptured = false;
     {
+        FaceSearchWatchArm arm(static_cast<const void*>(oldBuf), oldBytes);
         std::vector<FaceSearchEntry> newEntries;
         newEntries.push_back(makeEntry("bob", 8, 5.0f));
         ASSERT_TRUE(idx.reset(std::move(newEntries), 8, err)) << err;
         ASSERT_EQ(idx.size(), 1u);          // 成功替换：新模板就位
-        EXPECT_EQ(idx.entries()[0].id, "bob");
+        EXPECT_EQ(idx.ids()[0], "bob");
     }  // newEntries 在此析构（若上面那次替换以 swap 承载旧缓冲，旧缓冲会于此释放）
-    g_faceSearchArmed = false;
 
     ASSERT_TRUE(g_faceSearchCaptured)
-            << "未捕获到旧模板缓冲的释放：成功替换未析构旧 entries_（或旧缓冲未按预期释放）";
+            << "未捕获到旧模板缓冲的释放：成功替换未释放旧矩阵（或旧缓冲未按预期释放）";
     EXPECT_TRUE(allZeroBytes(g_faceSearchSnapshot, oldBytes))
-            << "成功替换后旧模板堆缓冲未被清零（FACE-ENROLL-009 析构路径未生效）";
+            << "成功替换后旧矩阵堆缓冲未被清零（FACE-ENROLL-009 清零路径未生效）";
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// M3-1：SoA 对齐矩阵 + x86 SIMD
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// SIMD（AVX2 8-lane / SSE4.1 4-lane）在非 8/4 倍数维度上的尾部处理必须与标量一致。
+// 参考实现用 double 累加（比 float 更精确），容差 1e-5 足以覆盖 float 内核的舍入误差。
+// ⚠️ 覆盖边界：本用例只证明「当前被分发的内核与参考一致」，**不证明**运行的是 AVX2/SSE4.1
+//    ——把 selectDotFn 固定回标量仍会绿（只损失性能）；内核是否真正被执行由基准数据佐证。
+TEST(FaceSearch, SimdMatchesScalarAcrossNonMultipleDims) {
+    std::mt19937 rng(20261207u);
+    std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+    constexpr std::size_t kCount = 64;
+
+    for (std::size_t dim : {std::size_t(511), std::size_t(512), std::size_t(515)}) {
+        for (bool normalized : {true, false}) {
+            std::vector<std::vector<float>> raw(kCount, std::vector<float>(dim));
+            for (auto& v : raw) {
+                double sq = 0.0;
+                for (auto& x : v) {
+                    x = dist(rng);
+                    sq += static_cast<double>(x) * x;
+                }
+                if (normalized) {
+                    const double n = std::sqrt(sq);
+                    for (auto& x : v) x = static_cast<float>(x / n);
+                } else {
+                    // 非归一化样本整体缩小 10 倍：保持「非单位向量」语义的同时压低点积量级，
+                    // 使 float 累加误差稳定落在 1e-5 容差内（不改变余弦比值）。
+                    for (auto& x : v) x *= 0.1f;
+                }
+            }
+
+            std::vector<FaceSearchEntry> entries;
+            entries.reserve(kCount);
+            for (std::size_t i = 0; i < kCount; ++i) {
+                entries.push_back(FaceSearchEntry{"p" + std::to_string(i), raw[i]});
+            }
+
+            FaceSearchLinearIndex index;
+            std::string err;
+            ASSERT_TRUE(index.reset(std::move(entries), dim, err)) << err;
+
+            const std::vector<float>& query = raw[7 % kCount];
+            FaceSearchOptions opt;
+            opt.tieEpsilon = 0.0f;  // 无并列：按原始分数严格排序
+            opt.assumeL2Normalized = normalized;
+            const auto hits = index.searchTopK(query, kCount, opt, err);
+            ASSERT_TRUE(err.empty()) << err;
+            ASSERT_EQ(hits.size(), kCount);
+
+            const auto refNorm = [](const std::vector<float>& v) {
+                double s = 0.0;
+                for (float x : v) s += static_cast<double>(x) * x;
+                return std::sqrt(s);
+            };
+            const double qn = normalized ? 1.0 : refNorm(query);
+            std::vector<std::pair<double, std::size_t>> expected;
+            expected.reserve(kCount);
+            for (std::size_t i = 0; i < kCount; ++i) {
+                double dot = 0.0;
+                for (std::size_t j = 0; j < dim; ++j) dot += static_cast<double>(query[j]) * raw[i][j];
+                const double score = normalized ? dot : dot / (qn * refNorm(raw[i]));
+                expected.emplace_back(score, i);
+            }
+            std::sort(expected.begin(), expected.end(), [](const auto& a, const auto& b) {
+                if (a.first != b.first) return a.first > b.first;
+                return a.second < b.second;
+            });
+            for (std::size_t k = 0; k < kCount; ++k) {
+                EXPECT_EQ(hits[k].id, "p" + std::to_string(expected[k].second))
+                    << "dim=" << dim << " normalized=" << normalized;
+                EXPECT_NEAR(hits[k].score, expected[k].first, 1e-5)
+                    << "dim=" << dim << " normalized=" << normalized;
+            }
+        }
+    }
+}
+
+// SoA 矩阵（32B 对齐）在覆盖替换与析构两条释放路径上都必须先就地清零再释放；
+// 失败重置不得破坏现有索引状态（强异常安全）。
+TEST(FaceSearch, SoaMatrixZeroedOnResetAndDestruction) {
+    std::string err;
+    constexpr std::size_t kRows = 2;
+    {
+        FaceSearchLinearIndex idx;
+        std::vector<FaceSearchEntry> entries;
+        entries.push_back(makeEntry("alice", 8, 1.0f));
+        entries.push_back(makeEntry("bob", 8, 2.0f));
+        ASSERT_TRUE(idx.reset(std::move(entries), 8, err)) << err;
+        ASSERT_EQ(idx.size(), kRows);
+
+        const float* oldRow = idx.rowData(0);
+        ASSERT_NE(oldRow, nullptr);
+        EXPECT_EQ(reinterpret_cast<std::uintptr_t>(oldRow) % 32u, 0u) << "SoA 矩阵必须 32B 对齐";
+        const std::size_t stride = static_cast<std::size_t>(idx.rowData(1) - idx.rowData(0));
+        ASSERT_GE(stride, std::size_t(8));
+        const std::size_t oldBytes = stride * kRows * sizeof(float);
+        ASSERT_LE(oldBytes, sizeof(g_faceSearchSnapshot));
+
+        // 覆盖重置：旧矩阵必须在释放前就地清零。
+        {
+            FaceSearchWatchArm arm(static_cast<const void*>(oldRow), oldBytes);
+            std::vector<FaceSearchEntry> replacement;
+            replacement.push_back(makeEntry("carol", 8, 3.0f));
+            ASSERT_TRUE(idx.reset(std::move(replacement), 8, err)) << err;
+        }
+        ASSERT_TRUE(g_faceSearchCaptured) << "覆盖重置未释放旧矩阵";
+        EXPECT_TRUE(allZeroBytes(g_faceSearchSnapshot, oldBytes)) << "旧矩阵释放前未清零";
+
+        // 失败重置：索引状态保持不变，仍可检索。
+        std::vector<FaceSearchEntry> bad;
+        bad.push_back(makeEntry("dave", 4, 1.0f));  // dim 不一致
+        EXPECT_FALSE(idx.reset(std::move(bad), 8, err));
+        EXPECT_EQ(idx.size(), 1u);
+        EXPECT_EQ(idx.ids()[0], "carol");
+        const auto hits = idx.searchTopK(std::vector<float>(8, 1.0f), 1, FaceSearchOptions{}, err);
+        ASSERT_EQ(hits.size(), 1u);
+        EXPECT_EQ(hits[0].id, "carol");
+
+        // 析构：当前矩阵必须在释放前就地清零。
+        const float* row = idx.rowData(0);
+        ASSERT_NE(row, nullptr);
+        g_faceSearchWatchPtr = const_cast<void*>(static_cast<const void*>(row));
+        g_faceSearchWatchBytes = 8 * sizeof(float);
+        g_faceSearchArmed = true;
+        g_faceSearchCaptured = false;
+    }
+    g_faceSearchArmed = false;
+    ASSERT_TRUE(g_faceSearchCaptured) << "索引析构未释放矩阵";
+    EXPECT_TRUE(allZeroBytes(g_faceSearchSnapshot, 8 * sizeof(float))) << "析构路径未清零矩阵";
+}
+
+// M3-1：ids_（身份标签）与矩阵同属模板内容。覆盖重置、拷贝赋值、移动赋值与析构四条释放
+// 路径都必须先就地清零再释放（FACE-ENROLL-009）。长 id（>SSO）走堆缓冲，plain operator
+// delete 拦截器可观察其释放时刻的字节。
+TEST(FaceSearch, SoaIdsZeroedOnReplaceCopyMoveAndDestruction) {
+    const std::string longId(64, 'S');  // > SSO，走堆缓冲
+    std::string err;
+    const auto makeIdEntry = [](const std::string& id) {
+        return FaceSearchEntry{id, std::vector<float>(8, 1.0f)};
+    };
+    const auto snapshotZeroed = [&]() {
+        return allZeroBytes(g_faceSearchSnapshot, longId.size());
+    };
+
+    // 1) 覆盖重置：旧 ids_ 在替换时清零后释放。
+    FaceSearchLinearIndex idx;
+    {
+        std::vector<FaceSearchEntry> entries;
+        entries.push_back(makeIdEntry(longId));
+        ASSERT_TRUE(idx.reset(std::move(entries), 8, err)) << err;
+        ASSERT_GE(idx.ids()[0].size(), 32u);
+        FaceSearchWatchArm arm(static_cast<const void*>(idx.ids()[0].data()), longId.size());
+        std::vector<FaceSearchEntry> replacement;
+        replacement.push_back(makeIdEntry(longId));
+        ASSERT_TRUE(idx.reset(std::move(replacement), 8, err)) << err;
+    }
+    ASSERT_TRUE(g_faceSearchCaptured) << "覆盖重置未释放旧 id 缓冲";
+    EXPECT_TRUE(snapshotZeroed()) << "覆盖重置后旧 id 未清零";
+
+    // 2) 拷贝赋值：目标旧 ids 清零后释放。
+    FaceSearchLinearIndex src;
+    {
+        std::vector<FaceSearchEntry> entries;
+        entries.push_back(makeIdEntry("T" + longId));
+        ASSERT_TRUE(src.reset(std::move(entries), 8, err)) << err;
+    }
+    {
+        FaceSearchWatchArm arm(static_cast<const void*>(idx.ids()[0].data()), longId.size());
+        idx = src;
+    }
+    ASSERT_TRUE(g_faceSearchCaptured) << "拷贝赋值未释放旧 id 缓冲";
+    EXPECT_TRUE(snapshotZeroed()) << "拷贝赋值后旧 id 未清零";
+    EXPECT_EQ(idx.ids()[0].size(), longId.size() + 1u);
+
+    // 3) 移动赋值：目标旧 ids 清零后释放。
+    FaceSearchLinearIndex mover;
+    {
+        std::vector<FaceSearchEntry> entries;
+        entries.push_back(makeIdEntry("U" + longId));
+        ASSERT_TRUE(mover.reset(std::move(entries), 8, err)) << err;
+    }
+    {
+        FaceSearchWatchArm arm(static_cast<const void*>(idx.ids()[0].data()), longId.size());
+        idx = std::move(mover);
+    }
+    ASSERT_TRUE(g_faceSearchCaptured) << "移动赋值未释放旧 id 缓冲";
+    EXPECT_TRUE(snapshotZeroed()) << "移动赋值后旧 id 未清零";
+
+    // 4) 析构：ids_ 清零后释放（arm 先于 dying 构造 ⇒ dying 先析构）。
+    {
+        FaceSearchWatchArm arm;
+        {
+            FaceSearchLinearIndex dying;
+            std::vector<FaceSearchEntry> entries;
+            entries.push_back(makeIdEntry(longId));
+            ASSERT_TRUE(dying.reset(std::move(entries), 8, err)) << err;
+            arm.watch(static_cast<const void*>(dying.ids()[0].data()), longId.size());
+        }
+        ASSERT_TRUE(g_faceSearchCaptured) << "析构未释放 id 缓冲";
+        EXPECT_TRUE(snapshotZeroed()) << "析构后 id 未清零";
+    }
 }
 

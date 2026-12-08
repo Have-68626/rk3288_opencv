@@ -31,22 +31,6 @@ static cv::Rect clampRectToImage(const cv::Rect2f& r, const cv::Size& sz) {
     return cv::Rect(std::max(0, ix), std::max(0, iy), iw, ih);
 }
 
-static cv::Mat cropAndResize(const cv::Mat& bgr, const cv::Rect& roi, int outW, int outH) {
-    if (bgr.empty()) return {};
-    if (roi.width <= 0 || roi.height <= 0) return {};
-    if (outW <= 0 || outH <= 0) return {};
-
-    // Performance optimization: Avoid redundant clone() since cv::resize can read directly from a sub-matrix (ROI).
-    // Impact: Reduces memory allocation and memory copy overhead per face crop.
-    // Rollback: Revert to `cv::Mat cropped = bgr(roi).clone();` if compatibility issues arise with non-continuous data on specific OpenCV versions.
-    cv::Mat cropped = bgr(roi);
-    if (cropped.empty()) return {};
-
-    cv::Mat resized;
-    cv::resize(cropped, resized, cv::Size(outW, outH), 0, 0, cv::INTER_LINEAR);
-    return resized;
-}
-
 // ArcFace 5 点模板所在的参考坐标系边长：下列模板坐标定义在 112×112 画布上。
 constexpr float kArcFaceRefDim = 112.0f;
 
@@ -67,7 +51,9 @@ static bool pointsFinite(const std::array<cv::Point2f, 5>& pts) {
 
 }  // namespace
 
-FaceAlignResult alignFaceForArcFace112(const cv::Mat& bgr, const FaceDetection& det, const FaceAlignOptions& opt) {
+FaceAlignResult alignFaceForArcFace112Into(const cv::Mat& bgr, const FaceDetection& det,
+                                           const FaceAlignOptions& opt,
+                                           cv::Mat& reusableAlignedBgr) {
     FaceAlignResult r;
     if (bgr.empty()) {
         r.err = "FaceAlign: 输入图像为空";
@@ -77,6 +63,10 @@ FaceAlignResult alignFaceForArcFace112(const cv::Mat& bgr, const FaceDetection& 
         r.err = "FaceAlign: 输出尺寸非法";
         return r;
     }
+
+    // M3-4：输出直接渲染进 reusableAlignedBgr —— warpAffine/resize 对尺寸与类型匹配的
+    // OutputArray 原地写入，同尺寸连续调用不会重新分配（尺寸不匹配时由 OpenCV 自行创建）。
+    const cv::Size outSize(opt.outW, opt.outH);
 
     if (opt.preferKeypoints5 && det.keypoints5.has_value()) {
         const auto& kps = *det.keypoints5;
@@ -108,10 +98,10 @@ FaceAlignResult alignFaceForArcFace112(const cv::Mat& bgr, const FaceDetection& 
 
             cv::Mat M = cv::estimateAffinePartial2D(src, dst, cv::noArray(), cv::LMEDS);
             if (!M.empty() && M.cols == 3 && M.rows == 2) {
-                cv::Mat aligned;
-                cv::warpAffine(bgr, aligned, M, cv::Size(opt.outW, opt.outH), cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0, 0, 0));
-                if (!aligned.empty()) {
-                    r.alignedBgr = std::move(aligned);
+                cv::warpAffine(bgr, reusableAlignedBgr, M, outSize, cv::INTER_LINEAR,
+                               cv::BORDER_CONSTANT, cv::Scalar(0, 0, 0));
+                if (!reusableAlignedBgr.empty()) {
+                    r.alignedBgr = reusableAlignedBgr;  // 共享像素（见头文件契约）
                     r.usedKeypoints5 = true;
                     return r;
                 }
@@ -125,12 +115,23 @@ FaceAlignResult alignFaceForArcFace112(const cv::Mat& bgr, const FaceDetection& 
         return r;
     }
 
-    cv::Mat aligned = cropAndResize(bgr, roi, opt.outW, opt.outH);
-    if (aligned.empty()) {
+    cv::Mat cropped = bgr(roi);
+    if (cropped.empty()) {
         r.err = "FaceAlign: bbox 裁剪/resize 失败";
         return r;
     }
-    r.alignedBgr = std::move(aligned);
+    cv::resize(cropped, reusableAlignedBgr, outSize, 0, 0, cv::INTER_LINEAR);
+    if (reusableAlignedBgr.empty()) {
+        r.err = "FaceAlign: bbox 裁剪/resize 失败";
+        return r;
+    }
+    r.alignedBgr = reusableAlignedBgr;  // 共享像素（见头文件契约）
     r.usedBboxFallback = true;
     return r;
+}
+
+FaceAlignResult alignFaceForArcFace112(const cv::Mat& bgr, const FaceDetection& det, const FaceAlignOptions& opt) {
+    // 旧接口保持原值返回语义：局部缓冲区随结果 Mat 的引用计数存活到调用方用完为止。
+    cv::Mat scratch;
+    return alignFaceForArcFace112Into(bgr, det, opt, scratch);
 }

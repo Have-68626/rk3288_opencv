@@ -30,7 +30,7 @@ namespace vf_facebridge {
 // 精准撤销身份），取代此前只换库、不撤销身份的单向接口。原因：activateRuntime 换
 // 模型后，旧模型轨迹的 stableId 若不撤销会被持续保留——而新旧模型嵌入空间不同，残留 id 在新库
 // 并无对应，表现为「换模型后持续 VERIFIED <旧id>」直至该人离开画面 2 帧。keepIds 取新库全部
-// personId（FaceSearchLinearIndex::entries() 的 e.id，与 bridge_replaceGallery 同法），未命中者
+// personId（FaceSearchLinearIndex::ids() 的身份表，与 bridge_replaceGallery 同法），未命中者
 // 身份清为 "Unknown"（保留轨迹本体与 bbox）。
 bool injectGalleryToEngine(const std::shared_ptr<GallerySlot>& slot, const std::string& spaceId) {
     if (!g_engine) return true;
@@ -42,9 +42,9 @@ bool injectGalleryToEngine(const std::shared_ptr<GallerySlot>& slot, const std::
     // 由新图库快照构造有效身份集合；空快照 → 空 keepIds → 全部撤销（不丢框）。
     std::vector<std::string> keepIds;
     if (snap) {
-        const std::vector<FaceSearchEntry>& entries = snap->entries();
-        keepIds.reserve(entries.size());
-        for (const FaceSearchEntry& e : entries) keepIds.push_back(e.id);
+        const std::vector<std::string>& ids = snap->ids();
+        keepIds.reserve(ids.size());
+        for (const std::string& id : ids) keepIds.push_back(id);
     }
     return g_engine->applyGalleryUpdate(std::move(snap), keepIds, spaceId);
 }
@@ -126,7 +126,7 @@ jstring bridge_replaceGallery(JNIEnv* env, jclass /* clazz */,
             // 若 push_back 因异常失败，本条目 embedding 仍在此作用域内，需清零。
             auto entryGuard = makeScopeClearGuard([&entry] { secureClear(entry.embedding); });
             entry.id = std::move(id);
-            // 先复制 id 进有效身份集合，再随 entry 移入图库（entry.id 之后被 reset 移走）。
+            // 先复制 id 进有效身份集合，再随 entry 复制进图库（reset 成功后 entry 会被就地擦除）。
             keepIds.push_back(entry.id);
             entry.embedding = std::move(vec);
             entries.push_back(std::move(entry));

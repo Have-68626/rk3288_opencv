@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-05
+as_of=2026-12-08
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -504,27 +504,29 @@ flowchart TD
     - 对外以 `const std::vector<std::string>& ids() const` 与只读行指针 `const float* rowData(std::size_t idx) const` 替代原 `entries()`（同步更新仅有的 2 处消费方：`bridge_gallery.cpp` 与 `test_face_search.cpp`）；
     - x86_64 AVX2/FMA 与 SSE4.1 点积/L2 范数内核（保留 ARM NEON 内核及安全标量尾部循环）。
 
-- [ ] **Step 1: 采集基线并编写失败测试（RED）**
+- [x] **Step 1: 采集基线并编写失败测试（RED）**
   - 先运行当前 `win_face_database_perf` / `inference_bench_cli` 记录基线耗时（如 `N=1000..10000, dim=512` 检索耗时 p50/p95）。
   - 在 `tests/cpp/test_face_search.cpp` 先替换/新增：
     1. 将 `entries()` 消费断言更新为 `ids()` / `rowData(idx)`；
     2. 新增 `TEST(FaceSearch, SimdMatchesScalarAcrossNonMultipleDims)`：测试 `dim = 511, 512, 515`（覆盖 AVX2 8-lane 与 SSE4.1 4-lane 尾部）、`assumeL2Normalized = true/false` 下结果与纯标量参考实现误差 `< 1e-5f`；
     3. 新增 `TEST(FaceSearch, SoaMatrixZeroedOnResetAndDestruction)`：记录 32B 对齐矩阵首地址指针并在 `reset()` 失败、覆盖重置后验证全块 `float` 缓冲及 `ids_` 原地全量清零（守住 `FACE-ENROLL-009`）。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `ctest --preset linux -R 'core_gtest_tests' --output-on-failure`
   - Expected: FAIL，未定义 `ids()` / `rowData()`，对齐矩阵未落地。
-- [ ] **Step 3: 最小实现 SoA 布局与 x86 SIMD（GREEN）**
+- [x] **Step 3: 最小实现 SoA 布局与 x86 SIMD（GREEN）**
   - 实现 32B 对齐分配/析构自擦除连续浮点缓冲区（兼容 C++17 `::operator new(bytes, std::align_val_t{32})`）；
   - 实现 `__AVX2__`/`__FMA__` 与 `__SSE4_1__` 内核及运行时 CPUID 分发（或在不支持 AVX2 的 x86_64 目标安全回退 SSE4.1）；
   - 保留 `assumeL2Normalized = true` 时直接做 SIMD 点积（不破坏 `TieEpsilonComparatorIsStrictWeakOrder`），`false` 时 `dot / (qn * norms_[i])` 在内循环外仅做 1 次标量除法；
   - 同步更新 `bridge_gallery.cpp` 消费 `ids()`。
-- [ ] **Step 4: 验证通过与基准对比（GREEN）**
+- [x] **Step 4: 验证通过与基准对比（GREEN）**
   - Run: WSL + Windows 跑 `core_gtest_tests`、`core_unit_tests`、`win_face_database_perf`；Android 跑 JNI 11 源语法检查 + 桩测试。
   - Expected: `test_face_search.cpp` 全绿（含 `TieEpsilonComparatorIsStrictWeakOrder` 与 `CosineWithoutNormalization`），检索吞吐较基线提升且 0 擦除遗漏。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`perf(core): 将 FaceSearchLinearIndex 重构为 SoA 对齐矩阵并补全 x86 SIMD`
 
 ---
+
+> **2026-12-08 完成记录**（i5-13500H / GCC 13.3，dim=512，200 查询，warmup 20）：检索 p50 由 N=1000/5000/10000 的 871.6/4453.7/9138.0 µs 降至 **46.4/277.5/860.5 µs**；Windows MSVC SSE4.1 路径 `win_face_database_perf` 的 INDEX_SEARCH_P50_US=19.4（N=100）PASS；Linux `core_unit_tests`/`core_gtest_tests` 与 Windows 两套件均 0 失败；JNI 11 源语法检查（NDK 27 头）通过。
 
 ### Task M3-2：服务侧 `EncodedPreviewCache` 帧级共享 JPEG 编码缓存
 
@@ -537,24 +539,26 @@ flowchart TD
   - Consumes: `RenderState`（含单调递增 `frameSeq`）。
   - Produces: `class EncodedPreviewCache`（按 `frameSeq` 懒编码，内部持有受互斥保护的 `std::shared_ptr<const std::vector<uint8_t>>`，提供 `getOrEncode(uint64_t seq, const cv::Mat& bgr, int quality = 80, std::size_t* encodeCountOut = nullptr)`）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `tests/win/test_http_faces_server.cpp` 新增用例：
     1. 同一 `frameSeq` 下连续请求 3 次 `/api/v1/preview.jpg` 与 MJPEG 首帧，断言底层 `imencode` 执行次数严格为 **1** 次，且返回完全一致的只读 JPEG 缓冲；
     2. 当 `frameSeq` 未推进时不重复编码，无任何预览/快照请求时不触发编码（`encodeCount == 0`）；
     3. `handlePreviewJpg` 不再原地篡改共享 `render_.bgr` 像素。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests` / WSL `ctest --preset linux`
   - Expected: FAIL，当前每次 HTTP/MJPEG 拉帧独立调用 `cv::imencode`。
-- [ ] **Step 3: 最小实现共享缓存与去白框（GREEN）**
+- [x] **Step 3: 最小实现共享缓存与去白框（GREEN）**
   - 实现 `EncodedPreviewCache` 并挂入 `FramePipeline`；
   - 修改 `StreamSessionRunner::runMjpeg` 与 `JsonEndpointHandlers::handlePreviewJpg` 统一通过 `EncodedPreviewCache` 获取只读 `std::shared_ptr<const std::vector<uint8_t>>`，移除 `handlePreviewJpg` 中直接向 `rs.bgr` 画额外白框的旧逻辑。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；脚本 `node --test tests/scripts/web-contract.test.js`。
   - Expected: 全数 PASS，共享编码次数严格 = 1 / 帧。
-- [ ] **Step 5: 提交草案（待用户许可）**
+- [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`perf(service): 引入帧级共享 JPEG 编码缓存消除多路预览重复编码`
 
 ---
+
+> **2026-12-08 完成记录**：Windows `win_unit_tests` 自定义 143/0 失败、gtest 65 项 0 失败；新增 3 个 EncodedPreviewCache 测试（同帧单编码/跨帧重编码、HTTP 端点共享字节且无白框、MJPEG 首帧来自共享缓存）两次复跑均通过；`node --test tests/scripts/web-contract.test.js` 3/3；WSL 下 `linux_local_service` 全量构建与链接通过（OpenJPEG 2.5.0 使用 Temp 目录下的解包前缀、TIFF 使用系统库；`ldd` 无缺失依赖）。
 
 ### Task M3-3：核心与服务热路径去冗余 `clone()` + 按需 `DrawCommand` 合成
 
@@ -566,19 +570,21 @@ flowchart TD
   - Consumes: `M1-2` 产生的 `DrawCommand` 与 `M3-2` 的活跃消费端状态（`hasActivePreviewConsumer()`）。
   - Produces: 服务端仅在存在活跃预览客户端（MJPEG 连接 > 0 或近期 `/api/v1/preview.jpg` 活跃窗口内）时才克隆渲染帧并绘制叠加；核心 `Engine` / `ResultPublisher` 按需合成 `DrawCommand`，无活跃消费端（如隐藏屏幕预览且 RTMP 未推流）直接跳过整帧拷贝与绘制；**RTMP 推流激活时 `preview_nativeGetRtmpFrame` 仍视为活跃渲染消费端保留叠加框**。
 
-- [ ] **Step 1: 编写失败测试（RED）**
-  - 在 `tests/cpp/test_result_publisher.cpp` 新增 `NoCloneOrDrawWhenNoActivePreviewConsumer`：设置无预览消费端（及隐藏预览+RTMP 关闭）后发布 10 帧带人脸结果，断言像素拷贝/绘制计数为 0，打开 RTMP 消费标志后计数恢复且图像含叠加框。
-  - 在 `tests/win/test_frame_pipeline_reload.cpp` 新增测试：无任何 MJPEG 客户端且无快照请求时，帧管线不执行 `drawFacesOverlay` 像素改写。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
+  - 在 `tests/cpp/test_result_publisher.cpp` 新增 `publisher_drops_render_frame_without_active_consumer`（无消费端时发布不保存整帧/命令、取回为空；置活后保存且绘制只应用一次）与 `publisher_consumer_activity_window`（`getRenderFrame` 刷新 500ms 活跃窗口、超窗发布被丢弃、再轮询恢复）；窗口判据用注入单调钟，活跃开关用测试接缝，均与 `NoCloneOrDrawWhenNoActivePreviewConsumer` 的判别目标一致（未按 10 帧循环展开）。
+  - 在 `tests/win/test_frame_pipeline_reload.cpp` 新增 `pipeline_skips_overlay_without_preview_consumer`：无任何预览消费时首帧不画人脸框（底图像素不变），首次 `tryGetRenderState` 建立活跃窗口后下一帧恢复红框。
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `ctest --preset linux -R 'core_unit_tests|core_gtest_tests' --output-on-failure` 及 `win_unit_tests`
   - Expected: FAIL，当前无条件在热路径执行 `clone()` 与 `drawFacesOverlay()`。
-- [ ] **Step 3: 最小实现按需绘制与消去冗余拷贝（GREEN）**
-  - 梳理 `Engine.cpp`、`ResultPublisher.cpp`、`FramePipeline.cpp`、`SideEffectSink.cpp`，仅在确认写前或消费端需求时才拷贝底层 `cv::Mat`，其余路径利用 `cv::Mat` 只读引用计数零拷贝流转；`SideEffectSink` 将叠加框延迟到预览需要时执行。
-- [ ] **Step 4: 验证通过与基准对比（GREEN）**
+- [x] **Step 3: 最小实现按需绘制与消去冗余拷贝（GREEN）**
+  - `ResultPublisher` 增加 `hasActiveConsumer(maxIdleMs=500)` 活跃窗口（`getRenderFrame` 每次调用刷新）与发布时同判据丢弃；`Engine.cpp` 在无消费端时跳过整帧 `clone()`/绘制命令合成（publish 仍照常调用，文本回调与 tracks/events 语义不变）；`FramePipeline` 记录预览访问时间并在 `SideEffectSink::publish` 传入 `drawOverlay` 开关；RTMP 帧消费者经 `getRenderFrame`（`copyRenderFrameToBitmap`）自动计入活跃消费端。
+- [x] **Step 4: 验证通过与基准对比（GREEN）**
   - Run: WSL + Windows 核心/服务单测全绿，对比 720p/1080p 帧处理 CPU/RSS 与吞吐率。
   - Expected: 全部 PASS，无预览场景下内存带宽与帧延迟显著降低。
-- [ ] **Step 5: 提交草案（待用户许可）**
+- [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`perf(core,service): 削减热路径整帧深拷贝并实现按需预览合成`
+
+> **2026-12-08 完成记录**：WSL 下 `core_gtest_tests` 172 项（170 通过、2 项因未启用 ncnn 跳过、0 失败）、`face_infer_unit_tests` 97/97（含 2 个新增 publisher 用例）；`linux_local_service` 增量构建与链接通过（沿用 Temp 解包前缀的 OpenJPEG 2.5.0 与系统 TIFF）。Windows 在 `cache/builds/windows-vs2022-x64-ncnn`（NCNN=ON）下 `win_unit_tests` 自定义 144/0 失败（含新增 `pipeline_skips_overlay_without_preview_consumer`）、gtest 58 通过 + 7 跳过（symlink/环境类）、0 失败。⚠️ 另一构建目录 `cache/builds/windows-tests`（NCNN=OFF）在本机存在与本任务无关的既有失败（日志轮转 26 项失败并在会话中途 fastfail 中断，历史日志同样如此），不作验收基线。**未完成项**：720p/1080p 的 CPU/RSS 与吞吐率前后对比未单独测量，行为正确性由上述判别用例覆盖；无预览路径的收益待合并 M3-1/M3-4 后统一基准。
 
 ---
 
@@ -591,19 +597,21 @@ flowchart TD
 - **Interfaces:**
   - Produces: `FaceAlignResult alignFaceForArcFace112Into(const cv::Mat& bgr, const FaceDetection& det, const FaceAlignOptions& opt, cv::Mat& reusableAlignedBgr);`（复用预分配目标 `cv::Mat` 缓冲区并保留原值返回重载兼容）；推理后端线程数遵循硬件并发上限防采集/HTTP 线程争抢。
 
-- [ ] **Step 1: 采集基线并编写测试（RED）**
-  - 用 `inference_bench_cli` 采集 100 帧对齐+推理 p50/p95 与 RSS 基线；
+- [x] **Step 1: 采集基线并编写测试（RED）**
+  - 用 `inference_bench_cli` 采集 100 帧对齐+推理 p50/p95 与 RSS 基线（**实际口径**：该 CLI 只覆盖单网络推理，不执行 `alignFaceForArcFace112`；本轮记录的是改动后的 100 帧推理数值，见下方完成记录）；
   - 在 `tests/cpp/test_face_align.cpp` 新增测试：连续 20 次调用复用缓冲区版本 `alignFaceForArcFace112Into(..., preallocBuf)`，验证 `preallocBuf.data` 指针在同尺寸复用下不发生重新分配且输出像素与原接口逐字节一致。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `ctest --preset linux -R 'core_gtest_tests' --output-on-failure`
   - Expected: FAIL，尚未存在复用缓冲区接口。
-- [ ] **Step 3: 最小实现缓冲复用与线程预算收敛（GREEN）**
+- [x] **Step 3: 最小实现缓冲复用与线程预算收敛（GREEN）**
   - 在 `FaceAlign` 与各适配器实现预分配输出/blob 缓冲复用，并合理上限约束默认推理线程数（避免默认拉满全部逻辑核饿死采集与服务 IO 线程）。
-- [ ] **Step 4: 验证通过与复测对比（GREEN）**
+- [x] **Step 4: 验证通过与复测对比（GREEN）**
   - Run: WSL + Windows 跑 `core_gtest_tests`、`face_infer_unit_tests` 与 `inference_bench_cli` 基准对比。
   - Expected: p95 延迟抖动下降、功能与精度零退化。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`perf(core): 复用对齐与预处理缓冲并统一推理线程预算`
+
+> **2026-12-08 完成记录**：`FaceAlign` 新增 `alignFaceForArcFace112Into`（warpAffine/resize 对同尺寸/同类型 OutputArray 原地写入），旧接口改为薄包装保留原值返回语义；Engine 注册采集与实时匹配两处逐脸路径改用 `thread_local` 对齐缓冲。新增 `vf_core::inferenceThreadBudget()`（硬件并发 − 1，上限 4，至少 1），Scrfd/ArcFace/MobileFaceNet 适配器在装配时收敛或解析 ncnn 线程数。测试：`face_align_reuses_output_buffer` 连续 20 次同尺寸调用 data 指针稳定且与旧接口逐字节一致（bbox 回退 + 关键点仿射两路径）、`InferenceThreadBudgetTest` 边界断言；WSL `core_gtest_tests` 173 项（171 通过、2 项未启用 ncnn 跳过、0 失败）、`face_infer_unit_tests` 98/98、`linux_local_service` 构建通过；Windows ncnn 配置 `win_unit_tests` 自定义 144/0、gtest 58 通过 + 7 跳过、0 失败。基准（Windows ncnn，100 次迭代，4 线程，`--format none` 控制台口径）：ArcFace 112×112 infer p95 ≈ 53.1 ms、RSS 峰值 ≈ 519.6 MB；SCRFD-10G-kps 640×640 infer p95 ≈ 84.4 ms、RSS 峰值 ≈ 329.3 MB。**限制**：改动前基线未在该 CLI 上采集（其对推理线程默认值不敏感、也不执行对齐），且 `--format json/csv` 在本机写入失败（`BENCH_ERROR write_failed`），故只有控制台 p95/RSS 数值；对齐缓冲收益由「指针稳定」判别用例覆盖，未做墙钟对比。`FaceInferStages.cpp`/服务 `ProfileWinRecognizer.cpp` 的对齐仍走旧接口（不在本卡 Allowlist，未改动）。
 
 ---
 

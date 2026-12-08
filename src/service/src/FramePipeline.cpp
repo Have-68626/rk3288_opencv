@@ -29,6 +29,12 @@ struct PublicationScope {
     explicit PublicationScope(const FramePipeline* pipeline) : previous(publishingPipeline) { publishingPipeline = pipeline; }
     ~PublicationScope() { publishingPipeline = previous; }
 };
+
+// M3-3：预览消费活跃窗口的单调毫秒时间戳（与 ResultPublisher 的判据同口径）。
+long long steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 }
 
 namespace detail {
@@ -411,6 +417,8 @@ void FramePipeline::injectFrameForTest(const cv::Mat& bgr) {
 }
 
 bool FramePipeline::tryGetRenderState(RenderState& out) {
+    // M3-3：本函数是预览像素消费（帧提供器），无论是否有帧都刷新活跃窗口。
+    lastPreviewAccessMs_.store(steadyNowMs(), std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(renderMu_);
     if (render_.bgr.empty()) return false;
     render_.bgr.copyTo(out.bgr);
@@ -420,8 +428,43 @@ bool FramePipeline::tryGetRenderState(RenderState& out) {
     out.dropRate = render_.dropRate;
     out.stride = render_.stride;
     out.timestamp100ns = render_.timestamp100ns;
+    out.frameSeq = render_.frameSeq;
     out.status = render_.status;
     return true;
+}
+
+void FramePipeline::setRenderStateForTest(const cv::Mat& bgr, const std::vector<FaceMatch>& faces) {
+    std::lock_guard<std::mutex> lock(renderMu_);
+    render_.bgr = bgr.clone();
+    render_.faces = faces;
+    render_.frameSeq++;
+}
+
+EncodedPreviewCache::JpegPtr FramePipeline::getPreviewJpeg(int quality, std::size_t* encodeCountOut) {
+    // M3-3：预览 JPEG 消费（HTTP 快照 / MJPEG），无论是否有帧都刷新活跃窗口。
+    lastPreviewAccessMs_.store(steadyNowMs(), std::memory_order_relaxed);
+    std::uint64_t seq = 0;
+    cv::Mat frame;
+    {
+        std::lock_guard<std::mutex> lock(renderMu_);
+        if (render_.bgr.empty()) {
+            if (encodeCountOut) *encodeCountOut = previewCache_.encodeCount();
+            return nullptr;
+        }
+        seq = render_.frameSeq;
+        // 浅拷贝：保持该帧缓冲存活；发布后该缓冲不再被写入（SideEffectSink 先绘制再 move，
+        // 后续发布是整体替换 Mat，不会原地改写旧缓冲），故可在锁外安全编码。
+        frame = render_.bgr;
+    }
+    auto jpeg = previewCache_.getOrEncode(seq, frame, quality, nullptr);
+    if (encodeCountOut) *encodeCountOut = previewCache_.encodeCount();
+    return jpeg;
+}
+
+bool FramePipeline::hasActivePreviewConsumer(long long maxIdleMs) const {
+    const long long last = lastPreviewAccessMs_.load(std::memory_order_relaxed);
+    if (last == 0) return false;
+    return steadyNowMs() - last <= maxIdleMs;
 }
 
 bool FramePipeline::snapshotFaces(FacesSnapshot& out) {
@@ -731,7 +774,9 @@ void FramePipeline::processLoop() {
         // ── 副作用收口 + 渲染态状态文本（bgr/status 同临界区，读侧见原子一致快照） ──
         {
             std::lock_guard<std::mutex> lock(renderMu_);
-            sink_->publish(result, le);
+            // M3-3：无活跃预览消费端时不绘制人脸框（Overlay 只影响像素输出）。
+            sink_->publish(result, le, hasActivePreviewConsumer());
+            render_.frameSeq++;  // M3-2：整帧提交后推进预览缓存键
             render_.fps = fps;
             render_.inferMs = result.inferMs;
             render_.dropRate = lastDropRate;
