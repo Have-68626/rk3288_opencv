@@ -148,9 +148,11 @@ TEST(StaticFileToctouIntegration, OpensRelativeToPinnedRootWithoutReparsePoints)
 #if defined(_WIN32) && !defined(RK_SKIP_OPENCV)
 #include "vf_service/FramePipeline.h"
 #include "vf_service/JsonEndpointHandlers.h"  // FACE-ARCWIN-003：直调 health / reload handler
+#include "vf_service/EncodedPreviewCache.h"   // M3-2：帧级共享 JPEG 编码缓存
 #include "vf_service/WinJsonConfig.h"
 #include "vf_service/HttpFacesPoster.h"
 #include "vf_service/EventLogger.h"
+#include <opencv2/imgcodecs.hpp>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -1304,6 +1306,154 @@ TEST(HttpFacesStreamQuota, RunnerExitsWhenReaderStopsAndPeerCloses) {
     EXPECT_TRUE(blockedInSend)
         << "前置锚未成立：runner 在读者停读后已自行退出 ⇒ 本配置未制造出阻塞态，本用例无判别力"
            "（环境差异：发送缓冲过大而大帧仍未填满；此时应调大帧尺寸或调小 SO_SNDBUF）";
+    WSACleanup();
+}
+
+// ── M3-2：帧级共享 JPEG 编码缓存（EncodedPreviewCache）──────────────────
+// 背景：修复前每个 HTTP/MJPEG 消费者各自 tryGetRenderState（深拷贝）+ imencode；
+// 多路预览对同一帧重复编码。修复后同一 frameSeq 共享同一只读 JPEG 快照，每帧至多编码一次。
+
+TEST(EncodedPreviewCache, SharedJpegPerFrameSequence) {
+    vf_service::EncodedPreviewCache cache;
+    EXPECT_EQ(cache.encodeCount(), 0u) << "无请求时不得编码";
+
+    cv::Mat frame(32, 32, CV_8UC3, cv::Scalar(10, 20, 30));
+    std::size_t count = 0;
+    auto first = cache.getOrEncode(7, frame, 80, &count);
+    ASSERT_TRUE(first != nullptr);
+    EXPECT_EQ(count, 1u);
+
+    auto second = cache.getOrEncode(7, frame, 80, &count);
+    auto third = cache.getOrEncode(7, frame, 80, &count);
+    EXPECT_EQ(second.get(), first.get()) << "同一 frameSeq 必须共享同一只读缓冲";
+    EXPECT_EQ(third.get(), first.get());
+    EXPECT_EQ(count, 1u) << "同一 frameSeq 只允许编码一次";
+    EXPECT_TRUE(*first == *second && *second == *third);
+
+    auto next = cache.getOrEncode(8, frame, 80, &count);
+    EXPECT_EQ(count, 2u) << "frameSeq 推进后必须重新编码";
+    EXPECT_NE(next.get(), first.get());
+
+    cv::Mat empty;
+    std::size_t emptyCount = count;
+    EXPECT_EQ(cache.getOrEncode(9, empty, 80, &emptyCount), nullptr);
+    EXPECT_EQ(emptyCount, 2u) << "空帧不得编码";
+    EXPECT_EQ(cache.encodeCount(), 2u);
+}
+
+TEST(EncodedPreviewCache, PipelineSharesJpegAndHandlerDoesNotAlterFrame) {
+    vf_service::FramePipeline pipe;
+    std::size_t count = 0;
+    EXPECT_EQ(pipe.getPreviewJpeg(80, &count), nullptr) << "无渲染帧时不得产出/编码";
+    EXPECT_EQ(count, 0u);
+
+    cv::Mat frame(24, 32, CV_8UC3);
+    for (int y = 0; y < frame.rows; ++y) {
+        for (int x = 0; x < frame.cols; ++x) {
+            frame.at<cv::Vec3b>(y, x) = cv::Vec3b(static_cast<uchar>(x), static_cast<uchar>(y), 77);
+        }
+    }
+    vf_service::FaceMatch face;
+    face.rect = cv::Rect(2, 3, 10, 8);
+    face.personId = "p1";
+    face.confidence = 0.9;
+    face.accepted = true;
+    pipe.setRenderStateForTest(frame, {face});
+
+    auto j1 = pipe.getPreviewJpeg(80, &count);
+    ASSERT_TRUE(j1 != nullptr);
+    EXPECT_EQ(count, 1u);
+    auto j2 = pipe.getPreviewJpeg(80, &count);
+    EXPECT_EQ(j2.get(), j1.get());
+    EXPECT_EQ(count, 1u);
+
+    vf_service::EndpointContext ctx;
+    ctx.pipe = &pipe;
+    vf_service::HttpFacesServer::HttpRequest req;
+    req.method = "GET";
+    req.path = "/api/v1/preview.jpg";
+    const auto r1 = vf_service::handlers::handlePreviewJpg(req, ctx);
+    const auto r2 = vf_service::handlers::handlePreviewJpg(req, ctx);
+    ASSERT_EQ(r1.status, 200) << r1.body;
+    EXPECT_EQ(r1.contentType, "image/jpeg");
+    EXPECT_EQ(r1.body, r2.body);
+    EXPECT_EQ(count, 1u) << "HTTP 预览必须复用共享缓存，不得重复编码";
+
+    // 判别：处理器返回的必须正是共享缓存字节；且解码后不得出现纯白人脸框
+    // （旧实现会在画面上补白色 rectangle；本断言直接检测该回归，不依赖重新编码的字节确定性）。
+    // ⚠️ 用同类型比较：JPEG 头字节 ≥0x80，`std::equal` 直接比 unsigned char 与有符号 char 会误判。
+    ASSERT_EQ(r1.body.size(), j1->size());
+    const std::string cachedBytes(j1->begin(), j1->end());
+    EXPECT_EQ(cachedBytes, r1.body) << "HTTP 预览未直接复用共享 JPEG 缓冲区";
+    std::vector<uchar> body(j1->begin(), j1->end());
+    const cv::Mat decoded = cv::imdecode(body, cv::IMREAD_COLOR);
+    ASSERT_FALSE(decoded.empty());
+    int whitePixels = 0;
+    for (int y = 0; y < decoded.rows; ++y) {
+        for (int x = 0; x < decoded.cols; ++x) {
+            const auto p = decoded.at<cv::Vec3b>(y, x);
+            if (p[0] == 255 && p[1] == 255 && p[2] == 255) ++whitePixels;
+        }
+    }
+    EXPECT_EQ(whitePixels, 0) << "预览解码后出现纯白像素（旧实现的额外白框仍在绘制？）";
+
+    // 共享渲染帧像素不得被请求路径篡改。
+    vf_service::RenderState rs;
+    ASSERT_TRUE(pipe.tryGetRenderState(rs));
+    ASSERT_EQ(rs.bgr.rows, frame.rows);
+    ASSERT_EQ(rs.bgr.cols, frame.cols);
+    for (int y = 0; y < frame.rows; ++y) {
+        for (int x = 0; x < frame.cols; ++x) {
+            const auto expected = frame.at<cv::Vec3b>(y, x);
+            const auto actual = rs.bgr.at<cv::Vec3b>(y, x);
+            ASSERT_EQ(expected[0], actual[0]) << x << "," << y;
+            ASSERT_EQ(expected[1], actual[1]) << x << "," << y;
+            ASSERT_EQ(expected[2], actual[2]) << x << "," << y;
+        }
+    }
+
+    pipe.setRenderStateForTest(frame, {});
+    auto j3 = pipe.getPreviewJpeg(80, &count);
+    EXPECT_EQ(count, 2u) << "新帧必须触发重新编码";
+    EXPECT_NE(j3.get(), j1.get());
+}
+
+TEST(EncodedPreviewCache, MjpegFirstFrameComesFromSharedCache) {
+    WSADATA wsaData;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsaData), 0);
+    SOCKET serverSock = INVALID_SOCKET, clientSock = INVALID_SOCKET;
+    ASSERT_TRUE(makeLoopbackSocketPair(serverSock, clientSock));
+    setRecvTimeoutMs(clientSock, 50);
+
+    vf_service::FramePipeline pipe;
+    cv::Mat frame(48, 64, CV_8UC3, cv::Scalar(5, 10, 20));
+    pipe.setRenderStateForTest(frame, {});
+
+    std::atomic<bool> running{true};
+    vf_service::StreamLimits limits;
+    limits.mjpegMaxFps = 10;
+    // provider 恒失败：只有缓存路径能产出 JPEG，从而证明字节来自共享缓存而非各会话独立编码。
+    vf_service::StreamSessionRunner runner(
+        running, [](cv::Mat&) { return false; }, limits);
+    runner.setPipe(&pipe);
+
+    std::thread th([&]() {
+        runner.run(static_cast<std::uintptr_t>(serverSock), vf_service::StreamType::Mjpeg);
+    });
+
+    const std::string data = recvUntilDeadline(clientSock, std::chrono::milliseconds(1200));
+
+    running = false;
+    closesocket(clientSock);
+    th.join();
+    closesocket(serverSock);
+
+    EXPECT_NE(data.find("--rk_boundary"), std::string::npos)
+        << "MJPEG 未从共享缓存取到首帧（data.size=" << data.size() << "）";
+    EXPECT_NE(data.find("Content-Type: image/jpeg"), std::string::npos);
+    std::size_t count = 0;
+    (void)pipe.getPreviewJpeg(80, &count);
+    EXPECT_EQ(count, 1u) << "同一帧的 MJPEG 首帧不得引入额外编码";
     WSACleanup();
 }
 

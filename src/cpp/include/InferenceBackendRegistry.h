@@ -23,6 +23,7 @@
 #include <memory>
 #include <shared_mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -99,6 +100,15 @@ inline std::string normalizeBackendKey(std::string raw) {
 // 适配器「不需要配置」的约定错误串：pipeline 据此区分「该适配器不支持 configure」
 // 与「配置失败」。FaceDetector/Embedder 的默认实现即返回它。
 inline constexpr const char kConfigureUnsupported[] = "configure_unsupported";
+
+// M3-4：推理后端线程预算。默认取「硬件并发 - 1」（给采集/HTTP/渲染线程留余量），上限 4，
+// 避免大核桌面机上 ncnn 默认拉满全部逻辑核饿死服务线程；低核设备至少 1。
+// 显式配置的线程数由各适配器在装配时收敛到该上界；<=0 一律视为「自动」（取本值）。
+inline int inferenceThreadBudget() {
+    const unsigned hw = std::thread::hardware_concurrency();
+    const int cores = hw == 0 ? 1 : static_cast<int>(hw);
+    return std::clamp(cores - 1, 1, 4);
+}
 
 class InferenceBackendRegistry {
 public:

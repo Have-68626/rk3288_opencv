@@ -87,6 +87,7 @@ bool test_face_align_empty_image();
 bool test_face_align_negative_bbox();
 bool test_face_align_keypoints_out_non112();
 bool test_face_align_keypoints_uniform_fit_non_square();
+bool test_face_align_reuses_output_buffer();
 
 bool test_cleanup_temp_file_removed();
 bool test_cleanup_temp_dir_created_and_removed();
@@ -102,6 +103,8 @@ bool test_publisher_throttles_repeated_calls();
 bool test_publisher_concurrent_set_and_publish();
 bool test_publisher_monotonic_first_frame_emits();
 bool test_publisher_applies_draw_commands_on_get_render_frame();
+bool test_publisher_drops_render_frame_without_active_consumer();
+bool test_publisher_consumer_activity_window();
 bool test_publisher_distinguishes_pending_identity_from_auth_failure();
 bool test_face_infer_rejects_multiframe_consecutive_requirement();
 // §I3 单次管线统一装配的判别用例（见 test_face_infer_pipeline.cpp）。
@@ -196,6 +199,7 @@ int main() {
         {"face_align_negative_bbox", test_face_align_negative_bbox},
         {"face_align_keypoints_out_non112", test_face_align_keypoints_out_non112},
         {"face_align_keypoints_uniform_fit_non_square", test_face_align_keypoints_uniform_fit_non_square},
+        {"face_align_reuses_output_buffer", test_face_align_reuses_output_buffer},
         {"cleanup_temp_file_removed", test_cleanup_temp_file_removed},
         {"cleanup_temp_dir_created_and_removed", test_cleanup_temp_dir_created_and_removed},
         {"cleanup_file_write_and_read", test_cleanup_file_write_and_read},
@@ -208,6 +212,8 @@ int main() {
         {"publisher_concurrent_set_and_publish", test_publisher_concurrent_set_and_publish},
         {"publisher_monotonic_first_frame_emits", test_publisher_monotonic_first_frame_emits},
         {"publisher_applies_draw_commands_on_get_render_frame", test_publisher_applies_draw_commands_on_get_render_frame},
+        {"publisher_drops_render_frame_without_active_consumer", test_publisher_drops_render_frame_without_active_consumer},
+        {"publisher_consumer_activity_window", test_publisher_consumer_activity_window},
         {"video_manager_is_url_source_valid_urls", test_video_manager_is_url_source_valid_urls},
         {"video_manager_consumes_latest_frame_once", test_video_manager_consumes_latest_frame_once},
         {"video_manager_close_discards_pending_frame", test_video_manager_close_discards_pending_frame},

@@ -48,6 +48,8 @@ struct Mat {
 }
 #endif
 
+#include "vf_service/EncodedPreviewCache.h"
+
 namespace vf_service {
 
 class DnnSsdFaceDetector;
@@ -62,6 +64,9 @@ struct RenderState {
     double dropRate = 0.0;
     int stride = 1;
     std::uint64_t timestamp100ns = 0;
+    // M3-2：单调递增的渲染帧序号（每次 render_ 整帧提交 +1，受 renderMu_ 保护）。
+    // 作为帧级共享 JPEG 编码缓存的键：同一 seq 的所有预览消费者共享同一编码结果。
+    std::uint64_t frameSeq = 0;
     // 人类可读的运行状态 / 告警文本（在 FramePipeline.cpp 内多处写入）。
     // ⚠️ 如实口径（Task 4a-2 后）：全仓 tryGetRenderState 共 **2** 处调用点，均只取帧、丢弃本字段
     //    （JsonEndpointHandlers 的 handlePreviewJpg、StreamSession 的帧提供器）；旧 Win32 UI 与
@@ -143,7 +148,19 @@ public:
     // 测试辅助：读取 enroll 剩余样本数（epoch 守卫回写不覆盖新计数的判别断言）
     int enrollRemainingForTest() const;
 
+    // 测试辅助：直接设置渲染态（帧 + 人脸）并推进 frameSeq（预览缓存/端点测试用）。
+    void setRenderStateForTest(const cv::Mat& bgr, const std::vector<FaceMatch>& faces);
+
     bool tryGetRenderState(RenderState& out);
+
+    // M3-2：当前渲染帧的共享 JPEG（按 frameSeq 懒编码、多消费者共享）。
+    // 无渲染帧或编码失败返回 nullptr；encodeCountOut 回填累计编码次数（可为空）。
+    EncodedPreviewCache::JpegPtr getPreviewJpeg(int quality = 80, std::size_t* encodeCountOut = nullptr);
+
+    // M3-3：最近一次预览像素消费（tryGetRenderState / getPreviewJpeg）后 maxIdleMs 内视为
+    // 「有活跃预览消费端」。无消费端时 processLoop 跳过 Overlay 绘制（Overlay 只影响像素输出，
+    // faces 快照与结构化日志不受影响）。
+    bool hasActivePreviewConsumer(long long maxIdleMs = 500) const;
     bool snapshotFaces(FacesSnapshot& out);
     std::uint64_t currentFacesSeq() const;
     bool waitFacesSeqChanged(std::uint64_t lastSeq, int timeoutMs, std::uint64_t& outSeq) const;
@@ -282,6 +299,10 @@ private:
     std::mutex renderMu_;
     RenderState render_{};
     std::uint64_t frameIndex_ = 0;
+    // M3-2：帧级共享 JPEG 缓存（自有互斥锁，不参与 renderMu_ 锁序；见 getPreviewJpeg）。
+    EncodedPreviewCache previewCache_;
+    // M3-3：最近一次预览像素消费的单调毫秒时间戳（0 = 从未消费）；见 hasActivePreviewConsumer。
+    std::atomic<long long> lastPreviewAccessMs_{0};
 
     std::atomic<bool> enrollRequested_{false};
     std::string enrollPersonId_;

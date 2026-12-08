@@ -749,9 +749,13 @@ void Engine::run() {
             if (currentMode_ == MonitoringMode::MOTION_TRIGGERED &&
                 !motionDetector_->detect(frame)) {
                 pipeline::FrameOutcome outcome;
-                outcome.renderFrame = frame.clone();
-                // 契约 #2：等待态同样只产出绘制命令，像素合成在消费者边界完成。
-                outcome.drawCommands = compositeFrame({}, true);
+                // M3-3：无活跃渲染消费端时跳过等待态底图克隆与绘制命令合成；
+                // publish 仍照常调用，文本回调（NO_FACE 节流）与事件语义不受影响。
+                if (publisher_->hasActiveConsumer()) {
+                    outcome.renderFrame = frame.clone();
+                    // 契约 #2：等待态同样只产出绘制命令，像素合成在消费者边界完成。
+                    outcome.drawCommands = compositeFrame({}, true);
+                }
                 publisher_->publish(std::move(outcome));
             } else {
                 // 3-7. 委托 processFrame 管线
@@ -1129,7 +1133,9 @@ void Engine::captureEnrollmentFaces(const cv::Mat& frame,
             }
             det.keypoints5 = kp;
         }
-        const FaceAlignResult ar = alignFaceForArcFace112(frame, det, alignOpt);
+        // M3-4：对齐输出复用线程本地缓冲，同尺寸连续人脸不再每脸重新分配。
+        static thread_local cv::Mat alignScratch;
+        const FaceAlignResult ar = alignFaceForArcFace112Into(frame, det, alignOpt, alignScratch);
         if (ar.alignedBgr.empty()) {
             // 对齐失败早退（逐脸路径**第 5 处**丢弃，此前只有裸 continue ⇒ 静默）。
             // 无向量可清（对齐阶段不产出特征向量），只补记一条限频日志——与下方 ①②③ 共用同一
@@ -1448,7 +1454,9 @@ void Engine::assignRealtimeIdentities(const cv::Mat& frame,
             }
             det.keypoints5 = kp;
         }
-        const FaceAlignResult ar = alignFaceForArcFace112(frame, det, alignOpt);
+        // M3-4：与 captureEnrollmentFaces 同口径，复用线程本地对齐缓冲（注册/匹配均无额外分配）。
+        static thread_local cv::Mat alignScratch;
+        const FaceAlignResult ar = alignFaceForArcFace112Into(frame, det, alignOpt, alignScratch);
         if (ar.alignedBgr.empty()) {
             // 对齐失败早退（逐脸路径**第 6 处**丢弃，此前只有裸 continue ⇒ 静默）。
             // 与 captureEnrollmentFaces 同口径：无向量可清，只补记一条限频日志，共用同一
@@ -1580,10 +1588,13 @@ void Engine::renderResults() {
     if (snapshotIdentityVer != identityVersion_.load(std::memory_order_acquire)) {
         clearStableIdentities(outcome.tracks);
     }
+    // M3-3：无活跃渲染消费端（预览未轮询且 RTMP 未推流）时跳过整帧克隆与绘制命令合成，
+    // 发布器侧用同一判据丢弃存储；tracks/events 与文本回调不受影响，publish 仍照常调用。
+    const bool consumerActive = publisher_->hasActiveConsumer();
     // 门外只做底图克隆（仅人脸帧；无脸路径保持零拷贝），不在门外绘制：绘制统一放到门内
     // 校验②之后，按最终轨迹只画一次，避免旧实现「门外 3px 绿框 + 门内 2px 红框」的 1px 残留。
     cv::Mat drawBuf;
-    if (!outcome.tracks.empty()) {
+    if (consumerActive && !outcome.tracks.empty()) {
         // 绘制前断开与输入帧的共享：无 flip 时 processedFrame_ 别名输入帧（浅拷贝），
         // 就地画框会写共享缓冲，与渲染线程 copyTo 并发撕裂（A1/A2 审计）。
         drawBuf = processedFrame_.clone();
@@ -1613,8 +1624,10 @@ void Engine::renderResults() {
         // 校验② 若已把身份清为 Unknown，命令即为红框；待发布帧只承载底图（无脸时零拷贝别名，
         // 人脸时复用门外克隆的 drawBuf），像素合成由 ResultPublisher::getRenderFrame 在消费者
         // 副本上完成，旧实现「门外绿框 + 门内红框」的残留路径因此不存在。
-        outcome.renderFrame = outcome.tracks.empty() ? processedFrame_ : drawBuf;
-        outcome.drawCommands = compositeFrame(outcome.tracks, false);
+        if (consumerActive) {
+            outcome.renderFrame = outcome.tracks.empty() ? processedFrame_ : drawBuf;
+            outcome.drawCommands = compositeFrame(outcome.tracks, false);
+        }
         publisher_->publish(std::move(outcome));
     }
 }
@@ -1697,6 +1710,12 @@ bool Engine::getRenderFrame(cv::Mat& outFrame, uint64_t& inOutSeq) {
     if (!publisher_) return false;
     return publisher_->getRenderFrame(outFrame, inOutSeq);
 }
+
+#ifdef VF_ENABLE_TEST_SEAMS
+void Engine::setRenderConsumerActiveForTest(bool active) {
+    if (publisher_) publisher_->setPreviewConsumerActiveForTest(active);
+}
+#endif
 
 void Engine::setFlip(bool flipX, bool flipY) {
     const bool oldX = flipXEnabled_.exchange(flipX);

@@ -1,8 +1,10 @@
 #include "adapters/ScrfdNcnnAdapter.h"
+#include "InferenceBackendRegistry.h"
 #include <gtest/gtest.h>
 
 #include <opencv2/core.hpp>
 
+#include <thread>
 #include <vector>
 #include <filesystem>
 #include "ncnn_test_models.h"
@@ -217,3 +219,13 @@ TEST(ScrfdNcnnAdapterTest, RealForwardPreservesPaddedNchwChannels) {
     }
 }
 #endif
+
+// M3-4：推理线程预算——至少 1、上限 4，且（多核时）不超过硬件并发；
+// 该值被 Scrfd/ArcFace/MobileFaceNet 适配器用于收敛 ncnn 默认线程数。
+TEST(InferenceThreadBudgetTest, IsPositiveBoundedAndBelowHardware) {
+    const int budget = vf_core::inferenceThreadBudget();
+    EXPECT_GE(budget, 1);
+    EXPECT_LE(budget, 4);
+    const unsigned hw = std::thread::hardware_concurrency();
+    if (hw > 1) EXPECT_LE(static_cast<unsigned>(budget), hw);
+}

@@ -373,6 +373,16 @@ public:
 
     void setOnResultCallback(std::function<void(std::string)> callback);
 
+#ifdef VF_ENABLE_TEST_SEAMS
+    /**
+     * @brief 测试接缝：强制渲染消费端活跃状态（M3-3，绕过 500ms 时间窗判据）。
+     *
+     * 无消费端时 ResultPublisher 丢弃渲染帧；单帧驱动型测试（processFrameOnce / 屏障帧）
+     * 在发布前不会轮询 getRenderFrame，须显式置活才能断言发布帧像素。
+     */
+    void setRenderConsumerActiveForTest(bool active);
+#endif
+
 protected:
 #if defined(VF_ENABLE_TEST_SEAMS)
     /**

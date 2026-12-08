@@ -61,9 +61,11 @@ SideEffectSink::SideEffectSink(StructuredLogger* logger, RenderState* render)
 // 2. 更新 render_ 的 bgr / faces（调用方需在外层持有 renderMu_ 锁）
 // 3. 写结构化日志（若 logger_ 已打开）
 // ──────────────────────────────────────────────
-void SideEffectSink::publish(FrameResult& result, FrameLogEntry& logEntry) {
-    // ── 1. Overlay 绘制 ──
-    drawFacesOverlay(result.drawFrame, result.matches);
+void SideEffectSink::publish(FrameResult& result, FrameLogEntry& logEntry, bool drawOverlay) {
+    // ── 1. Overlay 绘制（M3-3：无活跃预览消费端时跳过，像素输出无消费者） ──
+    if (drawOverlay) {
+        drawFacesOverlay(result.drawFrame, result.matches);
+    }
 
     // 在 move 之前保存帧尺寸（供日志使用）
     const int frameCols = result.drawFrame.cols;
