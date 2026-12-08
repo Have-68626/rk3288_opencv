@@ -10,6 +10,14 @@
 #include <arm_neon.h>
 #endif
 
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+#define VF_FACESEARCH_X86 1
+#include <immintrin.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+#endif
+
 namespace {
 
 static float dotProductScalar(const float* a, const float* b, std::size_t dim) {
@@ -20,7 +28,7 @@ static float dotProductScalar(const float* a, const float* b, std::size_t dim) {
     return dot;
 }
 
-static float l2NormScalar(const float* v, std::size_t dim) {
+[[maybe_unused]] static float l2NormScalar(const float* v, std::size_t dim) {
     float s = 0.0f;
     for (std::size_t i = 0; i < dim; i++) {
         const float x = v[i];
@@ -72,9 +80,109 @@ static float l2NormNeon(const float* v, std::size_t dim) {
 }
 #endif
 
+// ── M3-1：x86_64 AVX2/FMA 与 SSE4.1 点积内核 + 运行时 CPUID 分发 ──
+// GCC/Clang 用 target 属性按函数生成 AVX2 代码（同一 TU 内可安全分发）；
+// MSVC 对 AVX2 intrinsic 要求整 TU 的 /arch:AVX2，故 MSVC 路径提供 SSE4.1 内核
+// （x86_64 的最低保证向量路径），运行时经 CPUID 检查后选择，不支持则回退标量。
+// 所有内核使用 unaligned load（行指针虽 32B 对齐，但 dim 尾部与查询向量无对齐保证）。
+#if defined(VF_FACESEARCH_X86)
+// 32 位 x86 基线可能无 SSE2（-mno-sse），故显式声明 sse2 目标；x86_64 本身即 SSE2 基线。
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("sse2")))
+#endif
+[[maybe_unused]] static float hsum128(__m128 v) {
+    // SSE2-only 水平求和（不依赖 SSE3 的 hadd），MSVC 默认编译集可用。
+    __m128 shuf = _mm_shuffle_ps(v, v, _MM_SHUFFLE(2, 3, 0, 1));
+    __m128 sums = _mm_add_ps(v, shuf);
+    shuf = _mm_shuffle_ps(sums, sums, _MM_SHUFFLE(1, 0, 3, 2));
+    sums = _mm_add_ps(sums, shuf);
+    return _mm_cvtss_f32(sums);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("avx")))
+static float hsum256(__m256 v) {
+    const __m128 lo = _mm256_castps256_ps128(v);
+    const __m128 hi = _mm256_extractf128_ps(v, 1);
+    return hsum128(_mm_add_ps(lo, hi));
+}
+
+__attribute__((target("avx2,fma")))
+static float dotProductAvx2(const float* a, const float* b, std::size_t dim) {
+    std::size_t i = 0;
+    __m256 acc = _mm256_setzero_ps();
+    for (; i + 8 <= dim; i += 8) {
+        acc = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc);
+    }
+    float dot = hsum256(acc);
+    for (; i < dim; i++) {
+        dot += a[i] * b[i];
+    }
+    return dot;
+}
+#endif  // __GNUC__ || __clang__
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("sse4.1")))
+static float dotProductSse41(const float* a, const float* b, std::size_t dim) {
+    std::size_t i = 0;
+    __m128 acc = _mm_setzero_ps();
+    for (; i + 4 <= dim; i += 4) {
+        acc = _mm_add_ps(acc, _mm_dp_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i), 0xF1));
+    }
+    float dot = _mm_cvtss_f32(acc);
+    for (; i < dim; i++) {
+        dot += a[i] * b[i];
+    }
+    return dot;
+}
+#elif defined(_MSC_VER)
+static float dotProductSse41(const float* a, const float* b, std::size_t dim) {
+    std::size_t i = 0;
+    __m128 acc = _mm_setzero_ps();
+    for (; i + 4 <= dim; i += 4) {
+        acc = _mm_add_ps(acc, _mm_dp_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i), 0xF1));
+    }
+    float dot = _mm_cvtss_f32(acc);
+    for (; i < dim; i++) {
+        dot += a[i] * b[i];
+    }
+    return dot;
+}
+#endif
+
+using DotFn = float (*)(const float*, const float*, std::size_t);
+
+static DotFn selectDotFn() {
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_cpu_init();
+    if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
+        return &dotProductAvx2;
+    }
+    if (__builtin_cpu_supports("sse4.1")) {
+        return &dotProductSse41;
+    }
+#elif defined(_MSC_VER)
+    int info[4] = {0, 0, 0, 0};
+    __cpuid(info, 1);
+    if ((info[2] & (1 << 19)) != 0) {  // ECX bit 19: SSE4.1
+        return &dotProductSse41;
+    }
+#endif
+    return &dotProductScalar;
+}
+
+static DotFn dotProductFn() {
+    static const DotFn fn = selectDotFn();
+    return fn;
+}
+#endif  // VF_FACESEARCH_X86
+
 static float dotProduct(const float* a, const float* b, std::size_t dim) {
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
     return dotProductNeon(a, b, dim);
+#elif defined(VF_FACESEARCH_X86)
+    return dotProductFn()(a, b, dim);
 #else
     return dotProductScalar(a, b, dim);
 #endif
@@ -83,6 +191,11 @@ static float dotProduct(const float* a, const float* b, std::size_t dim) {
 static float l2Norm(const float* v, std::size_t dim) {
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
     return l2NormNeon(v, dim);
+#elif defined(VF_FACESEARCH_X86)
+    const float s = dotProductFn()(v, v, dim);
+    const float n = std::sqrt(s);
+    if (!(n > 0.0f)) return 0.0f;
+    return n;
 #else
     return l2NormScalar(v, dim);
 #endif
@@ -107,6 +220,10 @@ void eraseEntrySecretsInPlace(FaceSearchEntry& entry) {
 
 void eraseEntriesSecretsInPlace(std::vector<FaceSearchEntry>& entries) {
     for (auto& e : entries) eraseEntrySecretsInPlace(e);
+}
+
+static void eraseIdsSecretsInPlace(std::vector<std::string>& ids) {
+    for (auto& id : ids) std::fill(id.begin(), id.end(), '\0');
 }
 
 // 作用域清零守卫（与 native_face_bridge_internal.h 的 ScopeClearGuard 同款 RAII 模式）：覆盖所有提前 return 分支
@@ -134,51 +251,74 @@ bool FaceSearchLinearIndex::reset(std::vector<FaceSearchEntry>&& entries, std::s
     err.clear();
     // 安全红线（FACE-ENROLL-009）：任何校验失败都必须在容器析构前就地擦除生物特征模板，
     // 否则形参所绑定的调用方容器析构会把 embedding 明文释放到堆上。
-    // committed 仅在成功且所有权已移交 entries_ 后置位；此前（即全部失败分支与异常展开
-    // 路径）由守卫无条件擦除——守卫覆盖所有 return，杜绝手写漏项。
+    // committed 仅在成功且新状态已就位后置位；此前（即全部失败分支与异常展开路径）
+    // 由守卫无条件擦除——守卫覆盖所有 return，杜绝手写漏项。
     bool committed = false;
     auto clearGuard = makeScopeClearGuard([&entries, &committed] {
         if (!committed) eraseEntriesSecretsInPlace(entries);
     });
 
-    if (dim == 0) {
-        err = "FaceSearchLinearIndex: dim 不能为 0";
-        return false;
-    }
-    static constexpr std::size_t kMaxLinearEntries = 10000;
-    if (entries.size() > kMaxLinearEntries) {
-        err = "FaceSearchLinearIndex: N 超过 " + std::to_string(kMaxLinearEntries) + "（当前仅支持线性检索）";
-        return false;
-    }
-
     std::vector<float> norms;
-    norms.reserve(entries.size());
-    for (std::size_t i = 0; i < entries.size(); i++) {
-        const auto& e = entries[i];
-        if (e.id.empty()) {
-            err = "FaceSearchLinearIndex: 存在空 id";
+    // 校验、范数与新状态构建全部纳入同一 try：任何 bad_alloc（含 norms 预留、错误文案
+    // 的字符串分配）都经 clearGuard 擦除调用方模板后以 false 返回，旧索引保持不变。
+    try {
+        if (dim == 0) {
+            err = "FaceSearchLinearIndex: dim 不能为 0";
             return false;
         }
-        if (e.embedding.size() != dim) {
-            err = "FaceSearchLinearIndex: embedding dim 不一致";
+        static constexpr std::size_t kMaxLinearEntries = 10000;
+        if (entries.size() > kMaxLinearEntries) {
+            err = "FaceSearchLinearIndex: N 超过 " + std::to_string(kMaxLinearEntries) + "（当前仅支持线性检索）";
             return false;
         }
-        for (float v : e.embedding) {
-            if (!std::isfinite(v)) {
-                err = std::isnan(v) ? "FaceSearchLinearIndex: embedding 包含 NaN"
-                                    : "FaceSearchLinearIndex: embedding 包含 Inf";
+
+        norms.reserve(entries.size());
+        for (std::size_t i = 0; i < entries.size(); i++) {
+            const auto& e = entries[i];
+            if (e.id.empty()) {
+                err = "FaceSearchLinearIndex: 存在空 id";
                 return false;
             }
+            if (e.embedding.size() != dim) {
+                err = "FaceSearchLinearIndex: embedding dim 不一致";
+                return false;
+            }
+            for (float v : e.embedding) {
+                if (!std::isfinite(v)) {
+                    err = std::isnan(v) ? "FaceSearchLinearIndex: embedding 包含 NaN"
+                                        : "FaceSearchLinearIndex: embedding 包含 Inf";
+                    return false;
+                }
+            }
+            norms.push_back(l2Norm(e.embedding.data(), dim));
         }
-        norms.push_back(l2Norm(e.embedding.data(), dim));
-    }
 
-    dim_ = dim;
-    // 成功替换（§2.5-H）：旧 entries_ 的元素在此被析构，其 `~FaceSearchEntry` 先就地清零
-    // embedding/id，随后才释放各自堆缓冲 ⇒ 旧库不会以明文被 free。无需在此手写擦除。
-    entries_ = std::move(entries);
-    norms_ = std::move(norms);
-    committed = true;  // 所有权已移交；守卫析构时不再擦除
+        // 构建新状态（SoA 对齐矩阵 + ids + norms）。任何异常都由 clearGuard 擦除调用方模板后
+        // 返回失败，旧索引保持不变（强异常安全）。
+        AlignedFloatMatrix matrix;
+        matrix.allocate(entries.size(), dim);
+        std::vector<std::string> ids;
+        ids.reserve(entries.size());
+        auto idsGuard = makeScopeClearGuard([&ids] { eraseIdsSecretsInPlace(ids); });
+        for (std::size_t i = 0; i < entries.size(); i++) {
+            const auto& e = entries[i];
+            std::memcpy(matrix.row(i), e.embedding.data(), dim * sizeof(float));
+            ids.push_back(e.id);
+        }
+        // 成功替换：先清零旧 ids（string 缓冲在覆盖时释放），矩阵赋值内部清零旧矩阵，
+        // 随后把新状态移入成员。
+        eraseIdsInPlace();
+        matrix_ = std::move(matrix);
+        ids_ = std::move(ids);
+        norms_ = std::move(norms);
+        dim_ = dim;
+    } catch (const std::bad_alloc&) {
+        err = "FaceSearchLinearIndex: 内存不足";
+        return false;
+    }
+    committed = true;  // 新状态已就位
+    // 调用方容器中的模板副本在成功路径上同样就地擦除（不再以 move 方式搬空容器）。
+    eraseEntriesSecretsInPlace(entries);
     return true;
 }
 
@@ -199,8 +339,8 @@ std::vector<FaceSearchHit> FaceSearchLinearIndex::searchTopK(const std::vector<f
             return {};
         }
     }
-    if (topK == 0 || entries_.empty()) return {};
-    if (topK > entries_.size()) topK = entries_.size();
+    if (topK == 0 || ids_.empty()) return {};
+    if (topK > ids_.size()) topK = ids_.size();
 
     const float qn = opt.assumeL2Normalized ? 1.0f : l2Norm(query.data(), dim_);
 
@@ -210,10 +350,9 @@ std::vector<FaceSearchHit> FaceSearchLinearIndex::searchTopK(const std::vector<f
     };
 
     std::vector<FastHit> fastHits;
-    fastHits.reserve(entries_.size());
-    for (std::size_t i = 0; i < entries_.size(); i++) {
-        const auto& e = entries_[i];
-        const float score = cosineSimilarity(query.data(), qn, e.embedding.data(), norms_[i], dim_, opt.assumeL2Normalized);
+    fastHits.reserve(ids_.size());
+    for (std::size_t i = 0; i < ids_.size(); i++) {
+        const float score = cosineSimilarity(query.data(), qn, matrix_.row(i), norms_[i], dim_, opt.assumeL2Normalized);
         fastHits.push_back({i, score});
     }
 
@@ -260,8 +399,7 @@ std::vector<FaceSearchHit> FaceSearchLinearIndex::searchTopK(const std::vector<f
     std::vector<FaceSearchHit> hits;
     hits.reserve(fastHits.size());
     for (const auto& fh : fastHits) {
-        hits.push_back(FaceSearchHit{entries_[fh.index].id, fh.index, fh.score});
+        hits.push_back(FaceSearchHit{ids_[fh.index], fh.index, fh.score});
     }
     return hits;
 }
-

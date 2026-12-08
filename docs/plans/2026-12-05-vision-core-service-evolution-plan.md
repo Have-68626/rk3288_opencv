@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-05
+as_of=2026-12-08
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -504,27 +504,29 @@ flowchart TD
     - 对外以 `const std::vector<std::string>& ids() const` 与只读行指针 `const float* rowData(std::size_t idx) const` 替代原 `entries()`（同步更新仅有的 2 处消费方：`bridge_gallery.cpp` 与 `test_face_search.cpp`）；
     - x86_64 AVX2/FMA 与 SSE4.1 点积/L2 范数内核（保留 ARM NEON 内核及安全标量尾部循环）。
 
-- [ ] **Step 1: 采集基线并编写失败测试（RED）**
+- [x] **Step 1: 采集基线并编写失败测试（RED）**
   - 先运行当前 `win_face_database_perf` / `inference_bench_cli` 记录基线耗时（如 `N=1000..10000, dim=512` 检索耗时 p50/p95）。
   - 在 `tests/cpp/test_face_search.cpp` 先替换/新增：
     1. 将 `entries()` 消费断言更新为 `ids()` / `rowData(idx)`；
     2. 新增 `TEST(FaceSearch, SimdMatchesScalarAcrossNonMultipleDims)`：测试 `dim = 511, 512, 515`（覆盖 AVX2 8-lane 与 SSE4.1 4-lane 尾部）、`assumeL2Normalized = true/false` 下结果与纯标量参考实现误差 `< 1e-5f`；
     3. 新增 `TEST(FaceSearch, SoaMatrixZeroedOnResetAndDestruction)`：记录 32B 对齐矩阵首地址指针并在 `reset()` 失败、覆盖重置后验证全块 `float` 缓冲及 `ids_` 原地全量清零（守住 `FACE-ENROLL-009`）。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `ctest --preset linux -R 'core_gtest_tests' --output-on-failure`
   - Expected: FAIL，未定义 `ids()` / `rowData()`，对齐矩阵未落地。
-- [ ] **Step 3: 最小实现 SoA 布局与 x86 SIMD（GREEN）**
+- [x] **Step 3: 最小实现 SoA 布局与 x86 SIMD（GREEN）**
   - 实现 32B 对齐分配/析构自擦除连续浮点缓冲区（兼容 C++17 `::operator new(bytes, std::align_val_t{32})`）；
   - 实现 `__AVX2__`/`__FMA__` 与 `__SSE4_1__` 内核及运行时 CPUID 分发（或在不支持 AVX2 的 x86_64 目标安全回退 SSE4.1）；
   - 保留 `assumeL2Normalized = true` 时直接做 SIMD 点积（不破坏 `TieEpsilonComparatorIsStrictWeakOrder`），`false` 时 `dot / (qn * norms_[i])` 在内循环外仅做 1 次标量除法；
   - 同步更新 `bridge_gallery.cpp` 消费 `ids()`。
-- [ ] **Step 4: 验证通过与基准对比（GREEN）**
+- [x] **Step 4: 验证通过与基准对比（GREEN）**
   - Run: WSL + Windows 跑 `core_gtest_tests`、`core_unit_tests`、`win_face_database_perf`；Android 跑 JNI 11 源语法检查 + 桩测试。
   - Expected: `test_face_search.cpp` 全绿（含 `TieEpsilonComparatorIsStrictWeakOrder` 与 `CosineWithoutNormalization`），检索吞吐较基线提升且 0 擦除遗漏。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`perf(core): 将 FaceSearchLinearIndex 重构为 SoA 对齐矩阵并补全 x86 SIMD`
 
 ---
+
+> **2026-12-08 完成记录**（i5-13500H / GCC 13.3，dim=512，200 查询，warmup 20）：检索 p50 由 N=1000/5000/10000 的 871.6/4453.7/9138.0 µs 降至 **46.4/277.5/860.5 µs**；Windows MSVC SSE4.1 路径 `win_face_database_perf` 的 INDEX_SEARCH_P50_US=19.4（N=100）PASS；Linux `core_unit_tests`/`core_gtest_tests` 与 Windows 两套件均 0 失败；JNI 11 源语法检查（NDK 27 头）通过。
 
 ### Task M3-2：服务侧 `EncodedPreviewCache` 帧级共享 JPEG 编码缓存
 
