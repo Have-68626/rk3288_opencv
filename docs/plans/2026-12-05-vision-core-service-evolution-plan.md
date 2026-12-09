@@ -681,7 +681,7 @@ flowchart TD
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service,web): 支持 RTSP 超时重连帧源与 source 配置四端契约`
 
-> **2026-12-09 完成记录**：`RtspStreamSource` 落地——独立读帧线程 + `readFrameBgr` 条件变量超时（`readTimeoutMs`，不依赖后端读超时属性）+ 指数退避重连（`reconnectMs` 为起点、16 倍封顶且夹在 60s 内）+ scheme 白名单（rtsp/rtsps/http/https，其余 `unsupported_scheme` 受控拒绝）；对外 `info()`/状态文本统一脱敏（去除 `user:pass@`），原始凭据只留在内部抓取器；抓取器经 `IRtspGrabber` 可注入，生产实现为 OpenCV VideoCapture。四端 `source` 契约：`WinConfig` 新增 `SourceConfig`（type/uri/loop/readTimeoutMs/reconnectMs，默认 camera），`WinJsonConfig` 读写并归一未知 type 为 camera（只钳不拒，旧配置缺段零行为变化），运行时 schema/`config.schema.json`/`openapi.yaml`/`types.ts` 同步（段顶层可选、段内五字段必填，值域 readTimeoutMs [100,60000]、reconnectMs [50,60000]）；`FramePipeline::initialize` 按 `cfg.source` 直接装配 video/images/rtsp 源并跳过物理设备枚举（启动即生效，采集线程由 initialize 拉起）；`PreviewPage` 在非 camera 源时禁用设备/分辨率控件，设置页新增 source 控件。测试：`test_frame_sources.cpp` 新增 4 条 gtest（阻塞读帧超时不拖主循环且 close 可回收、退避间隔递增且恢复后取帧、非法 scheme 拒绝、FramePipeline 从 AppConfig 直接装配图片序列），`test_win_json_config_validate.cpp` 新增 gtest（默认序列化含 source、PUT 持久化、未知 type 归一、越界拒绝），`config-contract.test.js` 新增 source 专项四端断言。验证：Windows `win_unit_tests` 自定义 150/150、gtest 62 项全过（新增 5 条）/ 0 失败；WSL `linux_local_service` 重配+增量编译链接通过、`linux_service_smoke` Passed（2.54s）；Web `pnpm lint` 0 error、Vitest 167/167、`pnpm build` 成功、`bundle:check` PASS（628.1 KB ≤ 700 KB）；`node --test` 三套契约 21/21。**变异验证**：停用退避翻倍后 `ReconnectUsesExponentialBackoffAndRecovers` 恰好转红（gap2/gap3 断言失败），恢复后全绿。**范围说明**：① 按用户授权扩展了 4 个 Allowlist 外文件（`cmake/windows.cmake`、`cmake/linux.cmake`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`）；实际还因 TS 字面量夹具与测试自动注册需要，同步改了 `web/src/app/state/__tests__/AppStore.race.test.tsx`（补 source 字段），且新 gtest 用例在测试文件内自动注册、未改 `win_unit_tests_main.cpp`；② `source` 变更目前**仅在服务启动时生效**，热重载联动（`win_local_service_main.cpp` 的 classifyChange/ensureCameraRunning）不在本卡 Allowlist，未改；③ 本卡实现与测试同批落地，未保留独立 RED 运行记录，以变异测试补证判别力；④ RTSP 凭据仅在日志/info 脱敏，`GET/PUT /api/v1/settings` 仍返回 uri 原值（本地/已鉴权通道），未做设置接口脱敏。
+> **2026-12-09 完成记录**：`RtspStreamSource` 落地——独立读帧线程 + `readFrameBgr` 条件变量超时（`readTimeoutMs`，不依赖后端读超时属性）+ 指数退避重连（`reconnectMs` 为起点、16 倍封顶且夹在 60s 内）+ scheme 白名单（rtsp/rtsps/http/https，其余 `unsupported_scheme` 受控拒绝）；对外 `info()`/状态文本统一脱敏（去除 `user:pass@`），原始凭据只留在内部抓取器；抓取器经 `IRtspGrabber` 可注入，生产实现为 OpenCV VideoCapture。四端 `source` 契约：`WinConfig` 新增 `SourceConfig`（type/uri/loop/readTimeoutMs/reconnectMs，默认 camera），`WinJsonConfig` 读写并归一未知 type 为 camera（只钳不拒，旧配置缺段零行为变化），运行时 schema/`config.schema.json`/`openapi.yaml`/`types.ts` 同步（段顶层可选、段内五字段必填，值域 readTimeoutMs [100,60000]、reconnectMs [50,60000]）；`FramePipeline::initialize` 按 `cfg.source` 直接装配 video/images/rtsp 源并跳过物理设备枚举（启动即生效，采集线程由 initialize 拉起）；`PreviewPage` 在非 camera 源时禁用设备/分辨率控件，设置页新增 source 控件。测试：`test_frame_sources.cpp` 新增 4 条 gtest（阻塞读帧超时不拖主循环且 close 可回收、退避间隔递增且恢复后取帧、非法 scheme 拒绝、FramePipeline 从 AppConfig 直接装配图片序列），`test_win_json_config_validate.cpp` 新增 gtest（默认序列化含 source、PUT 持久化、未知 type 归一、越界拒绝），`config-contract.test.js` 新增 source 专项四端断言。验证：Windows `win_unit_tests` 自定义 150/150、gtest 62 项全过（新增 5 条）/ 0 失败；WSL `linux_local_service` 重配+增量编译链接通过、`linux_service_smoke` Passed（2.54s）；Web `pnpm lint` 0 error、Vitest 167/167、`pnpm build` 成功、`bundle:check` PASS（628.1 KB ≤ 700 KB）；`node --test` 三套契约 21/21。**变异验证**：停用退避翻倍后 `ReconnectUsesExponentialBackoffAndRecovers` 恰好转红（gap2/gap3 断言失败），恢复后全绿。**范围说明**：① 按用户授权扩展了 4 个 Allowlist 外文件（`cmake/windows.cmake`、`cmake/linux.cmake`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`）；实际还因 TS 字面量夹具与测试自动注册需要，同步改了 `web/src/app/state/__tests__/AppStore.race.test.tsx`（补 source 字段），且新 gtest 用例在测试文件内自动注册、未改 `win_unit_tests_main.cpp`；② `source` 变更本卡仅在服务启动时生效；运行时热切换（`classifyChange` 新增 `ChangeKind::Source`、`FramePipeline::switchFrameSource`、`ensureCameraRunning` 跳过非相机源）与 CLI `--source` 类型推断/锁定已**并入 M4-2a 任务卡**（见该卡 Interfaces 与 Step 1/3）；③ 本卡实现与测试同批落地，未保留独立 RED 运行记录，以变异测试补证判别力；④ RTSP 凭据仅在日志/info 脱敏，`GET/PUT /api/v1/settings` 仍返回 uri 原值（本地/已鉴权通道），未做设置接口脱敏。
 
 ---
 
@@ -690,13 +690,15 @@ flowchart TD
 - **前置依赖**：`M4-1b` 已合入。
 - **Files / Allowlist:**
   - Create: 在服务公共头目录新建 `ServiceCliArgs.h`、服务源码目录新建 `ServiceCliArgs.cpp`；在服务测试目录下新建 `test_service_cli_args.cpp`
-  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`tests/win/win_unit_tests_main.cpp`
-  - Test: `test_service_cli_args.cpp`、`tests/win/test_win_json_config.cpp`、`tests/scripts/config-contract.test.js`
+  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`tests/win/win_unit_tests_main.cpp`
+  - Test: `test_service_cli_args.cpp`、`tests/win/test_win_json_config.cpp`、`tests/win/test_frame_sources.cpp`、`tests/scripts/config-contract.test.js`
 - **Interfaces:**
-  - Consumes: `WinJsonConfigStore`（`FACE-CONFIG-017` `envFreeCfg_` 机制）。
+  - Consumes: `WinJsonConfigStore`（`FACE-CONFIG-017` `envFreeCfg_` 机制）、M4-1b 的 `SourceConfig` / `IFrameSource` 工厂。
   - Produces:
     - CLI 解析支持 `--config <path>`、`--port <1-65535>`、`--host <addr>`、`--webroot <dir>`、`--source <uri>`、`--headless`、`--version`、`--help`（未知参数或非法端口直接打印 usage 并以退出码 2 退出，不启动服务）；
+    - **`source` 运行时热切换（承 M4-1b 遗留）**：`classifyChange` 新增 `ChangeKind::Source`（`source.type` / `uri` / `loop` / `readTimeoutMs` / `reconnectMs` 任一变化）；`FramePipeline::switchFrameSource(const SourceConfig&)` 停旧采集（RTSP 先 `close` 唤醒再 `join`）→ 重建 `IFrameSource` → 切回 `camera` 时重新枚举设备并清空活动设备索引 → 启动采集；`ensureCameraRunning` 对非相机源直接返回，消除启动/整重启时误报 `camera_no_device`；切回 camera 后 Web 恢复的设备/分辨率控件须在**不重启进程**的前提下可用。
     - `WinJsonConfigStore` 内存覆盖优先级 **`CLI 参数 > 环境变量 > config.json > 默认值`**，CLI 覆盖值**只驻留内存不写回磁盘**，进程期免疫 `PUT /api/v1/settings` 与文件热重载覆盖；
+    - **CLI `--source <uri>` 语义**：按 URI 形态推断帧源类型（`rtsp://`/`rtsps://`/`http://`/`https://` → `rtsp`，目录 → `images`，其余本地文件 → `video`），写入 `SourceConfig.uri` 并在进程期**锁定** source 段；锁定期间 PUT/热重载对 `source` 的修改只落盘、不生效（与端口等 CLI 覆盖同语义），`GET /api/v1/settings` 仍回显磁盘/生效文档；
     - `camera.flipX` / `camera.flipY` 纳入 Schema，`PUT /api/v1/camera/flip` 调用后同步写回 `config.json`，热重载仅翻转变化走 `ChangeKind::Preview` 直接调 `pipe.setFlip(...)` 不重开相机；
     - `cmake/linux.cmake` 移除一刀切 `NOT CMAKE_CROSSCOMPILING`，改为按可选开关与 `find_package(OpenSSL)` + `find_package(CURL)` 探测允许 ARM 交叉构建 `linux_local_service`。
 
@@ -704,20 +706,23 @@ flowchart TD
   - 在 `test_service_cli_args.cpp` 编写：
     1. `--port 0` / `--port 70000` / `--unknown-flag` 返回错误退出语义；
     2. CLI `--port 19090` 覆盖 `VF_SERVICE_HTTP_PORT=18080` 与磁盘 `8080`，且后续模拟 `PUT /api/v1/settings` 修改 `http.port=18888` 后磁盘按 `envFreeCfg_` 记录或明确响应，内存生效端口仍保持 CLI 锁定的 `19090`；
-    3. `PUT /api/v1/camera/flip`（`{flipX:true, flipY:false}`）后重建 `WinJsonConfigStore` 重新从磁盘读取仍为 `flipX=true`，且 `classifyChange` 返回 `ChangeKind::Preview`。
+    3. `--source rtsp://example.invalid/live`（或 `--source <本地视频/图片目录>`）推断类型并锁定 source：随后 PUT 修改 `source.uri` 只落盘，`current().source.uri` 仍为 CLI 值；
+    4. `PUT /api/v1/camera/flip`（`{flipX:true, flipY:false}`）后重建 `WinJsonConfigStore` 重新从磁盘读取仍为 `flipX=true`，且 `classifyChange` 返回 `ChangeKind::Preview`。
+  - 在 `test_frame_sources.cpp` 新增 gtest：`FramePipeline::switchFrameSource` 从图片序列目录 A 切到目录 B 后，新渲染帧来自 B（尺寸或标记色不同、无进程重启）；`source` 段任一字段变化被 `classifyChange` 判为 `ChangeKind::Source`（可用与 main 共享的判定函数或复制断言）。
 - [ ] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests` / WSL `ctest --preset linux`
-  - Expected: FAIL，尚未存在 CLI 解析器与 `camera.flipX`/`flipY` 字段。
-- [ ] **Step 3: 最小实现 CLI 覆盖、翻转持久化与 ARM 服务编译开关（GREEN）**
+  - Expected: FAIL，尚未存在 CLI 解析器、`camera.flipX`/`flipY` 字段、`ChangeKind::Source` 与 `switchFrameSource`。
+- [ ] **Step 3: 最小实现 CLI 覆盖、翻转持久化、source 热切换与 ARM 服务编译开关（GREEN）**
   - 实现 `ServiceCliArgs` 并接入 `win_local_service_main.cpp`（Windows 与 Linux 共用）；
-  - 扩展 `WinJsonConfigStore` 持有不可变 `CliOverrides` 叠加层；
+  - 扩展 `WinJsonConfigStore` 持有不可变 `CliOverrides` 叠加层，并按上述规则实现 `--source` 的类型推断与锁定；
+  - `FramePipeline` 新增 `switchFrameSource(const SourceConfig&)`（复用 M4-1b 的工厂与关停顺序），`classifyChange` 增加 `ChangeKind::Source` 分支，`ensureCameraRunning` 对非相机源跳过；
   - 同步四端 Schema 添加 `camera.flipX`/`camera.flipY`（默认 `false`）、更新 `handleFlipCamera` 落盘与 `classifyChange`；
   - 更新 `docs/windows-web-spa/feature_parity.md` 备注与 `cmake/linux.cmake` 交叉编译探测逻辑（需验证 `linux-arm-cross` 环境缺失时不破坏默认交叉 job）。
 - [ ] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；Windows PowerShell Web 构建与契约测试 `config-contract.test.js`、`openapi-mirror.test.js`、`web-contract.test.js`。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
-  - 建议信息：`feat(service): 支持服务 CLI 参数覆盖、相机翻转持久化与 ARM 可选构建`
+  - 建议信息：`feat(service): 支持 CLI 覆盖、source 热切换、翻转持久化与 ARM 构建`
 
 ---
 
