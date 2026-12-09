@@ -51,7 +51,7 @@ as_of=2026-12-09
 - **产物 / 构建**：`build_win\Release\win_local_service.exe`（target `win_local_service`，入口 `src/service/app/win_local_service_main.cpp`）；由 `RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE`（默认 ON）门控。
 - **能力**：自有 Winsock 的 `HttpFacesServer` 提供 `/api/v1/*` REST 与 `src/service/app/webroot/` 静态托管、MJPEG/SSE 预览、相机采集与人脸识别管线（`FramePipeline`）、结果推送（`HttpFacesPoster`）、JSON 配置热重载与回滚（`WinJsonConfigStore`，按变更分类 Camera/Model/Preview/FullRestart）。
 - **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/windows-web-spa/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
-- **限制**：仅监听 `127.0.0.1`（不暴露局域网/公网）；需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
+- **限制**：默认仅监听 `127.0.0.1`（不暴露局域网/公网）；M4-2b 起 `--host` 可显式绑定非回环地址，但**必须**同时配置 `VF_SERVICE_HTTP_AUTH_TOKEN`，否则拒绝启动。需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
 - **变体**：`win_unit_tests`（+ `win_face_database_perf`）、`win_face_eval_cli`、`win_face_bench_cli`。
 
 ### 2.3 Web SPA

@@ -742,24 +742,26 @@ flowchart TD
     - 安全硬规：当 `bindHost` 不是回环地址（非 `127.0.0.1`/`::1`/`localhost`）时，若 `authToken_` 为空则 **`HttpFacesServer::start` 直接拒绝启动并返回 `false`**（记录脱敏启动失败事件，进程非零退出）；
     - `isAllowedAuthority(const HttpRequest& req, const std::string& bindHost)`：绑定 `127.0.0.1` 时仍严格只认回环 Host；绑定指定局域网 IP 时仅放行回环 + 该指定绑定 IP（绑定 `0.0.0.0` 时须要求非空合法 `Host` 头防重复 `Host` 头与畸形头）；`csrfCheckPasses` 对非回环绑定放行同 `Host` 同源请求但仍严拒 `Sec-Fetch-Site: cross-site` 与非绑定来源写请求。
 
-- [ ] **Step 1: 先更新安全规格并编写失败测试（RED）**
+- [x] **Step 1: 先更新安全规格并编写失败测试（RED）**
   - 先修订 `docs/security/auth-model.md` 增加局域网非回环监听安全条款（明确强制 Bearer Token 硬前提，维持回环模式向后兼容）。
   - 在 `tests/win/test_http_faces_server.cpp` 新增 4 条安全边界用例：
     1. `non_loopback_host_without_token_refuses_start`：传 `bindHost = "0.0.0.0"`（或局域网 IP）且未配置 Token，`start()` 返回 `false`；
     2. `non_loopback_host_with_token_starts_and_requires_bearer`：配置 Token 后启动成功，未带 Token 调 `/api/v1/settings` 仍返回 401，`/api/v1/health` 白名单仍匿名 200；
     3. `non_loopback_bound_ip_rejects_unrelated_host_header`：绑定具体局域网 IP 时带伪造第三方 `Host: evil.example` 返回 403；
     4. `loopback_default_unchanged`：默认 `127.0.0.1` 无 Token 兼容模式保持原状不破坏既有单测。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests`（筛选 `HttpFaces`） / WSL `ctest --preset linux`
   - Expected: FAIL，`start()` 当前无 `bindHost` 重载或未拦截空 Token 非回环启动。
-- [ ] **Step 3: 最小实现局域网强制鉴权监听（GREEN）**
+- [x] **Step 3: 最小实现局域网强制鉴权监听（GREEN）**
   - 为 `HttpFacesServer::start` 增加 `bindHost` 参数（支持 IPv4/IPv6 或点分地址绑定，保留原 4 参重载默认 `"127.0.0.1"`）；
   - 实现非回环绑定 + 空 Token 拒绝启动守卫、更新 `isAllowedAuthority` 与 `csrfCheckPasses`、接入 `win_local_service_main.cpp`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；`node scripts/security-policy-audit.js --ci && node --test tests/scripts/security-policy-audit.test.js`；`node scripts/docs-sync-audit.js --skip-links`（`high=0, medium=0`）。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service,security): 支持 --host 非回环绑定并强制 Bearer Token 鉴权`
+
+> **2026-12-09 完成记录**：**先更新安全规格再改代码**（本卡红线）：`docs/security/auth-model.md` 新增 §3.6「非回环绑定与强制认证」，同步修订 §3.1/§3.5/§5/§7，并把默认监听口径从「仅 127.0.0.1」改为「默认回环、显式 `--host` 非回环需 Token」。实现：`HttpFacesServer::start` 增加 `bindHost`（默认 `127.0.0.1`，旧 4 参调用兼容）；非回环且 `authToken_` 为空时直接返回 false、置 `lastStartErrorCode()=="insecure_non_loopback_without_token"`、写脱敏事件 `http_start_refused`（只含 bind 地址与原因码，绝不含 token）；支持 IPv4 / IPv6 / `localhost` / 通配 `0.0.0.0`、`::`（`SocketGuard` 工厂按地址族创建 socket，IPv6 置双栈）。Host 门禁改为绑定感知 `isAllowedAuthority(req, bindHost)`：回环绑定仅回环 Host；指定 IP 放行回环 + 该 IP；通配要求唯一语法合法 Host（拒绝缺失/重复/畸形/非法端口）。CSRF `csrfCheckPasses` 扩展为绑定感知：回环 Origin 恒放行；指定 IP 放行该 IP Origin；通配仅放行与请求 Host 同源的 Origin。`win_local_service_main.cpp` 把 `--host` 传入初始与热重载启动；非回环缺 token 首次启动记录事件、清理后以退出码 1 结束。文档同步 `SECURITY.md`、`docs/security/enablement-plan.md`、`docs/capability-matrix.md`、`docs/guides/linux-service-deploy.md`、`openapi.yaml`（token 主/旧变量名、非回环强制认证与 Host 规则）。测试：`test_http_faces_server.cpp` 新增 4 条 `HttpFacesBindSecurity.*`（无 token 拒启、非回环 + token 仍 401/health 200、指定 IP 伪造 Host 403 与绑定 IP Host 200、默认回环无 token 兼容 200），本机找到非回环 IPv4 实际执行（未跳过）；`--host` 的 `BoundIp` 用例经真实网卡地址收发。RED 已实测：`start` 5 参重载与 `lastStartErrorCode` 缺失导致编译失败。验证：Windows 自定义 **154/154**、gtest **69 通过 + 7 跳过** / 0 失败；WSL `linux_local_service` 增量构建 + `linux_service_smoke` Passed（1.90s）；`security-policy-audit` GREEN（5/5 单测通过）；三套 Node 契约 **22/22**；docs 审计 **0/0/0**；RAII 扫描 0、日志旁路扫描 0。**限制**：① 通配绑定为兼容任意网卡地址而接受「语法合法的任意 Host」，与 §3.6 的残余风险一致，不应据此放宽回环模式；② IPv6 绑定路径已编译但未在 IPv6 环境实跑；③ 真机/局域网防火墙策略与 TLS 未涉及，暴露公网仍不自证安全；④ 非回环 token 仍仅来自环境变量，配置字段 `http.authToken` 继续待 CONFIG 任务。
 
 ---
 

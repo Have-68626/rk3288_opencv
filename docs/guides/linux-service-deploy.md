@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-03
+as_of=2026-12-09
 -->
 
 # Linux 服务部署（初版）
@@ -12,7 +12,8 @@ as_of=2026-12-03
 
 - Ubuntu 24.04（GCC 13）、OpenCV 4.10 源码（`OPENCV_ROOT` / `OPENCV_CONTRIB_ROOT`）、`libssl-dev`、`libcurl4-openssl-dev`。
 - 安装位置建议 `/opt/rk_wcfr/`（二进制 + `webroot/`），配置文件放运行账号的 XDG 目录。
-- 服务默认只绑定 `127.0.0.1`；对外暴露须自行评估并在配置里显式设置 Token。
+- 服务默认只绑定 `127.0.0.1`；M4-2b 起可用 `--host <addr>` 绑定非回环地址，但必须同时设置
+  `VF_SERVICE_HTTP_AUTH_TOKEN`（为空则拒绝启动），并自行评估暴露面与防火墙策略。
 - **摄像头权限**：V4L2 采集节点（`/dev/video*`）通常属 `video` 组。服务 unit 已用 `SupplementaryGroups=video` 附加该组；
   部署前仍建议核验运行账号可见的采集节点：`sudo -u rk-wcfr ls -l /dev/video*`（或在 unit 生效后看
   `journalctl -u rk-wcfr` 的枚举结果）。容器/最小发行版可能没有 `video` 组，此时需按实际设备节点属主调整。

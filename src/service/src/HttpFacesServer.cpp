@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <cstring>
 #include <sstream>
 #include <thread>
 
@@ -45,7 +46,9 @@ struct SocketGuard {
     explicit operator bool() const { return s != vf_service::net::kInvalidSocket; }
     // Task 5c-2：静态创建/接受工厂——SocketGuard 是**唯一**允许直接调用 socket/accept 的作用域，
     // 其余调用点经工厂创建，使 `scripts/testing/raii.py` 的裸 socket 扫描可收敛到 0。
-    static SocketGuard createTcp() { return SocketGuard(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)); }
+    static SocketGuard createTcp(int family = AF_INET) {
+        return SocketGuard(socket(family, SOCK_STREAM, IPPROTO_TCP));
+    }
     static SocketGuard acceptFrom(vf_service::net::Socket listenSock, sockaddr* addr, vf_service::net::SockLen* len) {
         return SocketGuard(accept(listenSock, addr, len));
     }
@@ -146,7 +149,8 @@ static bool isLoopbackOrigin(const std::string& origin) {
 }
 
 // DNS rebinding 时浏览器的同站信号仍可能为真，所有路由都必须先验证实际请求 authority。
-static bool hasLoopbackAuthority(const HttpFacesServer::HttpRequest& req) {
+// 解析唯一的 Host 头（保留 IPv6 方括号、小写），并校验可选端口（1–65535）。
+static bool parseSingleHostHeader(const HttpFacesServer::HttpRequest& req, std::string& hostOut) {
     const std::string* authority = nullptr;
     for (const auto& header : req.headers) {
         if (header.first != "host") continue;
@@ -161,17 +165,100 @@ static bool hasLoopbackAuthority(const HttpFacesServer::HttpRequest& req) {
     } else if (end == std::string::npos) {
         end = authority->size();
     }
-    if (!isLoopbackHost(toLower(authority->substr(0, end)))) return false;
-    if (end == authority->size()) return true;
-    if ((*authority)[end] != ':' || end + 1 == authority->size()) return false;
-    unsigned int port = 0;
-    for (std::size_t i = end + 1; i < authority->size(); ++i) {
-        const char c = (*authority)[i];
-        if (c < '0' || c > '9') return false;
-        port = port * 10 + static_cast<unsigned int>(c - '0');
-        if (port > 65535) return false;
+    if (end == 0) return false;
+    if (end < authority->size()) {
+        if ((*authority)[end] != ':' || end + 1 == authority->size()) return false;
+        if (authority->size() - (end + 1) > 5) return false;  // 端口最多 5 位，防无界累加溢出
+        unsigned int port = 0;
+        for (std::size_t i = end + 1; i < authority->size(); ++i) {
+            const char c = (*authority)[i];
+            if (c < '0' || c > '9') return false;
+            port = port * 10 + static_cast<unsigned int>(c - '0');
+            if (port > 65535) return false;
+        }
+        if (port == 0) return false;
     }
-    return port != 0;
+    hostOut = toLower(authority->substr(0, end));
+    return !hostOut.empty();
+}
+
+// M4-2b：绑定模式判定。回环绑定与通配绑定分开处理（auth-model §3.6）。
+static bool isLoopbackBindHost(const std::string& host) { return isLoopbackHost(host); }
+
+static bool isWildcardBindHost(const std::string& host) {
+    return host == "0.0.0.0" || host == "::" || host == "[::]";
+}
+
+static std::string stripHostBrackets(std::string host) {
+    if (host.size() >= 2 && host.front() == '[' && host.back() == ']') {
+        host = host.substr(1, host.size() - 2);
+    }
+    return host;
+}
+
+// 通配绑定的 Host 语法校验：hostname / IPv4 / [IPv6]，拒绝空标签、非法字符与首尾 '-'。
+static bool isValidHostToken(const std::string& host) {
+    if (host.empty() || host.size() > 253) return false;
+    if (host.front() == '[') {
+        if (host.back() != ']') return false;
+        in6_addr addr{};
+        return inet_pton(AF_INET6, stripHostBrackets(host).c_str(), &addr) == 1;
+    }
+    in_addr addr4{};
+    if (inet_pton(AF_INET, host.c_str(), &addr4) == 1) return true;
+    std::size_t labelStart = 0;
+    while (labelStart <= host.size()) {
+        const std::size_t dot = host.find('.', labelStart);
+        const std::size_t labelEnd = dot == std::string::npos ? host.size() : dot;
+        const std::size_t len = labelEnd - labelStart;
+        if (len == 0 || len > 63) return false;
+        if (host[labelStart] == '-' || host[labelEnd - 1] == '-') return false;
+        for (std::size_t i = labelStart; i < labelEnd; ++i) {
+            const char c = host[i];
+            const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                            (c >= '0' && c <= '9') || c == '-';
+            if (!ok) return false;
+        }
+        if (dot == std::string::npos) break;
+        labelStart = dot + 1;
+    }
+    return true;
+}
+
+static bool isAllowedAuthority(const HttpFacesServer::HttpRequest& req, const std::string& bindHost) {
+    std::string reqHost;
+    if (!parseSingleHostHeader(req, reqHost)) return false;
+    const std::string bind = toLower(bindHost);
+    if (isLoopbackBindHost(bind)) return isLoopbackHost(reqHost);
+    if (isWildcardBindHost(bind)) return isValidHostToken(reqHost);
+    return isLoopbackHost(reqHost) ||
+           stripHostBrackets(reqHost) == stripHostBrackets(bind);
+}
+
+// 把 bindHost 解析为 sockaddr（IPv4/IPv6；localhost 归一为 127.0.0.1）。
+static bool resolveBindEndpoint(const std::string& bindHost, int port, sockaddr_storage& out,
+                                int& family, int& addrLen) {
+    std::string host = stripHostBrackets(toLower(bindHost));
+    if (host.empty() || host == "localhost") host = "127.0.0.1";
+    sockaddr_in v4{};
+    v4.sin_family = AF_INET;
+    v4.sin_port = htons(static_cast<std::uint16_t>(port));
+    if (inet_pton(AF_INET, host.c_str(), &v4.sin_addr) == 1) {
+        std::memcpy(&out, &v4, sizeof(v4));
+        family = AF_INET;
+        addrLen = static_cast<int>(sizeof(v4));
+        return true;
+    }
+    sockaddr_in6 v6{};
+    v6.sin6_family = AF_INET6;
+    v6.sin6_port = htons(static_cast<std::uint16_t>(port));
+    if (inet_pton(AF_INET6, host.c_str(), &v6.sin6_addr) == 1) {
+        std::memcpy(&out, &v6, sizeof(v6));
+        family = AF_INET6;
+        addrLen = static_cast<int>(sizeof(v6));
+        return true;
+    }
+    return false;
 }
 
 static std::string guessContentType(const std::string& path) {
@@ -206,8 +293,12 @@ HttpFacesServer::~HttpFacesServer() {
     stop();
 }
 
-bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, WinJsonConfigStore* settings) {
+bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, WinJsonConfigStore* settings,
+                            const std::string& bindHost) {
     if (running_) return true;
+    lastStartErrorCode_.clear();
+    bindHost_ = toLower(trim(bindHost));
+    if (bindHost_.empty()) bindHost_ = "127.0.0.1";
     pipe_ = pipe;
     streamRunner_.setPipe(pipe);
     events_ = events;
@@ -219,6 +310,16 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     // token 仅存于进程内存，不写入日志与响应体（脱敏纪律 §6）。
     authToken_ = utf8FromWide(getEnvWFallback(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"RK_WCFR_HTTP_AUTH_TOKEN"));
 
+    // M4-2b（auth-model §3.6）：非回环绑定必须有 Bearer token，否则拒绝启动且不创建监听 socket。
+    if (!isLoopbackBindHost(bindHost_) && authToken_.empty()) {
+        lastStartErrorCode_ = "insecure_non_loopback_without_token";
+        if (events_) {
+            events_->append("http_start_refused",
+                            "bind_host=" + bindHost_ + " reason=non_loopback_requires_token");
+        }
+        return false;
+    }
+
     docRoot_ = resolvePathFromExeDir(L"webroot");
 
     static WsaGuard wsa;
@@ -227,22 +328,37 @@ bool HttpFacesServer::start(FramePipeline* pipe, EventLogger* events, int port, 
     // Task 5c-2：监听 socket 经 SocketGuard 静态工厂创建（无裸 socket 调用）。
     // Task 4a-1：自创建起由守卫接管；仅在线程启动成功、所有权移交 listenSock_ 后 release，
     // bind/listen/线程创建任一失败出口不再手工 closeSocket。
-    SocketGuard listenGuard = SocketGuard::createTcp();
-    if (!listenGuard) return false;
+    sockaddr_storage addr{};
+    int family = AF_INET;
+    int addrLen = 0;
+    if (!resolveBindEndpoint(bindHost_, port, addr, family, addrLen)) {
+        lastStartErrorCode_ = "invalid_bind_host";
+        if (events_) events_->append("http_start_refused", "bind_host=" + bindHost_ + " reason=invalid_bind_host");
+        return false;
+    }
+    SocketGuard listenGuard = SocketGuard::createTcp(family);
+    if (!listenGuard) {
+        lastStartErrorCode_ = "socket_failed";
+        return false;
+    }
     const vf_service::net::Socket s = listenGuard.s;
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(static_cast<std::uint16_t>(port));
-    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-
+    if (family == AF_INET6) {
+        // 通配 "::" 允许双栈；指定 IPv6 地址时该选项也无副作用。
+        const int v6only = 0;
+        setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&v6only), sizeof(v6only));
+    }
     const int reuse = 1;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
 
-    if (bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    if (bind(s, reinterpret_cast<const sockaddr*>(&addr), addrLen) != 0) {
+        lastStartErrorCode_ = "bind_failed";
+        if (events_) events_->append("http_start_failed", "bind_host=" + bindHost_ + " reason=bind_failed");
         return false;
     }
     if (listen(s, SOMAXCONN) != 0) {
+        lastStartErrorCode_ = "listen_failed";
+        if (events_) events_->append("http_start_failed", "bind_host=" + bindHost_ + " reason=listen_failed");
         return false;
     }
     // webroot 缺失时保留既有服务启动语义；静态读取会因未固定根句柄而 fail-closed。
@@ -749,7 +865,17 @@ bool HttpFacesServer::csrfCheckPasses(const HttpRequest& req) const {
     // 2) 旧浏览器无 Sec-Fetch-Site：回退校验 Origin；缺失 → 放行（curl/API 客户端）。
     if (getHeaderValue(req, "origin", v)) {
         if (v.empty() || v == "null") return false;  // 无源上下文（沙箱 iframe/data:）跨站风险高
-        return isLoopbackOrigin(v);
+        const std::string originH = originHost(v);
+        if (originH.empty()) return false;
+        // M4-2b：回环 Origin 恒放行（本机页面）；非回环绑定按 auth-model §3.6 判定。
+        if (isLoopbackHost(originH)) return true;
+        if (isLoopbackBindHost(bindHost_)) return false;
+        if (isWildcardBindHost(bindHost_)) {
+            std::string reqHost;
+            if (!parseSingleHostHeader(req, reqHost)) return false;
+            return stripHostBrackets(originH) == stripHostBrackets(reqHost);
+        }
+        return stripHostBrackets(originH) == stripHostBrackets(bindHost_);
     }
     return true;
 }
@@ -780,7 +906,8 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
     }
 
     // Host 校验覆盖读方法、静态资源和流，不能只用写方法的来源信号阻止 DNS rebinding。
-    if (!hasLoopbackAuthority(req)) {
+    // M4-2b：按 bindHost 模式判定（回环 / 指定 IP / 通配，auth-model §3.6）。
+    if (!isAllowedAuthority(req, bindHost_)) {
         (void)writeResponse(sock, crossSiteForbiddenResponse());
         return;
     }

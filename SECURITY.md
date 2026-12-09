@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-07
+as_of=2026-12-09
 -->
 
 # 安全策略（Security Policy）
@@ -28,9 +28,10 @@ as_of=2026-12-07
 
 ## 安全边界
 
-- Windows 本地服务（`HttpFacesServer`，Winsock）仅 bind `127.0.0.1`，面向本机浏览器
+- Windows 本地服务（`HttpFacesServer`，Winsock）默认仅 bind `127.0.0.1`，面向本机浏览器
   与进程；远端默认不可达（除非显式端口转发）。**本机任意进程/用户仍可访问**，属
-  威胁模型内的本机攻击面。
+  威胁模型内的本机攻击面。M4-2b 起可用 `--host` 显式绑定非回环地址，但此时**强制要求**
+  非空 Bearer Token，否则服务拒绝启动并非零退出（见 `docs/security/auth-model.md` §3.6）。
 - 人脸特征库与配置的密钥受 **DPAPI（当前 Windows 用户）** 保护；密钥丢失/损坏 =
   数据不可恢复，生产需备份策略。
 - 人脸库加密迁移时保留 `.pre-encrypt` 明文回滚点（有意保留，见 SEC-03）；稳定运行
@@ -42,7 +43,9 @@ as_of=2026-12-07
 
 **唯一事实源**：[docs/security/enablement-plan.md](docs/security/enablement-plan.md) 的「默认开/关清单」一节 —— 含每项功能的当前状态、是否可关闭，以及对照 `HttpFacesServer.cpp` / `FaceDatabase.cpp` 源码的核实说明。本节**不重复**该表，只列要点。
 
-- 默认**关闭**、需显式启用的只有 **1 项**：REST API 认证（Bearer token），设置环境变量 `RK_WCFR_HTTP_AUTH_TOKEN` 后重启服务。
+- 默认**关闭**、需显式启用的只有 **1 项**：REST API 认证（Bearer token）。设置
+  `VF_SERVICE_HTTP_AUTH_TOKEN`（旧名 `RK_WCFR_HTTP_AUTH_TOKEN` 回退）后重启服务；使用
+  `--host` 绑定非回环地址时该项为**强制前提**。
 - 默认**无条件开启**且不可关闭：CSRF 防护（写方法）、人脸特征库加密（AES-256-GCM + DPAPI）、日志脱敏（敏感字段与 URI userinfo）、JNI 整数溢出防护。
 - CivetWeb TLS 证书校验：不适用（CivetWeb 未编入构建；重新接入前必须改为 `SSL_VERIFY_PEER`）。
 

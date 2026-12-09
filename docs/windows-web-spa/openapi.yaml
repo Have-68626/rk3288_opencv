@@ -4,7 +4,8 @@ info:
   version: "1.0"
   description: |
     通用本地视觉服务（人脸检测 / 识别 / 流式预览）REST API。
-    服务以 Windows 本地服务形式运行，默认监听 http://127.0.0.1:8080。
+    服务以 Windows 本地服务形式运行，默认监听 http://127.0.0.1:8080；
+    M4-2b 起可用 `--host` 绑定非回环地址，但必须配置 Bearer Token（见 auth-model §3.6）。
     绝大多数响应包装在统一 Envelope 中，通过 `ok` 字段表示业务成功与否；
     例外（不套 Envelope）为二进制 / 流式端点（`/api/v1/preview.jpg`、`/api/v1/preview.mjpeg`、
     `/api/v1/faces/stream`）与 `/api/v1/openapi`、`/openapi.json`，
@@ -78,13 +79,14 @@ paths:
         ⚠️ `status` / `availableFeatures` 等字段是**只读可观测性**：`degraded` **不映射为任何非 2xx**，
         也不阻断任何端点或操作。（`warning` 与 `configWarning` 同类，均可能含文件系统路径。）
 
-        该端点仅监听 127.0.0.1，且位于匿名白名单（无需 Bearer token）。可达性前提：`http.enable`
+        该端点位于匿名白名单（无需 Bearer token）；默认仅回环可达，`--host` 绑定非回环时仍保持匿名，
+        但绑定本身要求已配置 Token。可达性前提：`http.enable`
         为真且监听端口未被占用。⚠️ 「配置被拒 ⇒ 端口回落 8080」只在**无旧 INI、无
         `RK_WCFR_HTTP_PORT`、且 8080 未被占用**时成立；沿用旧 INI 时端口可能被 INI 改写，
         `http.enable=false` 时该端点根本不存在 ⇒ **不能假定「监控始终可连」**。
 
         ⚠️ `configWarning` 是服务端告警原文，**可能包含文件系统路径**（例如 `%APPDATA%` 下的配置
-        路径）。故本端点虽仅回环可达，其内容仍应按**本机可见**对待。
+        路径）。故本端点内容应按**本机可见**对待，非回环绑定时不得视为可公开披露的远端信息。
       responses:
         "200":
           description: |
@@ -511,10 +513,12 @@ components:
       scheme: bearer
       description: |
         可选 Bearer token 认证：`Authorization: Bearer <token>`（RFC 6750）。
-        token 来源为环境变量 `RK_WCFR_HTTP_AUTH_TOKEN`（配置字段 `http.authToken` 未实现），
+        token 来源为环境变量 `VF_SERVICE_HTTP_AUTH_TOKEN`（旧名
+        `RK_WCFR_HTTP_AUTH_TOKEN` 回退；配置字段 `http.authToken` 未实现），
         服务启动时读取一次并缓存；比较为**恒定时间比较**。
 
-        - token 未配置（空）→ **兼容模式**：认证未启用，全部端点匿名可达（记录在案的残余风险）。
+        - token 未配置（空）→ **兼容模式**：认证未启用，全部端点匿名可达（记录在案的残余风险）；
+          但使用 `--host` 绑定非回环地址时该模式不可用——服务会拒绝启动并非零退出。
         - token 已配置 → 除匿名白名单外的一切 `/api` 请求（含 SSE / MJPEG 流）必须携带有效
           token，否则 **401** `{"ok":false,"error":{"code":"unauthorized",...}}`
           （不发送 `WWW-Authenticate`）。
@@ -530,7 +534,8 @@ components:
       name: X-Loopback-Only
       description: |
         占位项：该头部**未强制执行**，保留以便前端/工具标记回环部署约束。
-        真实的网络级约束是服务仅 bind 127.0.0.1，网络级安全依赖 Windows 防火墙。
+        真实的网络级约束是默认仅 bind 127.0.0.1；M4-2b 起 `--host` 可显式放开非回环绑定，
+        此时强制 Bearer Token，且 Host 头必须属于绑定地址/回环（通配绑定要求合法唯一 Host）。
 
   schemas:
     Envelope:

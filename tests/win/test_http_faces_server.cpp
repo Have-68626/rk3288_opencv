@@ -17,6 +17,7 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <ws2tcpip.h>
 
 TEST(HttpFacesServer, PathValidation) {
     std::filesystem::path docRoot = std::filesystem::temp_directory_path() / "rk_http_faces_server_path_test_root";
@@ -530,6 +531,147 @@ std::unique_ptr<vf_service::WinJsonConfigStore> makeDegradedConfigStore(const st
 }
 
 }  // namespace
+
+// ── M4-2b：非回环绑定与强制 Bearer Token（规格见 docs/security/auth-model.md §3.6）──
+namespace {
+
+// 指定目标 IPv4 的原始 HTTP 交换（回环 helper 只连 127.0.0.1，绑定具体局域网 IP 时需要）。
+RawHttpResult rawHttpExchangeTo(int port, const std::string& targetIp, const std::string& request) {
+    RawHttpResult out;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return out;
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u_short>(port));
+    if (inet_pton(AF_INET, targetIp.c_str(), &a.sin_addr) != 1) {
+        closesocket(s);
+        return out;
+    }
+    if (connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+        closesocket(s);
+        return out;
+    }
+    out.connected = true;
+    (void)send(s, request.data(), static_cast<int>(request.size()), 0);
+    char buf[4096];
+    int n;
+    while ((n = recv(s, buf, static_cast<int>(sizeof(buf)), 0)) > 0) {
+        out.response.append(buf, buf + n);
+    }
+    closesocket(s);
+    const auto sp = out.response.find(' ');
+    if (sp != std::string::npos) {
+        out.status = std::atoi(out.response.c_str() + static_cast<long>(sp) + 1);
+    }
+    return out;
+}
+
+// 找本机一个非回环 IPv4（无可用网卡时返回空串，用例 GTEST_SKIP）。
+std::string findLocalNonLoopbackIpv4() {
+    char host[256] = {};
+    if (gethostname(host, static_cast<int>(sizeof(host))) != 0) return {};
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &res) != 0) return {};
+    std::string out;
+    for (addrinfo* p = res; p != nullptr; p = p->ai_next) {
+        char buf[INET_ADDRSTRLEN] = {};
+        const auto* sin = reinterpret_cast<const sockaddr_in*>(p->ai_addr);
+        if (!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf))) continue;
+        std::string ip(buf);
+        if (ip.rfind("127.", 0) == 0) continue;
+        out = ip;
+        break;
+    }
+    freeaddrinfo(res);
+    return out;
+}
+
+}  // namespace
+
+// 1) 非回环绑定且未配置 token：start() 必须拒绝，不创建监听 socket。
+TEST(HttpFacesBindSecurity, NonLoopbackWithoutTokenRefusesStart) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    EXPECT_FALSE(server.start(nullptr, nullptr, port, nullptr, "0.0.0.0"));
+    EXPECT_EQ(server.lastStartErrorCode(), "insecure_non_loopback_without_token");
+    server.stop();
+}
+
+// 2) 非回环 + token：启动成功；敏感端点无 token 仍 401，health 白名单匿名 200。
+TEST(HttpFacesBindSecurity, NonLoopbackWithTokenStillRequiresBearer) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"test-secret-token");
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(nullptr, nullptr, port, nullptr, "0.0.0.0"));
+
+    const auto settings = rawHttpExchange(port,
+        "GET /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    EXPECT_EQ(settings.status, 401) << settings.response;
+
+    const auto health = rawHttpExchange(port,
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    EXPECT_EQ(health.status, 200) << health.response;
+    server.stop();
+}
+
+// 3) 绑定具体非回环 IP：只放行回环 + 该 IP 的 Host；伪造第三方 Host → 403。
+TEST(HttpFacesBindSecurity, BoundIpRejectsUnrelatedHostHeader) {
+    const std::string bindIp = findLocalNonLoopbackIpv4();
+    if (bindIp.empty()) GTEST_SKIP() << "本机无可用非回环 IPv4";
+
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"test-secret-token");
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(nullptr, nullptr, port, nullptr, bindIp))
+        << "bindIp=" << bindIp << " lastStartError=" << server.lastStartErrorCode();
+
+    const auto forged = rawHttpExchangeTo(port, bindIp,
+        "GET /api/v1/health HTTP/1.1\r\nHost: evil.example\r\n\r\n");
+    EXPECT_EQ(forged.status, 403) << forged.response;
+
+    const auto allowed = rawHttpExchangeTo(port, bindIp,
+        "GET /api/v1/health HTTP/1.1\r\nHost: " + bindIp + ":" + std::to_string(port) + "\r\n\r\n");
+    EXPECT_EQ(allowed.status, 200) << allowed.response;
+    server.stop();
+}
+
+// 4) 默认回环绑定在无 token 时保持既有兼容行为（PUT settings 仍 200）。
+TEST(HttpFacesBindSecurity, LoopbackDefaultWithoutTokenUnchanged) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    const auto store = makeAuthConfigStore(L"bind_loopback_default");
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(nullptr, nullptr, port, store.get(), "127.0.0.1"));
+
+    const auto r = rawHttpExchange(port,
+        "PUT /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}");
+    EXPECT_EQ(r.status, 200) << r.response;
+    server.stop();
+}
 
 // exploit 证据（兼容模式）：未配置 token 时，无 Authorization 头的管理写请求先成功。
 // 修复前后均返回 200 —— 证明"未认证写可达"是真实存在的状态，并记录 auth-model.md §3.3

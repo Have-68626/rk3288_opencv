@@ -119,7 +119,9 @@ int main(int argc, char** argv) {
 
     events.append("app_start", std::string("version=") + BUILD_ID + (cli.headless ? " headless=1" : ""));
     if (cli.hasConfigPath) events.append("cli_config_path", vf_service::utf8FromWide(cli.configPath.wstring()));
-    if (cli.hasHost) events.append("cli_host_parsed", "host=" + cli.host + "（绑定鉴权在 M4-2b 生效）");
+    // M4-2b：--host 在进程期内固定监听地址（热重载只改端口，沿用该值）。
+    const std::string bindHost = cli.hasHost ? cli.host : "127.0.0.1";
+    if (cli.hasHost) events.append("cli_host", "host=" + bindHost);
     if (cli.hasWebroot) events.append("cli_webroot_parsed", "本版仅解析，静态根接线另行授权");
 
     if (!warn.empty()) events.append("config_init_warn", warn);
@@ -137,7 +139,17 @@ int main(int argc, char** argv) {
 
     vf_service::HttpFacesServer http;
     if (cfg.http.enable) {
-        http.start(&pipe, &events, cfg.http.port, &settings);
+        if (!http.start(&pipe, &events, cfg.http.port, &settings, bindHost)) {
+            // M4-2b：非回环绑定缺 token 属启动期安全硬拒绝，进程非零退出（事件已在 start 内脱敏落盘）。
+            if (http.lastStartErrorCode() == "insecure_non_loopback_without_token") {
+                http.stop();
+                pipe.shutdown();
+                events.close();
+                settings.stopWatching();
+                return 1;
+            }
+            events.append("http_start_failed", "code=" + http.lastStartErrorCode());
+        }
     }
 
     vf_service::HttpFacesPoster poster;
@@ -160,7 +172,10 @@ int main(int argc, char** argv) {
 
             if (next.http.enable != cfg.http.enable || next.http.port != cfg.http.port) {
                 http.stop();
-                if (next.http.enable) http.start(&pipe, &events, next.http.port, &settings);
+                if (next.http.enable &&
+                    !http.start(&pipe, &events, next.http.port, &settings, bindHost)) {
+                    events.append("http_start_failed", "code=" + http.lastStartErrorCode());
+                }
             }
 
             const bool posterChanged =
