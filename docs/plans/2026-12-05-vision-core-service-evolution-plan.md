@@ -690,17 +690,19 @@ flowchart TD
 - **前置依赖**：`M4-1b` 已合入。
 - **Files / Allowlist:**
   - Create: 在服务公共头目录新建 `ServiceCliArgs.h`、服务源码目录新建 `ServiceCliArgs.cpp`；在服务测试目录下新建 `test_service_cli_args.cpp`
-  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`tests/win/win_unit_tests_main.cpp`
+  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`cmake/windows.cmake`、`CMakeLists.txt`、`docs/capability-matrix.md`、`tests/win/win_unit_tests_main.cpp`
   - Test: `test_service_cli_args.cpp`、`tests/win/test_win_json_config.cpp`、`tests/win/test_frame_sources.cpp`、`tests/scripts/config-contract.test.js`
 - **Interfaces:**
   - Consumes: `WinJsonConfigStore`（`FACE-CONFIG-017` `envFreeCfg_` 机制）、M4-1b 的 `SourceConfig` / `IFrameSource` 工厂。
   - Produces:
     - CLI 解析支持 `--config <path>`、`--port <1-65535>`、`--host <addr>`、`--webroot <dir>`、`--source <uri>`、`--headless`、`--version`、`--help`（未知参数或非法端口直接打印 usage 并以退出码 2 退出，不启动服务）；
+    - **CLI 参数消费边界（本卡如实约定）**：`--config` / `--port` / `--source` 在本卡生效；`--host` 仅解析与校验，非回环绑定鉴权语义归 `M4-2b`；`--webroot` 仅解析（`HttpFacesServer` 不在本卡 Allowlist，静态根接线另行授权）；`--headless` 仅解析并记录，预览合成跳过已由 `M3-3` 活跃消费端门控承担，服务端无桌面模式消费随 `M4-5` 服务端子项。`--help` 必须如实标注前三项的生效卡，禁止解析后静默不生效而不提示；
     - **`source` 运行时热切换（承 M4-1b 遗留）**：`classifyChange` 新增 `ChangeKind::Source`（`source.type` / `uri` / `loop` / `readTimeoutMs` / `reconnectMs` 任一变化）；`FramePipeline::switchFrameSource(const SourceConfig&)` 停旧采集（RTSP 先 `close` 唤醒再 `join`）→ 重建 `IFrameSource` → 切回 `camera` 时重新枚举设备并清空活动设备索引 → 启动采集；`ensureCameraRunning` 对非相机源直接返回，消除启动/整重启时误报 `camera_no_device`；切回 camera 后 Web 恢复的设备/分辨率控件须在**不重启进程**的前提下可用。
     - `WinJsonConfigStore` 内存覆盖优先级 **`CLI 参数 > 环境变量 > config.json > 默认值`**，CLI 覆盖值**只驻留内存不写回磁盘**，进程期免疫 `PUT /api/v1/settings` 与文件热重载覆盖；
     - **CLI `--source <uri>` 语义**：按 URI 形态推断帧源类型（`rtsp://`/`rtsps://`/`http://`/`https://` → `rtsp`，目录 → `images`，其余本地文件 → `video`），写入 `SourceConfig.uri` 并在进程期**锁定** source 段；锁定期间 PUT/热重载对 `source` 的修改只落盘、不生效（与端口等 CLI 覆盖同语义），`GET /api/v1/settings` 仍回显磁盘/生效文档；
-    - `camera.flipX` / `camera.flipY` 纳入 Schema，`PUT /api/v1/camera/flip` 调用后同步写回 `config.json`，热重载仅翻转变化走 `ChangeKind::Preview` 直接调 `pipe.setFlip(...)` 不重开相机；
-    - `cmake/linux.cmake` 移除一刀切 `NOT CMAKE_CROSSCOMPILING`，改为按可选开关与 `find_package(OpenSSL)` + `find_package(CURL)` 探测允许 ARM 交叉构建 `linux_local_service`。
+    - `camera.flipX` / `camera.flipY` 纳入 Schema，`PUT /api/v1/camera/flip` 调用后同步写回 `config.json`，热重载仅翻转变化走 `ChangeKind::Preview` 直接调 `pipe.setFlip(...)` 不重开相机；`FramePipeline::initialize` 同时应用配置初值；
+    - `ChangeKind` / `classifyChange` 由 `win_local_service_main.cpp` 匿名命名空间迁入 `WinConfig.h` / `WinConfig.cpp`（配置域判定，main 与测试共用），新增 `Source` 取值；预览判定纳入 `camera.flipX` / `flipY`；
+    - `cmake/linux.cmake` 的 ARM 交叉构建：实际包含条件是根 `CMakeLists.txt` 的 `NOT CMAKE_CROSSCOMPILING`，且 `cmake/linux.cmake` 内为无条件 `find_package(OpenSSL/CURL REQUIRED)`。本卡在 `CMakeLists.txt` 增加 `RK_ENABLE_LINUX_SERVICE_CROSS` 选项，交叉模式下以 `find_package(... QUIET)` 探测 sysroot 依赖，命中且启用才包含 `linux.cmake`；默认关闭保持 `linux-arm-cross` 现状；`docs/capability-matrix.md` 同步条件说明。
 
 - [ ] **Step 1: 编写失败测试（RED）**
   - 在 `test_service_cli_args.cpp` 编写：
