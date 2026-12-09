@@ -364,10 +364,12 @@ paths:
 
   /api/v1/camera/flip:
     put:
-      summary: 设置画面翻转（运行时即时生效）
+      summary: 设置画面翻转（运行时即时生效并写回 config.json）
       description: |
         `flipX` / `flipY` 省略或类型不是 boolean 时按 `false` 处理（不报错）。
-        请求体非 JSON object → 400；Pipeline 不可用 → 503。
+        M4-2a 起翻转状态同步写回 config.json（`camera.flipX/flipY`），重启后保持；
+        CLI 覆盖的 source/port 不参与该落盘路径。
+        请求体非 JSON object → 400；配置存储不可用 → 503；落盘失败按存储返回码报错。
       requestBody:
         required: true
         content:
@@ -639,6 +641,14 @@ components:
           minimum: 1
           maximum: 240
           example: 30
+        flipX:
+          type: boolean
+          description: M4-2a 水平翻转（默认 false；旧配置缺键兼容）
+          example: false
+        flipY:
+          type: boolean
+          description: M4-2a 垂直翻转（默认 false；旧配置缺键兼容）
+          example: false
 
     SourceSettings:
       type: object

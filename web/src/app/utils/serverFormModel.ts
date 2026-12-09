@@ -83,6 +83,9 @@ export function buildServerFormModelFromDoc(doc: ServerSettingsDoc): {
         width: Number(doc.camera?.width ?? 640),
         height: Number(doc.camera?.height ?? 480),
         fps: Number(doc.camera?.fps ?? 30),
+        // M4-2a：翻转状态随文档往返（缺键兜底 false，与后端默认同值）。
+        flipX: !!doc.camera?.flipX,
+        flipY: !!doc.camera?.flipY,
       },
       source: {
         // 后端对未知 type 归一为 camera；前端兜底同为 camera，保持「未配置 = 相机」兼容语义。

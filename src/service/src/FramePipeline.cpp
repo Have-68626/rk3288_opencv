@@ -126,6 +126,9 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
         std::lock_guard<std::mutex> lock(mu_);
         cfg_ = cfg;
         sourceSpec_ = frameSourceSpecFromConfig(cfg.source, cfg.camera);
+        // M4-2a：启动即应用持久化翻转初值（旧配置缺键为 false，零行为变化）。
+        flipX_ = cfg.camera.flipX;
+        flipY_ = cfg.camera.flipY;
     }
     // M4-1b：非 camera 源启动时跳过物理设备枚举/打开；由 initialize 末尾直接拉起采集线程。
     const bool cameraSource = sourceSpec_.type == FrameSourceType::Camera;
@@ -415,6 +418,66 @@ void FramePipeline::switchCamera(const AppConfig& cfg) {
     {
         std::lock_guard<std::mutex> lock(renderMu_);
         render_.status = result.rolledBack ? "切换失败已回滚" : (result.ok ? "摄像头已切换" : result.reason);
+    }
+}
+
+void FramePipeline::switchFrameSource(const SourceConfig& source) {
+    std::lock_guard<std::mutex> lifecycleLock(lifecycleMu_);
+    if (!running_) return;  // 未装配的管线没有采集线程可切换
+
+    bool oldRtsp = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        oldRtsp = sourceSpec_.type == FrameSourceType::RtspStream;
+    }
+    requestStopCamera();
+    // RTSP 读帧可能阻塞在 readTimeoutMs 内：先 close 唤醒再 join；其余源先 join 再 close。
+    if (oldRtsp && camera_) camera_->close();
+    if (captureThread_.joinable()) captureThread_.join();
+    if (!oldRtsp && camera_) camera_->close();
+
+    CameraConfig cameraCfg;
+    FrameSourceSpec newSpec;
+    bool cameraSource = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        cfg_.source = source;
+        cameraCfg = cfg_.camera;
+        sourceSpec_ = frameSourceSpecFromConfig(source, cameraCfg);
+        newSpec = sourceSpec_;
+        cameraSource = newSpec.type == FrameSourceType::Camera;
+        activeDeviceIndex_ = -1;
+        activeFormatIndex_ = -1;
+        desiredFormat_ = CameraFormat{};
+        if (cameraSource) {
+            activeCameraNameUtf8_.clear();
+            activeCameraIdUtf8_.clear();
+        } else {
+            devices_.clear();
+            activeCameraNameUtf8_ = utf8FromWide(newSpec.uri);
+            activeCameraIdUtf8_ = activeCameraNameUtf8_;
+        }
+    }
+
+    if (cameraSource) {
+        camera_ = createCameraSource();
+        devices_ = createCameraEnumerator()->enumerateDevices();
+        // 相机采集由调用方 ensureCameraRunning → applyCameraSettings 启动（保留失败回滚语义）。
+        std::lock_guard<std::mutex> lock(renderMu_);
+        render_.status = "帧源已切换为 camera，等待相机应用";
+        return;
+    }
+
+    camera_ = createFrameSourceFromConfig(source, cameraCfg);
+    {
+        std::lock_guard<std::mutex> lock(cameraSignalMu_);
+        cameraSignal_ = 0;
+    }
+    cameraRunning_ = true;
+    captureThread_ = std::thread(&FramePipeline::captureLoop, this);
+    {
+        std::lock_guard<std::mutex> lock(renderMu_);
+        render_.status = "帧源已切换";
     }
 }
 

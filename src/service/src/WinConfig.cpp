@@ -510,7 +510,6 @@ bool saveConfigToIni(const AppConfig& cfg) {
 
     ok = writeIniW(cfg.configPath, L"display", L"aa_samples", toWStringInt(cfg.display.aaSamples)) && ok;
     ok = writeIniW(cfg.configPath, L"display", L"aniso_level", toWStringInt(cfg.display.anisoLevel)) && ok;
-
     ok = writeIniW(cfg.configPath, L"acceleration", L"enable_opencl", toWStringInt(cfg.acceleration.enableOpenCL ? 1 : 0)) && ok;
     ok = writeIniW(cfg.configPath, L"acceleration", L"enable_libyuv", toWStringInt(cfg.acceleration.enableLibyuv ? 1 : 0)) && ok;
     ok = writeIniW(cfg.configPath, L"acceleration", L"enable_mpp", toWStringInt(cfg.acceleration.enableMpp ? 1 : 0)) && ok;
@@ -525,6 +524,46 @@ bool saveConfigToIni(const AppConfig& cfg) {
     ok = writeIniW(cfg.configPath, L"model", L"int8_enabled", toWStringInt(cfg.model.int8Enabled ? 1 : 0)) && ok;
 
     return ok;
+}
+
+ChangeKind classifyChange(const AppConfig& prev, const AppConfig& next) {
+    // 加速参数变化需要整管线重启。
+    if (prev.acceleration.enableOpenCL != next.acceleration.enableOpenCL ||
+        prev.acceleration.enableMpp != next.acceleration.enableMpp ||
+        prev.acceleration.enableQualcomm != next.acceleration.enableQualcomm) {
+        return ChangeKind::FullRestart;
+    }
+    // 帧源变化必须先于相机判定：切换 source 时即使 camera 段同时变化，也要先重建采集源。
+    if (prev.source.type != next.source.type ||
+        prev.source.uri != next.source.uri ||
+        prev.source.loop != next.source.loop ||
+        prev.source.readTimeoutMs != next.source.readTimeoutMs ||
+        prev.source.reconnectMs != next.source.reconnectMs) {
+        return ChangeKind::Source;
+    }
+    // 相机参数变化（仅切换摄像头，不重建模型）。翻转不在其中：只走 Preview 的 setFlip。
+    if (prev.camera.preferredDeviceId != next.camera.preferredDeviceId ||
+        prev.camera.width != next.camera.width ||
+        prev.camera.height != next.camera.height ||
+        prev.camera.fps != next.camera.fps) {
+        return ChangeKind::Camera;
+    }
+    // 模型参数变化（重建 DNN + Recognizer）。
+    if (prev.model.faceProfileDir != next.model.faceProfileDir ||
+        prev.model.recognition != next.model.recognition ||
+        prev.dnn.enable != next.dnn.enable ||
+        prev.dnn.modelPath != next.dnn.modelPath ||
+        prev.recognition.cascadePath != next.recognition.cascadePath ||
+        prev.recognition.databasePath != next.recognition.databasePath) {
+        return ChangeKind::Model;
+    }
+    // 预览/UI 参数变化（仅更新布局与翻转，不重开相机）。
+    if (prev.ui.previewScaleMode != next.ui.previewScaleMode ||
+        prev.camera.flipX != next.camera.flipX ||
+        prev.camera.flipY != next.camera.flipY) {
+        return ChangeKind::Preview;
+    }
+    return ChangeKind::None;
 }
 
 }  // namespace vf_service

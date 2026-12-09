@@ -13,6 +13,10 @@ struct CameraConfig {
     int width = 640;
     int height = 480;
     int fps = 30;
+    // M4-2a：翻转状态纳入配置持久化（PUT /api/v1/camera/flip 写回 config.json）。
+    // 默认 false 且保持可选：旧 config.json 缺键时按 false 装载，不触发迁移/拒绝。
+    bool flipX = false;
+    bool flipY = false;
 };
 
 // 通用帧源配置（M4-1b）：top-level `source` 段。
@@ -179,6 +183,13 @@ struct AppConfig {
     AccelerationConfig acceleration;
     ModelConfig model;
 };
+
+// 配置热更新类别（M4-2a：自 win_local_service_main.cpp 匿名命名空间迁入，供 main 与测试共用）。
+// 判定优先级：FullRestart（加速参数）→ Source → Camera → Model → Preview → None。
+// Source 先于 Camera：切换帧源类型时即使 camera 段同时变化，也必须先重建采集源；
+// 翻转（flipX/flipY）属 Preview（只调 setFlip，不重开相机），不参与 Camera 判定。
+enum class ChangeKind { None, Camera, Model, Preview, Source, FullRestart };
+ChangeKind classifyChange(const AppConfig& prev, const AppConfig& next);
 
 // A18（FACE-CONFIG-017 补口）：从 INI/默认值装载配置。
 // 为什么带可选出参：INI 首装 → JSON 落盘这条路径（WinJsonConfigStore::initialize 的 INI 分支）

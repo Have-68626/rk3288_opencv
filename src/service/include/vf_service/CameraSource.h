@@ -50,7 +50,8 @@ public:
 
     // ── IFrameSource 桥接：物理相机实现无需重复编写通用接口 ──
     bool open(const FrameSourceSpec& spec, SourceOpenResult& out) override {
-        out = open(spec.uri, spec.width, spec.height, spec.fps);
+        // `this->` 明确这是成员虚调用（非 POSIX 裸 open）；RAII 词法扫描据此跳过。
+        out = this->open(spec.uri, spec.width, spec.height, spec.fps);
         return out.ok;
     }
 

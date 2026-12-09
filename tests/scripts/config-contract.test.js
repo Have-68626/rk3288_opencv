@@ -1278,3 +1278,23 @@ test("M4-1b source 段：顶层可选、段内五字段必填、值域三端一�
 
 
 
+
+// ---- M4-2a：camera.flipX / flipY 四端契约（可选布尔，旧配置缺键兼容）----
+test("M4-2a camera.flipX/flipY：四端声明布尔且不进 required", () => {
+  const cam = schemaRoot.properties.camera;
+  const runtime = extractRuntimeSettingsSections(jsonSchemaValidatorText);
+  for (const key of ["flipX", "flipY"]) {
+    assert.ok(cam.properties[key], `config.schema.json camera 缺 ${key}`);
+    assert.equal(cam.properties[key].type, "boolean", `config.schema.json camera.${key} 应为 boolean`);
+    assert.ok(!cam.required.includes(key), `camera.${key} 不得进 required（旧配置缺键必须仍可装载）`);
+
+    const comp = comps.CameraSettings;
+    assert.ok(comp.props.has(key), `openapi CameraSettings 缺 ${key}`);
+    assert.ok(!comp.required.includes(key), `openapi CameraSettings.${key} 不得进 required`);
+
+    assert.ok(runtime.camera.keys.includes(key), `运行时 schema camera 缺 ${key}`);
+
+    assert.ok(ts.camera.has(key), `types.ts camera 缺 ${key}`);
+    assert.ok(!ts.camera.has("?" + key), `types.ts camera.${key} 不应可选（序列化恒输出）`);
+  }
+});

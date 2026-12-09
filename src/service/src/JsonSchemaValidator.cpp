@@ -166,6 +166,9 @@ JsonValue JsonSchemaValidator::buildSettingsDocSchema() {
         camProps.o["width"] = objBoolInt(true, 1, 8192);
         camProps.o["height"] = objBoolInt(true, 1, 8192);
         camProps.o["fps"] = objBoolInt(true, 1, 240);
+        // M4-2a：翻转可选布尔（不进 required：旧 config.json 缺键必须仍可装载）。
+        camProps.o["flipX"] = objBool();
+        camProps.o["flipY"] = objBool();
         cam.o["properties"] = std::move(camProps);
         props.o["camera"] = std::move(cam);
     }

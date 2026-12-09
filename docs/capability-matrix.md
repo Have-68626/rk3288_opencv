@@ -29,7 +29,7 @@ as_of=2026-12-09
 
 - 目标 5–7 仅在 `NOT RK_SKIP_OPENCV` 时创建（`CMakeLists.txt`）；`vf_cli` 需要 OpenCV，`--yolo-ncnn-*` / ncnn 后端需 `RK_HAVE_NCNN`，libyuv 需 `RK_HAVE_LIBYUV`。
 - 目标 2、8、9 位于 `cmake/windows.cmake`，仅当 `WIN32 AND NOT RK_SKIP_OPENCV AND RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION`（默认 **ON**）时纳入构建。
-- 目标 3 位于 `cmake/linux.cmake`，条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND NOT CMAKE_CROSSCOMPILING`：需要宿主 OpenSSL 与 libcurl，因此 ARM 交叉构建不包含该目标。
+- 目标 3 位于 `cmake/linux.cmake`，由 `CMakeLists.txt` 以 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV` 且 `RK_BUILD_LINUX_SERVICE` 为真时纳入：原生构建需要宿主 OpenSSL 与 libcurl；ARM 交叉构建默认仍不包含，仅在显式 `-DRK_ENABLE_LINUX_SERVICE_CROSS=ON` 且工具链 sysroot 能 `find_package(OpenSSL/CURL)` 时启用（M4-2a）。
 - `core_unit_tests` 可用 `-DRK_SKIP_OPENCV=ON` 在无 OpenCV 环境构建，用于 CI；模型缺失的 INT8 结构测试走 `fileExists()` 跳过。
 
 ## 2. 交付终端
@@ -75,11 +75,11 @@ as_of=2026-12-09
 
 ### 2.5 Linux 本地服务（初版，2026-11-05 落地）
 
-- **产物 / 构建**：`cache/builds/linux-gcc13/bin/linux_local_service`；`cmake --preset linux` → `cmake --build --preset linux --target linux_local_service`；由 `cmake/linux.cmake` 装配，条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND NOT CMAKE_CROSSCOMPILING`。
+- **产物 / 构建**：`cache/builds/linux-gcc13/bin/linux_local_service`；`cmake --preset linux` → `cmake --build --preset linux --target linux_local_service`；由 `cmake/linux.cmake` 装配，原生构建条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV`；交叉构建需显式 `-DRK_ENABLE_LINUX_SERVICE_CROSS=ON` 且 sysroot 探测到 OpenSSL/libcurl（M4-2a，默认关闭）。
 - **能力**：复用 Windows 服务的同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码——REST `/api/v1/*`、MJPEG/SSE 预览、静态托管、V4L2 相机采集（`VideoCapture(CAP_V4L2)`，无设备时回退 `NullCamera`）、结果上报、配置读写与热重载。
 - **配置与密钥**：配置走 XDG（`$XDG_CONFIG_HOME/rk_wcfr/config.json`，未设置时回落 `~/.config`），沿用同一份 JSON Schema；`config.key` 与人脸库 `.key` 均以 0600 落盘，威胁模型与 AAD 语义见 `docs/security/face-db-encryption.md` §2.3。
 - **依赖**：宿主 OpenSSL（libcrypto）与 libcurl；不使用系统 `libopencv-dev`，仍按源码构建 OpenCV。
-- **限制**：只在 x86_64 原生构建并验收；ARM 交叉构建不包含该目标。真实 V4L2 摄像头、ARM 上运行与 systemd 实机部署**未验收**；冒烟只覆盖「启动 → `/api/v1/health` 200 → SIGTERM 退出码 0」，缺模型资产时健康接口报 `degraded` 属预期。
+- **限制**：x86_64 原生构建已做本地验证；ARM 交叉构建自 M4-2a 起可由 `-DRK_ENABLE_LINUX_SERVICE_CROSS=ON` 按 sysroot 依赖探测开启，但**未在 ARM 上运行验收**。真实 V4L2 摄像头、ARM 上运行与 systemd 实机部署**未验收**；冒烟只覆盖「启动 → `/api/v1/health` 200 → SIGTERM 退出码 0」，缺模型资产时健康接口报 `degraded` 属预期。
 
 ## 3. 命令行工具
 

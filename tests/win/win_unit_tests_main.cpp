@@ -113,6 +113,11 @@ bool test_video_file_source_reads_synthetic_avi();
 bool test_video_file_source_rejects_invalid_input();
 bool test_camera_interfaces_split();
 bool test_pipeline_runs_with_image_sequence_source();
+// M4-2a：CLI 解析/覆盖优先级、source 锁定、翻转持久化与预览判定。
+bool test_service_cli_args_parse_and_validation();
+bool test_service_cli_overrides_beat_env_and_disk();
+bool test_service_cli_flip_persists_and_classifies_preview();
+bool test_config_camera_flip_roundtrip();
 bool test_config_put_bumps_generation();
 // M2-2b：默认配置目录 vf_service 优先 + rk_wcfr 原地回退 + 环境变量优先级。
 bool test_config_default_dir_prefers_vf_service();
@@ -381,6 +386,11 @@ int main(int argc, char** argv) {
         {"video_file_source_rejects_invalid_input", test_video_file_source_rejects_invalid_input},
         {"camera_interfaces_split", test_camera_interfaces_split},
         {"pipeline_runs_with_image_sequence_source", test_pipeline_runs_with_image_sequence_source},
+        // M4-2a：CLI 覆盖、source 锁定与翻转持久化。
+        {"service_cli_args_parse_and_validation", test_service_cli_args_parse_and_validation},
+        {"service_cli_overrides_beat_env_and_disk", test_service_cli_overrides_beat_env_and_disk},
+        {"service_cli_flip_persists_and_classifies_preview", test_service_cli_flip_persists_and_classifies_preview},
+        {"config_camera_flip_roundtrip", test_config_camera_flip_roundtrip},
         {"config_put_bumps_generation", test_config_put_bumps_generation},
         {"config_default_dir_prefers_vf_service", test_config_default_dir_prefers_vf_service},
         {"config_default_dir_legacy_in_place_fallback", test_config_default_dir_legacy_in_place_fallback},

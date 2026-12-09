@@ -260,6 +260,14 @@ HttpResp handleFlipCamera(const HttpReq& req, EndpointContext& ctx) {
     bool flipY = false;
     if (const JsonValue* v = doc.find("flipX"); v && v->isBool()) flipX = v->b;
     if (const JsonValue* v = doc.find("flipY"); v && v->isBool()) flipY = v->b;
+    // M4-2a：翻转状态同步写回 config.json（只含本字段的 PUT 合并；CLI 覆盖不参与落盘）。
+    if (!ctx.settings) return errJson(503, "settings_unavailable", "配置存储未初始化");
+    const std::string body = std::string("{\"camera\":{\"flipX\":") + (flipX ? "true" : "false") +
+                             ",\"flipY\":" + (flipY ? "true" : "false") + "}}";
+    const auto persisted = ctx.settings->updateFromJsonBody(body);
+    if (!persisted.ok) {
+        return errJson(persisted.httpStatus, persisted.code, persisted.message, persisted.details);
+    }
     ctx.pipe->setFlip(flipX, flipY);
     return okJson(JsonValue::makeObject());
 }

@@ -25,7 +25,9 @@
         "preferredDeviceId": { "type": "string" },
         "width": { "type": "number", "minimum": 1, "maximum": 8192 },
         "height": { "type": "number", "minimum": 1, "maximum": 8192 },
-        "fps": { "type": "number", "minimum": 1, "maximum": 240 }
+        "fps": { "type": "number", "minimum": 1, "maximum": 240 },
+        "flipX": { "type": "boolean", "description": "M4-2a：水平翻转（默认 false；旧配置缺键兼容）" },
+        "flipY": { "type": "boolean", "description": "M4-2a：垂直翻转（默认 false；旧配置缺键兼容）" }
       }
     },
     "source": {

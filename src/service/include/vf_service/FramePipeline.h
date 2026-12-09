@@ -122,6 +122,10 @@ public:
 
     // ── ReloadPolicy 热更新（Phase 1） ──
     void switchCamera(const AppConfig& cfg);
+    // M4-2a：运行时帧源热切换（source 段变化）：停旧采集 → 重建 IFrameSource → 切回 camera 时
+    // 重新枚举设备并清空活动索引；非相机源直接重启采集线程。调用方随后以 ensureCameraRunning
+    // 驱动相机格式应用（非相机源为 no-op）。
+    void switchFrameSource(const SourceConfig& source);
     // 同一次配置更新可同时改变两域，分别消费各自差异并沿用各自失败回滚。
     void applyModelAndCameraChanges(const AppConfig& previous, const AppConfig& next);
     bool reloadRuntime(const AppConfig& cfg);

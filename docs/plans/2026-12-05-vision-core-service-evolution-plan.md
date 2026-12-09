@@ -704,27 +704,29 @@ flowchart TD
     - `ChangeKind` / `classifyChange` 由 `win_local_service_main.cpp` 匿名命名空间迁入 `WinConfig.h` / `WinConfig.cpp`（配置域判定，main 与测试共用），新增 `Source` 取值；预览判定纳入 `camera.flipX` / `flipY`；
     - `cmake/linux.cmake` 的 ARM 交叉构建：实际包含条件是根 `CMakeLists.txt` 的 `NOT CMAKE_CROSSCOMPILING`，且 `cmake/linux.cmake` 内为无条件 `find_package(OpenSSL/CURL REQUIRED)`。本卡在 `CMakeLists.txt` 增加 `RK_ENABLE_LINUX_SERVICE_CROSS` 选项，交叉模式下以 `find_package(... QUIET)` 探测 sysroot 依赖，命中且启用才包含 `linux.cmake`；默认关闭保持 `linux-arm-cross` 现状；`docs/capability-matrix.md` 同步条件说明。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `test_service_cli_args.cpp` 编写：
     1. `--port 0` / `--port 70000` / `--unknown-flag` 返回错误退出语义；
     2. CLI `--port 19090` 覆盖 `VF_SERVICE_HTTP_PORT=18080` 与磁盘 `8080`，且后续模拟 `PUT /api/v1/settings` 修改 `http.port=18888` 后磁盘按 `envFreeCfg_` 记录或明确响应，内存生效端口仍保持 CLI 锁定的 `19090`；
     3. `--source rtsp://example.invalid/live`（或 `--source <本地视频/图片目录>`）推断类型并锁定 source：随后 PUT 修改 `source.uri` 只落盘，`current().source.uri` 仍为 CLI 值；
     4. `PUT /api/v1/camera/flip`（`{flipX:true, flipY:false}`）后重建 `WinJsonConfigStore` 重新从磁盘读取仍为 `flipX=true`，且 `classifyChange` 返回 `ChangeKind::Preview`。
   - 在 `test_frame_sources.cpp` 新增 gtest：`FramePipeline::switchFrameSource` 从图片序列目录 A 切到目录 B 后，新渲染帧来自 B（尺寸或标记色不同、无进程重启）；`source` 段任一字段变化被 `classifyChange` 判为 `ChangeKind::Source`（可用与 main 共享的判定函数或复制断言）。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests` / WSL `ctest --preset linux`
   - Expected: FAIL，尚未存在 CLI 解析器、`camera.flipX`/`flipY` 字段、`ChangeKind::Source` 与 `switchFrameSource`。
-- [ ] **Step 3: 最小实现 CLI 覆盖、翻转持久化、source 热切换与 ARM 服务编译开关（GREEN）**
+- [x] **Step 3: 最小实现 CLI 覆盖、翻转持久化、source 热切换与 ARM 服务编译开关（GREEN）**
   - 实现 `ServiceCliArgs` 并接入 `win_local_service_main.cpp`（Windows 与 Linux 共用）；
   - 扩展 `WinJsonConfigStore` 持有不可变 `CliOverrides` 叠加层，并按上述规则实现 `--source` 的类型推断与锁定；
   - `FramePipeline` 新增 `switchFrameSource(const SourceConfig&)`（复用 M4-1b 的工厂与关停顺序），`classifyChange` 增加 `ChangeKind::Source` 分支，`ensureCameraRunning` 对非相机源跳过；
   - 同步四端 Schema 添加 `camera.flipX`/`camera.flipY`（默认 `false`）、更新 `handleFlipCamera` 落盘与 `classifyChange`；
   - 更新 `docs/windows-web-spa/feature_parity.md` 备注与 `cmake/linux.cmake` 交叉编译探测逻辑（需验证 `linux-arm-cross` 环境缺失时不破坏默认交叉 job）。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；Windows PowerShell Web 构建与契约测试 `config-contract.test.js`、`openapi-mirror.test.js`、`web-contract.test.js`。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 支持 CLI 覆盖、source 热切换、翻转持久化与 ARM 构建`
+
+> **2026-12-09 完成记录**：`ServiceCliArgs` 落地——支持 `--config/--port/--host/--webroot/--source/--headless/--version/--help`，未知参数/缺值/非法端口打印 usage 并以退出码 2 结束；Windows 经 `GetCommandLineW` + `CommandLineToArgvW` 保真采集 UTF-8 参数（加 `shell32` 链接），Linux 直接用 argv；`--source` 按 URI 形态推断 rtsp/images/video。`WinJsonConfigStore` 新增不可变 `CliOverrides`（HTTP 端口、source 段）与 `setConfigPathOverride`，`current()` 叠加 CLI 覆盖；PUT 合并基底仍为 env-free `lastGoodJsonPretty_` ⇒ CLI 值不落盘、进程期免疫 PUT 与热重载；`--config` 优先于 `VF_SERVICE_CONFIG/RK_WCFR_CONFIG`。`CameraConfig` 新增 `flipX/flipY`（默认 false、旧配置缺键兼容）；`handleFlipCamera` 经 `updateFromJsonBody` 写回 config.json；`ChangeKind`/`classifyChange` 迁入 `WinConfig.h/.cpp` 并新增 `Source`（优先级 FullRestart → Source → Camera → Model → Preview），翻转归 `Preview`。`FramePipeline::switchFrameSource` 停旧采集（RTSP 先 close 再 join）→ 重建源 → 切回 camera 重新枚举并清空活动索引，非相机源直接重启采集线程；`initialize` 应用翻转初值；`ensureCameraRunning` 对非相机源直接返回，消除 `camera_no_device` 误报。ARM：根 `CMakeLists.txt` 增加 `RK_ENABLE_LINUX_SERVICE_CROSS`（默认 OFF）并在交叉模式以 `find_package(OpenSSL/CURL QUIET)` 探测 sysroot，命中才包含 `linux.cmake`；`docs/capability-matrix.md` 同步。四端契约：`config.schema.json`/`openapi.yaml`/运行时 schema/`types.ts` 增加可选布尔 `camera.flipX/flipY`，webroot 已重建。测试：新增 4 条 bool 用例（CLI 解析/覆盖优先级与 source 锁定/翻转持久化与 Preview 判定/`test_win_json_config` 翻转往返）与 2 条 gtest（图片序列 A→B 热切换、`classifyChange` 全 source 字段）；RED 已实测（契约测试因缺 flip 键失败、构建因缺 `ServiceCliArgs.cpp` 失败）。验证：Windows `win_unit_tests` 自定义 **154/154**、gtest **65 通过 + 7 跳过**（symlink 等环境跳过）/ 0 失败；WSL `linux_local_service` 增量构建 + `linux_service_smoke` Passed（2.03s）；Web `pnpm lint` **0 error**（3 条来自 `coverage/` 产物的既有 warning）、Vitest **167/167**、`pnpm build` 成功、`bundle:check` **PASS（628.1 KB ≤ 700 KB）**；`node --test` 三套契约 **22/22**；docs 审计 **0/0/0**；日志旁路扫描 0、RAII 扫描 0（桥接调用改 `this->open` 以区分成员虚调用）。CLI 运行冒烟：`--help`/`--version` 退出 0，`--port 0`/未知参数退出 2。**范围与限制**：① 按用户授权把 `cmake/windows.cmake`、`CMakeLists.txt`、`docs/capability-matrix.md` 扩入 Allowlist；另因 `types.ts` 字段不可选（序列化恒输出），同步修改 3 个原 Allowlist 外 Web 文件（`serverFormModel.ts` 及两个测试夹具）以通过 `tsc -b`，`PreviewPage.tsx` 无需改动（M4-1b 已按 source 禁用控件，热切换后随配置轮询恢复）；② `GET /api/v1/settings` 仍回显 `cfg_`（含环境变量、不含 CLI 覆盖），CLI 生效值以 `current()` 为准；③ `--host`/`--webroot` 仅解析并在事件日志标注生效卡，`--headless` 仅作为启动标记（预览跳过由 M3-3 门控承担）；④ ARM 交叉构建未实际执行（仅保持默认关闭路径不变，需工具链与 sysroot 才可验证）；⑤ 负载下既有 `pipeline_stale_command_does_not_run_after_reload_wait` 偶发一次，单独复跑全绿，与本卡改动无可达路径。
 
 ---
 

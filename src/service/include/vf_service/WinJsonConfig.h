@@ -84,6 +84,20 @@ public:
         std::vector<std::string> details;
     };
 
+    // M4-2a：CLI 覆盖层。优先级 CLI > 环境变量 > config.json > 默认值；
+    // 覆盖值只驻留内存（不写回磁盘），并在进程期内免疫 PUT 与文件热重载。
+    struct CliOverrides {
+        bool overrideHttpPort = false;
+        int httpPort = 0;
+        bool overrideSource = false;
+        SourceConfig source{};
+    };
+
+    // 仅限 initialize 之前调用：覆盖默认配置路径（CLI --config 优先于 VF_SERVICE_CONFIG/RK_WCFR_CONFIG）。
+    void setConfigPathOverride(const std::filesystem::path& path);
+    // 仅限 initialize 之前调用：设置不可变 CLI 叠加层。
+    void setCliOverrides(const CliOverrides& overrides);
+
     WinJsonConfigStore();
     ~WinJsonConfigStore();
 
@@ -215,6 +229,8 @@ private:
     //   用途：让「按当前生效配置重新序列化并落盘」的路径（rotateKeyAndReencrypt / reloadFromDisk 的内存
     //   写回臂）取到**不含 env 覆盖**的版本，避免 env 值被写回 config.json。
     AppConfig envFreeCfg_{};
+    // M4-2a：CLI 覆盖层（mu_ 保护）。只叠加在 current() 副本上；cfg_/envFreeCfg_ 不含 CLI 值。
+    CliOverrides cliOverrides_{};
     std::string lastGoodJsonPretty_;  // 用于回滚/调试输出（不含密钥）；FACE-CONFIG-017 起为 **env-free** 序列化
     std::atomic<std::uint64_t> generation_{0};
 

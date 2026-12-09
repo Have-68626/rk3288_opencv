@@ -524,3 +524,78 @@ TEST(FrameSourcesPipelineTest, InitializeImageSourceFromConfig) {
     pipeline.shutdown();
     EXPECT_TRUE(gotFrame);
 }
+
+// M4-2a：运行时帧源热切换（图片序列目录 A → B），不重启处理线程；切回后渲染帧尺寸来自 B。
+TEST(FrameSourcesPipelineTest, SwitchFrameSourceImagesAToBWithoutRestart) {
+    TempDir temp("switch_source");
+    const auto dirA = temp.path() / "a";
+    const auto dirB = temp.path() / "b";
+    std::error_code ec;
+    std::filesystem::create_directories(dirA, ec);
+    std::filesystem::create_directories(dirB, ec);
+    ASSERT_TRUE(writeImage(dirA / "frame1.png", cv::Scalar(255, 0, 0), 48, 32));
+    ASSERT_TRUE(writeImage(dirB / "frame1.png", cv::Scalar(0, 255, 0), 80, 60));
+
+    vf_service::AppConfig cfg;
+    cfg.model.recognition = "lbph";
+    cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
+    cfg.recognition.databasePath = ".";
+    cfg.dnn.enable = false;
+    cfg.source.type = "images";
+    cfg.source.uri = dirA.wstring();
+    cfg.source.loop = true;
+
+    vf_service::FramePipeline pipeline;
+    ASSERT_TRUE(pipeline.initialize(cfg));
+
+    const auto waitForSize = [&pipeline](int width, int height) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < deadline) {
+            vf_service::RenderState state;
+            if (pipeline.tryGetRenderState(state) && !state.bgr.empty() &&
+                state.bgr.cols == width && state.bgr.rows == height) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    };
+
+    ASSERT_TRUE(waitForSize(48, 32));
+    const std::uint64_t seqBefore = pipeline.currentFacesSeq();
+
+    vf_service::SourceConfig next = cfg.source;
+    next.uri = dirB.wstring();
+    pipeline.switchFrameSource(next);
+
+    EXPECT_TRUE(waitForSize(80, 60));
+    EXPECT_TRUE(pipeline.runtimeReady());
+    std::uint64_t advanced = 0;
+    EXPECT_TRUE(pipeline.waitFacesSeqChanged(seqBefore, 5000, advanced));
+    pipeline.shutdown();
+}
+
+// M4-2a：source 段任一字段变化都必须判为 ChangeKind::Source（先于 Camera/Preview）。
+TEST(FrameSourcesPipelineTest, ClassifyChangeDetectsSourceFields) {
+    vf_service::AppConfig a;
+    vf_service::AppConfig b = a;
+
+    b.source.type = "images";
+    EXPECT_EQ(vf_service::classifyChange(a, b), vf_service::ChangeKind::Source);
+    b = a;
+    b.source.uri = L"rtsp://example.invalid/live";
+    EXPECT_EQ(vf_service::classifyChange(a, b), vf_service::ChangeKind::Source);
+    b = a;
+    b.source.loop = true;
+    EXPECT_EQ(vf_service::classifyChange(a, b), vf_service::ChangeKind::Source);
+    b = a;
+    b.source.readTimeoutMs += 1;
+    EXPECT_EQ(vf_service::classifyChange(a, b), vf_service::ChangeKind::Source);
+    b = a;
+    b.source.reconnectMs += 1;
+    EXPECT_EQ(vf_service::classifyChange(a, b), vf_service::ChangeKind::Source);
+
+    b = a;
+    b.camera.flipY = true;
+    EXPECT_EQ(vf_service::classifyChange(a, b), vf_service::ChangeKind::Preview);
+}

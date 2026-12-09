@@ -27,6 +27,9 @@ export interface ServerSettingsDoc {
     width: number
     height: number
     fps: number
+    // M4-2a：翻转状态持久化（默认 false；序列化恒输出，故不可选）
+    flipX: boolean
+    flipY: boolean
   }
   // M4-1b：通用帧源。缺省或 type === 'camera' 时沿用 camera 段与物理摄像头逻辑。
   source: {

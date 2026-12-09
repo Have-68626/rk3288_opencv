@@ -196,9 +196,18 @@ if(WIN32 AND NOT RK_SKIP_OPENCV AND RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION)
     include(cmake/windows.cmake)
 endif()
 
-if(UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND NOT CMAKE_CROSSCOMPILING)
-    # 服务目标依赖 OpenSSL/libcurl 的宿主编译包；交叉构建（linux-arm-cross）目前不提供服务，
-    # 也不应在无对应开发包时因 find_package(... REQUIRED) 让整个 configure 失败。
+option(RK_ENABLE_LINUX_SERVICE_CROSS "交叉构建 linux_local_service（需工具链 sysroot 提供 OpenSSL 与 libcurl）" OFF)
+set(RK_BUILD_LINUX_SERVICE TRUE)
+if(UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND CMAKE_CROSSCOMPILING)
+    # M4-2a：默认保持 linux-arm-cross 不构建服务；显式开启且 sysroot 探测到依赖时才包含。
+    find_package(OpenSSL QUIET)
+    find_package(CURL QUIET)
+    if(NOT RK_ENABLE_LINUX_SERVICE_CROSS OR NOT OpenSSL_FOUND OR NOT CURL_FOUND)
+        set(RK_BUILD_LINUX_SERVICE FALSE)
+    endif()
+endif()
+
+if(UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND RK_BUILD_LINUX_SERVICE)
     include(cmake/linux.cmake)
 endif()
 

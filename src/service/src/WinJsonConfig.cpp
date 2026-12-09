@@ -54,6 +54,18 @@ WinJsonConfigStore::~WinJsonConfigStore() {
     stopWatching();
 }
 
+void WinJsonConfigStore::setConfigPathOverride(const std::filesystem::path& path) {
+    std::lock_guard<std::mutex> lock(mu_);
+    configPath_ = path;
+    keyPath_ = defaultKeyPath(configPath_);
+    bakPath_ = defaultBakPath(configPath_);
+}
+
+void WinJsonConfigStore::setCliOverrides(const CliOverrides& overrides) {
+    std::lock_guard<std::mutex> lock(mu_);
+    cliOverrides_ = overrides;
+}
+
 std::filesystem::path WinJsonConfigStore::defaultConfigPath() {
     const std::wstring envPath = getEnvWFallback(L"VF_SERVICE_CONFIG", L"RK_WCFR_CONFIG");
     if (!envPath.empty()) {
@@ -162,6 +174,9 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
         cam.o["width"] = JsonValue::makeNumber(cfg.camera.width);
         cam.o["height"] = JsonValue::makeNumber(cfg.camera.height);
         cam.o["fps"] = JsonValue::makeNumber(cfg.camera.fps);
+        // M4-2a：翻转状态持久化。序列化恒输出（缺键旧配置由解析侧默认 false 兼容）。
+        cam.o["flipX"] = JsonValue::makeBool(cfg.camera.flipX);
+        cam.o["flipY"] = JsonValue::makeBool(cfg.camera.flipY);
         root.o["camera"] = std::move(cam);
     }
 
@@ -415,6 +430,10 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
         if (detail::getNumber(*cam, "width", v)) cfg.camera.width = static_cast<int>(v);
         if (detail::getNumber(*cam, "height", v)) cfg.camera.height = static_cast<int>(v);
         if (detail::getNumber(*cam, "fps", v)) cfg.camera.fps = static_cast<int>(v);
+        // M4-2a：翻转缺键时保留 CameraConfig 默认 false（旧配置兼容，不触发迁移/拒绝）。
+        bool b = false;
+        if (detail::getBool(*cam, "flipX", b)) cfg.camera.flipX = b;
+        if (detail::getBool(*cam, "flipY", b)) cfg.camera.flipY = b;
     }
 
     // source（M4-1b）。段缺失时保留 SourceConfig 默认值（type=camera），即旧配置零行为变化。
@@ -938,7 +957,10 @@ std::string WinJsonConfigStore::initQuarantineFileName() const {
 
 AppConfig WinJsonConfigStore::current() const {
     std::lock_guard<std::mutex> lock(mu_);
-    return cfg_;
+    AppConfig out = cfg_;
+    if (cliOverrides_.overrideHttpPort) out.http.port = cliOverrides_.httpPort;
+    if (cliOverrides_.overrideSource) out.source = cliOverrides_.source;
+    return out;
 }
 
 uint64_t WinJsonConfigStore::generation() const {

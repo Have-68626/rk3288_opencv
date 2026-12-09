@@ -50,7 +50,7 @@ import {
 function fullDoc(): ServerSettingsDoc {
   return {
     schemaVersion: 1,
-    camera: { preferredDeviceId: 'cam-0', width: 1280, height: 720, fps: 30 },
+    camera: { preferredDeviceId: 'cam-0', width: 1280, height: 720, fps: 30, flipX: false, flipY: false },
     source: { type: 'camera', uri: '', loop: false, readTimeoutMs: 3000, reconnectMs: 1000 },
     recognition: {
       cascadePath: 'storage/models/haarcascade.xml',
