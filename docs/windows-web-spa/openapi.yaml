@@ -584,6 +584,8 @@ components:
           example: 1
         camera:
           $ref: "#/components/schemas/CameraSettings"
+        source:
+          $ref: "#/components/schemas/SourceSettings"
         recognition:
           $ref: "#/components/schemas/RecognitionSettings"
         inference:
@@ -637,6 +639,42 @@ components:
           minimum: 1
           maximum: 240
           example: 30
+
+    SourceSettings:
+      type: object
+      additionalProperties: false
+      description: 通用帧源（M4-1b）。整段可选；缺省或 type=camera 时沿用 camera 段与物理摄像头逻辑，切至 video/images/rtsp 时服务启动跳过物理设备枚举。
+      required:
+        - type
+        - uri
+        - loop
+        - readTimeoutMs
+        - reconnectMs
+      properties:
+        type:
+          type: string
+          description: 帧源类型：camera | video | rtsp | images（未知值按 camera 归一）
+          example: "camera"
+        uri:
+          type: string
+          description: video/images 为本地路径；rtsp 为 rtsp://、rtsps://、http:// 或 https:// 地址；可含凭据但不会写入日志
+          example: "rtsp://camera.local/stream"
+        loop:
+          type: boolean
+          description: video/images 是否循环播放
+          example: false
+        readTimeoutMs:
+          type: number
+          description: rtsp 读帧等待上限；readFrameBgr 超时返回 Timeout 而不阻塞采集主循环
+          minimum: 100
+          maximum: 60000
+          example: 3000
+        reconnectMs:
+          type: number
+          description: rtsp 断线重连基准间隔（指数退避起点，上限由实现按倍数收敛）
+          minimum: 50
+          maximum: 60000
+          example: 1000
 
     RecognitionSettings:
       type: object

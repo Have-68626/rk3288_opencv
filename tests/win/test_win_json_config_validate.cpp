@@ -1,5 +1,7 @@
 #include "test_win_json_config_common.h"
 
+#include <gtest/gtest.h>
+
 using namespace cfgtest;
 
 // FACE-ARCWIN-006/007 迁移不变式：既有 config.json 缺 identifyThresholdArcFace 时必须被接受并取默认 0.45。
@@ -348,4 +350,63 @@ bool test_config_write_path_startup_warns_not_rejected() {
     if (store.current().recognition.enrollSamples != 37) return false;
     if (!std::filesystem::exists(cfgPath)) return false;
     return true;
+}
+
+// M4-1b：source 段四端契约的 C++ 行为面——默认序列化含 source(camera)、PUT 后可持久化、
+// 未知 type 归一为 camera、越界 readTimeoutMs 被 schema 拒绝。
+TEST(WinJsonConfigSourceTest, SourceRoundtripDefaultsNormalizationAndBounds) {
+    SetEnvironmentVariableW(L"RK_WCFR_DNN_MODEL", nullptr);
+    SetEnvironmentVariableW(L"RK_WCFR_DNN_CONFIG", nullptr);
+    SetEnvironmentVariableW(L"RK_WCFR_HTTP_PORT", nullptr);
+    SetEnvironmentVariableW(L"RK_WCFR_POST_URL", nullptr);
+
+    const auto dir = makeTempDir("source_roundtrip");
+    const auto cfgPath = dir / "config.json";
+    ConfigEnvGuard env(cfgPath);
+
+    vf_service::WinJsonConfigStore store;
+    std::string warn;
+    store.initialize(warn);
+    ASSERT_TRUE(warn.empty()) << warn;
+
+    // 1) 默认文档必须含 source 段且为 camera 兼容默认值。
+    vf_service::JsonValue doc;
+    std::string perr;
+    ASSERT_TRUE(vf_service::parseJson(store.currentRedactedJsonPretty(), doc, perr)) << perr;
+    const vf_service::JsonValue* src = doc.find("source");
+    ASSERT_TRUE(src && src->isObject());
+    const vf_service::JsonValue* type = src->find("type");
+    ASSERT_TRUE(type && type->isString());
+    EXPECT_EQ(type->s, "camera");
+    const vf_service::JsonValue* timeout = src->find("readTimeoutMs");
+    ASSERT_TRUE(timeout && timeout->isNumber());
+    EXPECT_EQ(timeout->n, 3000.0);
+
+    // 2) PUT 完整 source 段后内存与磁盘均持久化。
+    const auto res = store.updateFromJsonBody(
+        R"({"source":{"type":"images","uri":"C:/media/seq","loop":true,"readTimeoutMs":2500,"reconnectMs":750}})");
+    ASSERT_TRUE(res.ok);
+    EXPECT_EQ(store.current().source.type, "images");
+    EXPECT_EQ(store.current().source.uri, L"C:/media/seq");
+    EXPECT_TRUE(store.current().source.loop);
+    EXPECT_EQ(store.current().source.readTimeoutMs, 2500);
+    EXPECT_EQ(store.current().source.reconnectMs, 750);
+
+    {
+        vf_service::WinJsonConfigStore reloaded;
+        std::string w2;
+        reloaded.initialize(w2);
+        ASSERT_TRUE(w2.empty()) << w2;
+        EXPECT_EQ(reloaded.current().source.type, "images");
+        EXPECT_EQ(reloaded.current().source.readTimeoutMs, 2500);
+    }
+
+    // 3) 未知 type 只钳不拒：归一为 camera。
+    const auto r2 = store.updateFromJsonBody(R"({"source":{"type":"bogus"}})");
+    ASSERT_TRUE(r2.ok);
+    EXPECT_EQ(store.current().source.type, "camera");
+
+    // 4) 值域越界由 schema 拒绝。
+    EXPECT_FALSE(store.updateFromJsonBody(R"({"source":{"readTimeoutMs":50}})").ok);
+    EXPECT_FALSE(store.updateFromJsonBody(R"({"source":{"reconnectMs":10}})").ok);
 }

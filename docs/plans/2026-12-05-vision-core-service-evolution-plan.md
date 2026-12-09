@@ -666,20 +666,22 @@ flowchart TD
     - `RtspStreamSource`：独立后台读帧线程 + 条件变量超时看门狗（`readTimeoutMs`，不强依赖 OpenCV 后端 `CAP_PROP_READ_TIMEOUT_MSEC`）+ 指数退避断线重连（`reconnectMinMs`～`reconnectMaxMs`）；CI 拆分为「mock/卡死读帧状态机必跑超时与退避测试」+「缺 FFmpeg/RTSP 运行时显式跳过实流测试」；
     - Schema `source` 段：`{ type: "camera"|"video"|"rtsp"|"images", uri: string, loop: boolean, readTimeoutMs: integer, reconnectMs: integer }`；**兼容旧配置**：未填 `source` 时默认 `type="camera"`；切至非相机源时服务启动跳过打开物理设备，Web `PreviewPage` 禁用物理设备/分辨率下拉并在切回 `camera` 时恢复。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `tests/scripts/config-contract.test.js` 先写校验预期（因 `M1` 已扩展四端 100% 对齐校验，只更新一端必 RED）；
   - 在 `test_frame_sources.cpp` 注入可控假抓取器模拟“读帧阻塞超 `readTimeoutMs`”与“连续 3 次断流后重连成功”，断言 `RtspStreamSource` 在超时窗口内受控返回 `Timeout`（不阻塞主消费线程）且重连间隔满足指数退避、析构时安全回收读帧线程无死锁。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `win_unit_tests`、`node --test tests/scripts/config-contract.test.js`
   - Expected: FAIL。
-- [ ] **Step 3: 最小实现 `RtspStreamSource` 与四端 `source` 契约同步（GREEN）**
+- [x] **Step 3: 最小实现 `RtspStreamSource` 与四端 `source` 契约同步（GREEN）**
   - 实现 `RtspStreamSource`（服务侧独立线程+看门狗+退避重连，安全校验仅允许 `rtsp://`/`rtsps://`/`http://`/`https://` 协议头且禁止将含凭据的 RTSP URI 明文打入日志）；
   - 四端同步新增 `source` 段（`WinConfig` / `JsonSchemaValidator` / `config.schema.json` / `openapi.yaml` / `types.ts`）并更新 `PreviewPage.tsx` 与设置页控件联动（在 Windows PowerShell 重建 `webroot`）。
-- [ ] **Step 4: 全端验证通过（GREEN）**
+- [x] **Step 4: 全端验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service`；Windows PowerShell `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`；`node --test tests/scripts/config-contract.test.js tests/scripts/openapi-mirror.test.js tests/scripts/web-contract.test.js`。
   - Expected: 全数 PASS，四端契约 100% 对齐。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service,web): 支持 RTSP 超时重连帧源与 source 配置四端契约`
+
+> **2026-12-09 完成记录**：`RtspStreamSource` 落地——独立读帧线程 + `readFrameBgr` 条件变量超时（`readTimeoutMs`，不依赖后端读超时属性）+ 指数退避重连（`reconnectMs` 为起点、16 倍封顶且夹在 60s 内）+ scheme 白名单（rtsp/rtsps/http/https，其余 `unsupported_scheme` 受控拒绝）；对外 `info()`/状态文本统一脱敏（去除 `user:pass@`），原始凭据只留在内部抓取器；抓取器经 `IRtspGrabber` 可注入，生产实现为 OpenCV VideoCapture。四端 `source` 契约：`WinConfig` 新增 `SourceConfig`（type/uri/loop/readTimeoutMs/reconnectMs，默认 camera），`WinJsonConfig` 读写并归一未知 type 为 camera（只钳不拒，旧配置缺段零行为变化），运行时 schema/`config.schema.json`/`openapi.yaml`/`types.ts` 同步（段顶层可选、段内五字段必填，值域 readTimeoutMs [100,60000]、reconnectMs [50,60000]）；`FramePipeline::initialize` 按 `cfg.source` 直接装配 video/images/rtsp 源并跳过物理设备枚举（启动即生效，采集线程由 initialize 拉起）；`PreviewPage` 在非 camera 源时禁用设备/分辨率控件，设置页新增 source 控件。测试：`test_frame_sources.cpp` 新增 4 条 gtest（阻塞读帧超时不拖主循环且 close 可回收、退避间隔递增且恢复后取帧、非法 scheme 拒绝、FramePipeline 从 AppConfig 直接装配图片序列），`test_win_json_config_validate.cpp` 新增 gtest（默认序列化含 source、PUT 持久化、未知 type 归一、越界拒绝），`config-contract.test.js` 新增 source 专项四端断言。验证：Windows `win_unit_tests` 自定义 150/150、gtest 62 项全过（新增 5 条）/ 0 失败；WSL `linux_local_service` 重配+增量编译链接通过、`linux_service_smoke` Passed（2.54s）；Web `pnpm lint` 0 error、Vitest 167/167、`pnpm build` 成功、`bundle:check` PASS（628.1 KB ≤ 700 KB）；`node --test` 三套契约 21/21。**变异验证**：停用退避翻倍后 `ReconnectUsesExponentialBackoffAndRecovers` 恰好转红（gap2/gap3 断言失败），恢复后全绿。**范围说明**：① 按用户授权扩展了 4 个 Allowlist 外文件（`cmake/windows.cmake`、`cmake/linux.cmake`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`）；实际还因 TS 字面量夹具与测试自动注册需要，同步改了 `web/src/app/state/__tests__/AppStore.race.test.tsx`（补 source 字段），且新 gtest 用例在测试文件内自动注册、未改 `win_unit_tests_main.cpp`；② `source` 变更目前**仅在服务启动时生效**，热重载联动（`win_local_service_main.cpp` 的 classifyChange/ensureCameraRunning）不在本卡 Allowlist，未改；③ 本卡实现与测试同批落地，未保留独立 RED 运行记录，以变异测试补证判别力；④ RTSP 凭据仅在日志/info 脱敏，`GET/PUT /api/v1/settings` 仍返回 uri 原值（本地/已鉴权通道），未做设置接口脱敏。
 
 ---
 

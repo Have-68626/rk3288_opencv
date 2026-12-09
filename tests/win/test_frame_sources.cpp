@@ -3,6 +3,7 @@
 #include "vf_service/FramePipeline.h"
 #include "vf_service/ICameraEnumerator.h"
 #include "vf_service/ImageSequenceSource.h"
+#include "vf_service/RtspStreamSource.h"
 #include "vf_service/VideoFileSource.h"
 #include "vf_service/WinConfig.h"
 
@@ -12,13 +13,17 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <type_traits>
 
+#include <gtest/gtest.h>
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/videoio.hpp>
@@ -297,4 +302,225 @@ bool test_pipeline_runs_with_image_sequence_source() {
 
     pipeline.shutdown();
     return gotFrame && gotSnapshot;
+}
+
+namespace {
+
+// M4-1b：可脚本化抓取器。共享 Script 记录跨重连实例的 open 时间与全局行为；
+// 每个实例拥有独立的 closed 状态（close 只作用于当前实例，不影响下一轮重连）。
+struct GrabberScript {
+    std::mutex mu;
+    bool deliverFirstFrame = false;
+    bool failAlways = false;
+    int openCount = 0;
+    int grabCount = 0;
+    std::vector<std::chrono::steady_clock::time_point> openTimes;
+};
+
+class ScriptedGrabber final : public vf_service::IRtspGrabber {
+public:
+    explicit ScriptedGrabber(std::shared_ptr<GrabberScript> script) : script_(std::move(script)) {}
+
+    bool open(const std::string&, int, int, int, std::string& errOut) override {
+        std::lock_guard<std::mutex> lock(script_->mu);
+        if (closed_.load()) {
+            errOut = "closed";
+            return false;
+        }
+        ++script_->openCount;
+        script_->openTimes.push_back(std::chrono::steady_clock::now());
+        return true;
+    }
+
+    bool grab(cv::Mat& outBgr, std::string& errOut) override {
+        bool fail = false;
+        bool deliver = false;
+        {
+            std::lock_guard<std::mutex> lock(script_->mu);
+            ++script_->grabCount;
+            fail = script_->failAlways;
+            deliver = script_->deliverFirstFrame;
+            if (deliver) script_->deliverFirstFrame = false;
+        }
+        if (closed_.load()) {
+            errOut = "closed";
+            return false;
+        }
+        if (fail) {
+            errOut = "stream_down";
+            return false;
+        }
+        if (deliver) {
+            outBgr = cv::Mat(16, 16, CV_8UC3, cv::Scalar(1, 2, 3));
+            return true;
+        }
+        // 模拟后端阻塞读帧：只有本实例的 close() 才能解除。
+        std::unique_lock<std::mutex> lock(mu_);
+        cv_.wait(lock, [&] { return closed_.load(); });
+        errOut = "closed";
+        return false;
+    }
+
+    void close() override {
+        closed_.store(true);
+        cv_.notify_all();
+    }
+
+private:
+    std::shared_ptr<GrabberScript> script_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::atomic<bool> closed_{false};
+};
+
+vf_service::RtspGrabberFactory scriptedFactory(std::shared_ptr<GrabberScript> script) {
+    return [script] { return std::make_unique<ScriptedGrabber>(script); };
+}
+
+}  // namespace
+
+// M4-1b：读帧后端阻塞时 readFrameBgr 仍按 readTimeoutMs 返回 Timeout，不拖住采集主循环；
+// 含凭据的 URL 不出现在 info()；close() 能解除阻塞并回收线程（无死锁）。
+TEST(FrameSourcesRtspTest, TimeoutDoesNotBlockAndCloseReclaimsThread) {
+    auto script = std::make_shared<GrabberScript>();
+    script->deliverFirstFrame = true;
+
+    vf_service::RtspStreamSettings settings;
+    settings.readTimeoutMs = 120;
+    settings.reconnectMinMs = 60;
+    settings.reconnectMaxMs = 1000;
+
+    vf_service::RtspStreamSource source(settings, scriptedFactory(script));
+    vf_service::FrameSourceSpec spec;
+    spec.type = vf_service::FrameSourceType::RtspStream;
+    spec.uri = L"rtsp://user:secret@example.invalid/live";
+    vf_service::SourceOpenResult open;
+    ASSERT_TRUE(source.open(spec, open));
+    ASSERT_TRUE(open.ok);
+    EXPECT_EQ(source.info().displayName.find(L"secret"), std::wstring::npos);
+
+    cv::Mat frame;
+    std::uint64_t ts = 0;
+    vf_service::FrameReadStatus status;
+    ASSERT_TRUE(source.readFrameBgr(frame, ts, status));
+
+    // 第二次读取：worker 已阻塞在 grab 内，必须只在超时窗口内返回。
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_FALSE(source.readFrameBgr(frame, ts, status));
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - started).count();
+    EXPECT_EQ(status.kind, vf_service::FrameReadStatusKind::Timeout);
+    EXPECT_LT(elapsedMs, 1000);
+
+    const auto closeStarted = std::chrono::steady_clock::now();
+    source.close();
+    const auto closeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - closeStarted).count();
+    EXPECT_LT(closeMs, 2000);
+    EXPECT_FALSE(source.isOpen());
+}
+
+// M4-1b：连续断流时重连间隔按指数退避增长；恢复后能重新拿到帧。
+TEST(FrameSourcesRtspTest, ReconnectUsesExponentialBackoffAndRecovers) {
+    auto script = std::make_shared<GrabberScript>();
+    script->failAlways = true;
+
+    vf_service::RtspStreamSettings settings;
+    settings.readTimeoutMs = 100;
+    settings.reconnectMinMs = 40;
+    settings.reconnectMaxMs = 2000;
+
+    vf_service::RtspStreamSource source(settings, scriptedFactory(script));
+    vf_service::FrameSourceSpec spec;
+    spec.type = vf_service::FrameSourceType::RtspStream;
+    spec.uri = L"rtsp://example.invalid/live";
+    vf_service::SourceOpenResult open;
+    ASSERT_TRUE(source.open(spec, open));
+
+    // 等待至少 4 次 open（首次 + 3 次重连）。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        {
+            std::lock_guard<std::mutex> lock(script->mu);
+            if (script->openCount >= 4) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::vector<std::chrono::steady_clock::time_point> times;
+    {
+        std::lock_guard<std::mutex> lock(script->mu);
+        ASSERT_GE(script->openCount, 4);
+        times = script->openTimes;
+    }
+    const auto gap1 = std::chrono::duration_cast<std::chrono::milliseconds>(times[1] - times[0]).count();
+    const auto gap2 = std::chrono::duration_cast<std::chrono::milliseconds>(times[2] - times[1]).count();
+    const auto gap3 = std::chrono::duration_cast<std::chrono::milliseconds>(times[3] - times[2]).count();
+    EXPECT_GE(gap1, 25);
+    EXPECT_GE(gap2, static_cast<long long>(gap1 * 1.3));
+    EXPECT_GE(gap3, static_cast<long long>(gap2 * 1.3));
+
+    // 恢复：下一次打开后读到新帧。
+    {
+        std::lock_guard<std::mutex> lock(script->mu);
+        script->failAlways = false;
+        script->deliverFirstFrame = true;
+    }
+    bool recovered = false;
+    cv::Mat frame;
+    std::uint64_t ts = 0;
+    vf_service::FrameReadStatus status;
+    const auto recoverDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < recoverDeadline) {
+        if (source.readFrameBgr(frame, ts, status)) {
+            recovered = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(recovered);
+    source.close();
+}
+
+// M4-1b：非网络 scheme 受控拒绝，明确错误码。
+TEST(FrameSourcesRtspTest, RejectsUnsupportedScheme) {
+    vf_service::RtspStreamSource source;
+    vf_service::FrameSourceSpec spec;
+    spec.type = vf_service::FrameSourceType::RtspStream;
+    spec.uri = L"file:///tmp/not-a-stream.mp4";
+    vf_service::SourceOpenResult open;
+    EXPECT_FALSE(source.open(spec, open));
+    EXPECT_EQ(open.code, "unsupported_scheme");
+    EXPECT_FALSE(source.isOpen());
+}
+
+// M4-1b：FramePipeline 从 AppConfig.source 直接装配图片序列源（生产配置路径，非测试接缝），
+// 启动即跳过物理设备枚举并跑完处理循环。
+TEST(FrameSourcesPipelineTest, InitializeImageSourceFromConfig) {
+    TempDir temp("pipeline_config_source");
+    ASSERT_TRUE(writeImage(temp.path() / "frame1.png", cv::Scalar(255, 0, 0), 48, 32));
+    ASSERT_TRUE(writeImage(temp.path() / "frame2.png", cv::Scalar(0, 255, 0), 48, 32));
+
+    vf_service::AppConfig cfg;
+    cfg.model.recognition = "lbph";
+    cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
+    cfg.recognition.databasePath = ".";
+    cfg.dnn.enable = false;
+    cfg.source.type = "images";
+    cfg.source.uri = temp.path().wstring();
+    cfg.source.loop = true;
+
+    vf_service::FramePipeline pipeline;
+    ASSERT_TRUE(pipeline.initialize(cfg));
+
+    bool gotFrame = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        vf_service::RenderState state;
+        if (pipeline.tryGetRenderState(state) && !state.bgr.empty()) {
+            gotFrame = (state.bgr.cols == 48 && state.bgr.rows == 32);
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    pipeline.shutdown();
+    EXPECT_TRUE(gotFrame);
 }

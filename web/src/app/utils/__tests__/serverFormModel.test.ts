@@ -51,6 +51,7 @@ function fullDoc(): ServerSettingsDoc {
   return {
     schemaVersion: 1,
     camera: { preferredDeviceId: 'cam-0', width: 1280, height: 720, fps: 30 },
+    source: { type: 'camera', uri: '', loop: false, readTimeoutMs: 3000, reconnectMs: 1000 },
     recognition: {
       cascadePath: 'storage/models/haarcascade.xml',
       databasePath: 'storage/face_db',
@@ -141,7 +142,7 @@ describe('buildServerFormModelFromDoc 完整性（S-5）', () => {
     const { model } = buildServerFormModelFromDoc(fullDoc())
     expect(Object.keys(model).sort()).toEqual([...SETTINGS_SECTIONS].sort())
     // SETTINGS_SECTIONS 自身的长度也钉住：它若被误改短，上一句会同向一起变，不自证。
-    expect(SETTINGS_SECTIONS).toHaveLength(11)
+    expect(SETTINGS_SECTIONS).toHaveLength(12)
   })
 
   it('每一段的**字段集合**与文档逐一相等（判别点：段内漏一个字段即红）', () => {

@@ -4,7 +4,10 @@
 
 #include "vf_service/DnnSsdFaceDetector.h"
 #include "vf_service/ICameraEnumerator.h"
+#include "vf_service/ImageSequenceSource.h"
 #include "vf_service/OverlayRenderer.h"
+#include "vf_service/RtspStreamSource.h"
+#include "vf_service/VideoFileSource.h"
 #include "vf_service/EventLogger.h"
 #include "vf_service/FrameProcessor.h"
 #include "vf_service/SideEffectSink.h"
@@ -35,6 +38,48 @@ struct PublicationScope {
 long long steadyNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// M4-1b：SourceConfig → 帧源类型 / 规格 / 实例。type 已在配置解析层归一，这里再兜底一次。
+FrameSourceType frameSourceTypeFromConfig(const std::string& raw) {
+    const std::string type = asciiLower(raw);
+    if (type == "video") return FrameSourceType::VideoFile;
+    if (type == "images") return FrameSourceType::ImageSequence;
+    if (type == "rtsp") return FrameSourceType::RtspStream;
+    return FrameSourceType::Camera;
+}
+
+FrameSourceSpec frameSourceSpecFromConfig(const SourceConfig& sc, const CameraConfig& cam) {
+    FrameSourceSpec spec;
+    spec.type = frameSourceTypeFromConfig(sc.type);
+    spec.uri = sc.uri;
+    spec.width = cam.width;
+    spec.height = cam.height;
+    spec.fps = cam.fps;
+    spec.loop = sc.loop;
+    return spec;
+}
+
+std::unique_ptr<IFrameSource> createFrameSourceFromConfig(const SourceConfig& sc, const CameraConfig& cam) {
+    switch (frameSourceTypeFromConfig(sc.type)) {
+    case FrameSourceType::VideoFile:
+        return std::make_unique<VideoFileSource>();
+    case FrameSourceType::ImageSequence:
+        return std::make_unique<ImageSequenceSource>();
+    case FrameSourceType::RtspStream: {
+        RtspStreamSettings settings;
+        settings.readTimeoutMs = sc.readTimeoutMs;
+        settings.reconnectMinMs = sc.reconnectMs;
+        // 配置只暴露基准间隔：上限按 16 倍收敛，并夹在 [基准, 60s]。
+        const long long maxMs = std::min<long long>(
+            std::max<long long>(static_cast<long long>(sc.reconnectMs) * 16, sc.reconnectMs), 60000);
+        settings.reconnectMaxMs = static_cast<int>(maxMs);
+        return std::make_unique<RtspStreamSource>(settings);
+    }
+    case FrameSourceType::Camera:
+    default:
+        return createCameraSource();
+    }
 }
 }
 
@@ -80,11 +125,20 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
     {
         std::lock_guard<std::mutex> lock(mu_);
         cfg_ = cfg;
+        sourceSpec_ = frameSourceSpecFromConfig(cfg.source, cfg.camera);
     }
-    camera_ = createCameraSource();
-    // M4-1a：枚举能力改由 ICameraEnumerator 提供；无物理设备时 devices_ 允许为空，
-    // 非相机帧源（图片序列/视频文件）不依赖该列表。
-    devices_ = createCameraEnumerator()->enumerateDevices();
+    // M4-1b：非 camera 源启动时跳过物理设备枚举/打开；由 initialize 末尾直接拉起采集线程。
+    const bool cameraSource = sourceSpec_.type == FrameSourceType::Camera;
+    if (cameraSource) {
+        camera_ = createCameraSource();
+        devices_ = createCameraEnumerator()->enumerateDevices();
+    } else {
+        camera_ = createFrameSourceFromConfig(cfg.source, cfg.camera);
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            devices_.clear();
+        }
+    }
 
     // 日志初始化（保留）
     if (!logger_.open(cfg.log.logDir, cfg.log.maxFileBytes, cfg.log.maxRollFiles)) {
@@ -143,6 +197,14 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
 
     running_ = true;
     processThread_ = std::thread(&FramePipeline::processLoop, this);
+    if (!cameraSource) {
+        {
+            std::lock_guard<std::mutex> lock(cameraSignalMu_);
+            cameraSignal_ = 0;
+        }
+        cameraRunning_ = true;
+        captureThread_ = std::thread(&FramePipeline::captureLoop, this);
+    }
     return true;
 }
 
@@ -152,7 +214,18 @@ void FramePipeline::shutdown() {
     requestStopCamera();
     frameCv_.notify_all();
 
-    if (captureThread_.joinable()) captureThread_.join();
+    if (captureThread_.joinable()) {
+        bool rtspSource = false;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            rtspSource = sourceSpec_.type == FrameSourceType::RtspStream;
+        }
+        // RTSP 源可能阻塞在读帧等待里（最长 readTimeoutMs）；先 close 唤醒再 join，避免关停被拖住。
+        // 视频/图片序列的读取有界且 close 与并发 read 存在后端限制，仍保持先 join 再 close。
+        if (rtspSource && camera_) camera_->close();
+        captureThread_.join();
+        if (!rtspSource && camera_) camera_->close();
+    }
     if (processThread_.joinable()) processThread_.join();
     logger_.close();
 }
@@ -200,8 +273,15 @@ bool FramePipeline::startCameraByIndex(int deviceIndex, int formatIndex) {
     }
 
     requestStopCamera();
+    // RTSP 源先 close 唤醒可能阻塞的读帧等待；相机/视频/图片序列仍先 join 再 close。
+    bool rtspSource = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        rtspSource = sourceSpec_.type == FrameSourceType::RtspStream;
+    }
+    if (rtspSource && camera_) camera_->close();
     if (captureThread_.joinable()) captureThread_.join();
-    camera_->close();
+    if (!rtspSource && camera_) camera_->close();
 
     {
         std::lock_guard<std::mutex> lock(cameraSignalMu_);
@@ -619,6 +699,17 @@ void FramePipeline::captureLoop() {
                 }
                 cameraRunning_ = false;
                 break;
+            }
+            // M4-1b：RTSP 读帧超时由源内部看门狗产生，不累计失败、不触发外层重连；
+            // 源自身在后台按指数退避重连，恢复后下一轮读取即可拿到新帧。
+            if (st.kind == FrameReadStatusKind::Timeout) {
+                {
+                    std::lock_guard<std::mutex> lock(renderMu_);
+                    render_.status = st.message.empty() ? "帧源读取超时，等待重连"
+                                                        : st.message;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
             }
             lastPrivacyDenied_ = (st.category == ErrorCategory::PrivacyDenied);
             {

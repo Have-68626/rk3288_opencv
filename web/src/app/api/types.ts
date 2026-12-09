@@ -28,6 +28,14 @@ export interface ServerSettingsDoc {
     height: number
     fps: number
   }
+  // M4-1b：通用帧源。缺省或 type === 'camera' 时沿用 camera 段与物理摄像头逻辑。
+  source: {
+    type: 'camera' | 'video' | 'rtsp' | 'images'
+    uri: string
+    loop: boolean
+    readTimeoutMs: number
+    reconnectMs: number
+  }
   recognition: {
     cascadePath: string
     databasePath: string

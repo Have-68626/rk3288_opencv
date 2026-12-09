@@ -28,6 +28,7 @@ add_executable(linux_local_service
     "src/service/src/CameraSource.cpp"
     "src/service/src/ImageSequenceSource.cpp"
     "src/service/src/VideoFileSource.cpp"
+    "src/service/src/RtspStreamSource.cpp"
     "src/service/src/WinConfig.cpp"
     "src/cpp/src/JsonLite.cpp"
     "src/service/src/WinCrypto.cpp"

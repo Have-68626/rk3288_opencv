@@ -15,6 +15,18 @@ struct CameraConfig {
     int fps = 30;
 };
 
+// 通用帧源配置（M4-1b）：top-level `source` 段。
+// 兼容契约：未配置 source（旧 config.json）或 type=="camera" 时沿用 camera 段与物理设备逻辑；
+// 其余 type 由 FramePipeline 在启动时构造对应 IFrameSource，跳过物理设备枚举。
+// uri 为空串时由具体源自行决定（camera 走 camera.preferredDeviceId；video/images 必须显式给路径）。
+struct SourceConfig {
+    std::string type = "camera";  // camera | video | rtsp | images
+    std::wstring uri;
+    bool loop = false;
+    int readTimeoutMs = 3000;  // rtsp 读帧等待上限；readFrameBgr 不阻塞超过该值
+    int reconnectMs = 1000;    // rtsp 断线重连基准间隔（指数退避起点）
+};
+
 struct RecognitionConfig {
     std::filesystem::path cascadePath;
     std::filesystem::path databasePath;
@@ -155,6 +167,7 @@ struct ModelConfig {
 struct AppConfig {
     std::filesystem::path configPath;
     CameraConfig camera;
+    SourceConfig source;
     RecognitionConfig recognition;
     InferenceConfig inference;
     DnnConfig dnn;

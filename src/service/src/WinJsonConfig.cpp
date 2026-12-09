@@ -34,6 +34,14 @@ constexpr int kInferenceIntervalDefaultMs = 150;
 constexpr int kInferenceIntervalMinMs = 80;
 constexpr int kInferenceIntervalMaxMs = 500;
 
+// M4-1b：source.type 取值归一化。未知值按 camera 处理（只钳不拒：启动期拒绝会隔离整份配置，
+// 与既有「越界值只告警/钳制」红线冲突；PUT 路径同理落到兼容默认）。
+std::string normalizeSourceType(std::string s) {
+    s = asciiLower(std::move(s));
+    if (s == "video" || s == "rtsp" || s == "images") return s;
+    return "camera";
+}
+
 }  // namespace
 
 WinJsonConfigStore::WinJsonConfigStore() {
@@ -155,6 +163,17 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
         cam.o["height"] = JsonValue::makeNumber(cfg.camera.height);
         cam.o["fps"] = JsonValue::makeNumber(cfg.camera.fps);
         root.o["camera"] = std::move(cam);
+    }
+
+    // source（M4-1b：通用帧源；未配置时默认 camera，保持旧配置兼容）
+    {
+        JsonValue src = JsonValue::makeObject();
+        src.o["type"] = JsonValue::makeString(normalizeSourceType(cfg.source.type));
+        src.o["uri"] = JsonValue::makeString(utf8FromWide(cfg.source.uri));
+        src.o["loop"] = JsonValue::makeBool(cfg.source.loop);
+        src.o["readTimeoutMs"] = JsonValue::makeNumber(cfg.source.readTimeoutMs);
+        src.o["reconnectMs"] = JsonValue::makeNumber(cfg.source.reconnectMs);
+        root.o["source"] = std::move(src);
     }
 
     // recognition
@@ -396,6 +415,18 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
         if (detail::getNumber(*cam, "width", v)) cfg.camera.width = static_cast<int>(v);
         if (detail::getNumber(*cam, "height", v)) cfg.camera.height = static_cast<int>(v);
         if (detail::getNumber(*cam, "fps", v)) cfg.camera.fps = static_cast<int>(v);
+    }
+
+    // source（M4-1b）。段缺失时保留 SourceConfig 默认值（type=camera），即旧配置零行为变化。
+    if (const JsonValue* src = doc.find("source"); src && src->isObject()) {
+        std::string s;
+        double v = 0;
+        bool b = false;
+        if (detail::getString(*src, "type", s)) cfg.source.type = normalizeSourceType(std::move(s));
+        if (detail::getString(*src, "uri", s)) cfg.source.uri = wideFromUtf8(s);
+        if (detail::getBool(*src, "loop", b)) cfg.source.loop = b;
+        if (detail::getNumber(*src, "readTimeoutMs", v)) cfg.source.readTimeoutMs = static_cast<int>(v);
+        if (detail::getNumber(*src, "reconnectMs", v)) cfg.source.reconnectMs = static_cast<int>(v);
     }
 
     // recognition

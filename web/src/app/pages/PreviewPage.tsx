@@ -67,6 +67,9 @@ export function PreviewPage() {
   const currentW = serverSettings.data?.camera?.width ?? 640
   const currentH = serverSettings.data?.camera?.height ?? 480
   const currentFps = serverSettings.data?.camera?.fps ?? 30
+  // M4-1b：通用帧源。非 camera 源时物理设备/分辨率控件禁用（后端启动时已跳过设备枚举）。
+  const sourceType = serverSettings.data?.source?.type ?? 'camera'
+  const physicalCamera = sourceType === 'camera'
 
   useEffect(() => {
     let alive = true
@@ -293,6 +296,15 @@ export function PreviewPage() {
       </Card>
 
       <Card title="相机与动作">
+        {!physicalCamera ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={`当前帧源为「${sourceType}」，物理摄像头选择与分辨率已禁用`}
+            description="可在「设置 → 相机」中切换回 camera；帧源变更需重启服务生效。"
+          />
+        ) : null}
         {cams.status === 'error' ? (
           <Alert
             type="error"
@@ -367,7 +379,7 @@ export function PreviewPage() {
                   hide()
                 }
               }}
-              disabled={cams.status !== 'ready' || serverSettings.status === 'loading'}
+              disabled={!physicalCamera || cams.status !== 'ready' || serverSettings.status === 'loading'}
             />
           </Form.Item>
 
@@ -397,7 +409,7 @@ export function PreviewPage() {
                   hide()
                 }
               }}
-              disabled={!selectedDevice || serverSettings.status === 'loading'}
+              disabled={!physicalCamera || !selectedDevice || serverSettings.status === 'loading'}
             />
           </Form.Item>
 
