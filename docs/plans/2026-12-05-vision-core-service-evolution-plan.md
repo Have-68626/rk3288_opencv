@@ -120,7 +120,7 @@ flowchart TD
 | **M1（解耦与契约）** | `M1-0` → `M1-1` → (`M1-2`..`M1-5`) | `M1-0` 按 2026-12-04 手册执行；`M1-1` 收口后 `M1-2`～`M1-5` 零文件交集可并行（单模型建议 `M1-2→M1-3→M1-4→M1-5`） | 基线 `40b7c2fe` + `E2-2` | `M1-1` 改 `CMakeLists.txt`/`cmake/`，必等 `E2-2` 收尾后开 |
 | **M2（去硬件命名与后端）** | `M2-1 → M2-2a → M2-2b → M2-2c → M2-3a → M2-3b → M2-4` | **全阶段绝对串行，单卡一 PR，严禁与任何其它 C++/CMake PR 并发** | `M1-1`～`M1-5` 全部合入 | 每步跨全仓多处头文件与构建文件，只允许串行合入 |
 | **M3（速度优化波）** | Track P1: `M3-1 → M3-4`；Track P2: `M3-2 → M3-3` | Track P1（核心检索/推理缓冲）与 Track P2（服务 JPEG 缓存/渲染）文件零交集可并行 | `M2-4` 合入 `master` | `M3-3` 亦触及 `Engine.cpp`，勿与 `M3-4` 同改 `Engine.cpp` |
-| **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
+| **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）`、`M4-9（M4-5 后续退出语义与真机复验）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
 ---
@@ -918,7 +918,7 @@ flowchart TD
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(android,service): 落地前台真后台采集服务与同步遮蔽文字的隐藏预览`
 
-> **2026-12-09 完成记录（Android 轨；服务端 `--headless` 受前置缺失未做）**：新增 `CameraForegroundService`（前台服务类型 `camera|dataSync`，通知栏「恢复显示 / 停止运行」Action，自定义常驻 STARTED 的 `LifecycleOwner` 供 CameraX `bindToLifecycle`，停止运行经同进程静态委托回调 `stopMonitoring`）；`MainActivity` 的 `onStop`/`onPause` 改走 `BackgroundPolicy`（后台运行开启时不停止监控、不释放采集；仅剪枝 UI 预览帧循环，回前台恢复），CameraX 宿主从 Activity 迁到服务级 LifecycleOwner；`StatusService` 无悬浮窗权限时仅跳过悬浮窗绘制、不再 `stopSelf`。隐藏预览：`HiddenPreviewPolicy` 纯策略 + `HiddenPreviewPolicy.Ui` 接缝，开启时隐藏 Surface/MonitorView 两条预览路径、清空并隐藏识别事件面板、状态栏强制「后台隐身运行中」、按偏好设置/清除 `FLAG_SECURE`，`onNativeResult` 在隐藏期间不再写入识别文字；RTMP 叠加消费端由 `RtmpStreamCoordinator.isRtmpOverlayConsumerActive()`（相机输入活跃）判定，隐藏预览不影响 `preview_nativeGetRtmpFrame` 的独立取帧。竖屏/横屏布局同步新增 `switch_background_run` / `switch_hidden_preview` / `switch_hidden_preview_flag_secure` 并加入 parity 白名单；`build.gradle` 引入已缓存的 `androidx.lifecycle:lifecycle-runtime:2.6.1`（不使用未缓存的 lifecycle-service）。测试：新增 `CameraForegroundServiceTest`（6 项：策略真值表、Manifest camera 型契约、StatusService 无权限不自杀的源码结构锚、MainActivity 策略接线）与 `HiddenPreviewPrivacyTest`（3 项：遮蔽态、无防截屏偏好、恢复态），Android 单元测试全量 **424/424 通过**（基线 415 项 + 新增 9 项）；`assembleDebug`、`checkApkFaceModels`（APK 无模型权重）、`lintDebug` 通过；`node --test` 三个脚本 8/8 通过（含 `android-rtmp-behavior` 用 JDK 21 实跑）；`jni-sync-audit` 无差异。**未做与限制**：① 服务端 `--headless` 子项依赖的 `M4-2a` 尚未合入，本卡未触碰 `win_local_service_main.cpp`；② 真机退后台/熄屏采流、防画面泄露与 `FLAG_SECURE` 实际效果**待上机复验**；③ `src/cpp/jni/preview.cpp` / `engine.cpp` 未改（新增的 `isRtmpOverlayConsumerActive` 为 Java 侧状态，未新增 native 方法，`NativeLibStubCoverageTest` 不受影响）；④ 本卡与 M4-1b、M4-3b 并行于同一 `master` 工作区，提交时仅纳入本卡文件。
+> **2026-12-09 完成记录（Android 轨；服务端 `--headless` 受前置缺失未做）**：新增 `CameraForegroundService`（前台服务类型 `camera|dataSync`，通知栏「恢复显示 / 停止运行」Action，自定义常驻 STARTED 的 `LifecycleOwner` 供 CameraX `bindToLifecycle`，停止运行经同进程静态委托回调 `stopMonitoring`）；`MainActivity` 的 `onStop`/`onPause` 改走 `BackgroundPolicy`（后台运行开启时不停止监控、不释放采集；仅剪枝 UI 预览帧循环，回前台恢复），CameraX 宿主从 Activity 迁到服务级 LifecycleOwner；`StatusService` 无悬浮窗权限时仅跳过悬浮窗绘制、不再 `stopSelf`。隐藏预览：`HiddenPreviewPolicy` 纯策略 + `HiddenPreviewPolicy.Ui` 接缝，开启时隐藏 Surface/MonitorView 两条预览路径、清空并隐藏识别事件面板、状态栏强制「后台隐身运行中」、按偏好设置/清除 `FLAG_SECURE`，`onNativeResult` 在隐藏期间不再写入识别文字；RTMP 叠加消费端由 `RtmpStreamCoordinator.isRtmpOverlayConsumerActive()`（相机输入活跃）判定，隐藏预览不影响 `preview_nativeGetRtmpFrame` 的独立取帧。竖屏/横屏布局同步新增 `switch_background_run` / `switch_hidden_preview` / `switch_hidden_preview_flag_secure` 并加入 parity 白名单；`build.gradle` 引入已缓存的 `androidx.lifecycle:lifecycle-runtime:2.6.1`（不使用未缓存的 lifecycle-service）。测试：新增 `CameraForegroundServiceTest`（6 项：策略真值表、Manifest camera 型契约、StatusService 无权限不自杀的源码结构锚、MainActivity 策略接线）与 `HiddenPreviewPrivacyTest`（3 项：遮蔽态、无防截屏偏好、恢复态），Android 单元测试全量 **424/424 通过**（基线 415 项 + 新增 9 项）；`assembleDebug`、`checkApkFaceModels`（APK 无模型权重）、`lintDebug` 通过；`node --test` 三个脚本 8/8 通过（含 `android-rtmp-behavior` 用 JDK 21 实跑）；`jni-sync-audit` 无差异。**未做与限制**：① 服务端 `--headless` 子项依赖的 `M4-2a` 尚未合入，本卡未触碰 `win_local_service_main.cpp`；② 真机退后台/熄屏采流、防画面泄露与 `FLAG_SECURE` 实际效果**待上机复验**；③ `src/cpp/jni/preview.cpp` / `engine.cpp` 未改（新增的 `isRtmpOverlayConsumerActive` 为 Java 侧状态，未新增 native 方法，`NativeLibStubCoverageTest` 不受影响）；④ 本卡与 M4-1b、M4-3b 并行于同一 `master` 工作区，提交时仅纳入本卡文件。退出语义硬化与真机复验已并入 **M4-9**。
 
 ---
 
@@ -979,6 +979,29 @@ flowchart TD
   - Expected: 全部 PASS；docs audit high/medium/low 均为 0。真机 UI 行为仍归属 M4-7/真机验收，不以结构守卫冒充。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`test(android): 补齐人员重命名 UI 结构守卫`
+
+### Task M4-9：M4-5 前台服务退出语义硬化与真机后台/隐藏预览复验（M4-5 后续）
+
+- **前置依赖**：`M4-5` 已合入。**范围限定**：服务退出语义为纯代码小改；真机项须 RK3288 设备与用户真机验收授权，未授权时不得把本卡写成已完成。
+- **Background**：M4-5 评估结论——除服务端 `--headless`（依赖 `M4-2a`，不在本卡）外无需追加功能性改动；JNI `preview.cpp` / `engine.cpp` 经复核不需要改（RTMP 活跃时 `getRenderFrame` 自身维持 500ms 消费窗口，隐藏预览不影响带框帧合成；`RtmpCameraInput` 允许 5 秒无新帧后重复上一帧，首帧延迟不构成失败）。剩余两项：① `CameraForegroundService` 对 `ACTION_START` 返回 `START_STICKY`，进程被杀后系统会重启一个无 Activity/Engine/采集的「僵尸通知」服务；② 真机退后台/熄屏与隐藏预览防泄露只有结构与单测覆盖。
+- **Files / Allowlist:**
+  - Modify: `src/java/com/example/rk3288_opencv/CameraForegroundService.java`、`tests/unit/java/com/example/rk3288_opencv/CameraForegroundServiceTest.java`、`docs/capability-matrix.md`、`docs/specs/2026-10-17-rtmp-hidden-preview-design.md`
+  - Test: `CameraForegroundServiceTest.java`（结构守卫）、真机复验记录
+- **Interfaces:**
+  - Produces: `ACTION_START` 路径返回 `START_NOT_STICKY`（进程死亡后不再自动复活空服务）；`CameraForegroundServiceTest` 增加源码结构断言，防止退回 `START_STICKY`；真机复验结果按条目写入能力矩阵与隐藏预览设计文档（未通过项继续如实留空）。
+
+- [ ] **Step 1: 编写失败测试（RED）**
+  - 在 `CameraForegroundServiceTest` 增加结构断言：`onStartCommand` 的 `ACTION_STOP` 分支返回 `START_NOT_STICKY`，且默认（非停止）分支同样返回 `START_NOT_STICKY`；当前实现应为 FAIL。
+- [ ] **Step 2: 运行测试确认失败（RED）**
+  - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*CameraForegroundServiceTest*"`
+  - Expected: FAIL，默认分支仍为 `START_STICKY`。
+- [ ] **Step 3: 最小实现（GREEN）**
+  - 将默认分支改为 `START_NOT_STICKY`（服务只在监控运行期间有意义；进程死亡后由用户重新启动应用）。不改变通知、前台类型与停止委托语义。
+- [ ] **Step 4: 自动化与真机验证**
+  - Run: `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js`。
+  - 真机（获授权后，两台分别执行）：开启后台运行 → 退后台/熄屏 5 分钟以上 → 确认预览可恢复、RTMP 接收端帧数持续增长、无 `CAMERA_INPUT_FAILED`；开启隐藏预览 → 截图/录屏被 `FLAG_SECURE` 拦截、两条预览路径不可见、识别面板/状态栏/通知栏无人名与置信度、RTMP 端仍有带框叠加；强杀进程 → 确认无遗留「后台运行中」通知。结果脱敏记录；未通过项不得写成已通过。
+- [ ] **Step 5: 提交草案（待用户许可）**
+  - 建议信息：`fix(android): 前台服务退出不再自动复活并记录真机后台复验`
 
 ---
 
