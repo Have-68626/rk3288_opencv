@@ -799,25 +799,27 @@ flowchart TD
     - `PersonDisplayNameStore.rename(@NonNull String oldPersonId, @NonNull String newPersonId)`：若旧显示名 `.enc` 存在，同样按旧 `oldPersonId` AAD 解密再按新 `newPersonId` AAD 重加密落盘并更新缓存、擦除明文字节；
     - `EnrollmentAndModelUiController` 在人员管理弹窗补齐重命名按钮/输入校验，成功后同步调用 `refreshGalleryFromRepository`（`replaceGallery`）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `AndroidEnrollmentRepositoryTest.java` 新增：
     1. `renameUserIdReencryptsTemplateAndPreservesLookup`：用真实 AES-GCM test key provider 验证重命名后旧 `userId` 查无此人、新 `userId` 可正常通过 `readTemplate` 解密验证通过（证明新 AAD 与密文一致，而非裸改名导致 `BAD_AUTH`）；
     2. `renameUserIdRejectsDuplicateTargetWithoutDataLoss`：目标已存在时返回 `DUPLICATE_USER` 且双边数据不变；
     3. `renameUserIdRollbackOnRegistryFailureLeavesOldDataIntact`：注入 `persistRegistry` IO 失败，断言新文件回滚清理、旧条目与旧密文完好可读；
     4. `renameUserIdRefusesIncompleteRegistry`（沿用 A8 完整性门）。
   - 在 `PersonDisplayNameStoreTest.java` 新增 `renameReencryptsDisplayNameWithNewAad` 与旧显示名清理测试。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*AndroidEnrollmentRepositoryTest*" --tests "*PersonDisplayNameStoreTest*"`
   - Expected: FAIL，未定义 `renameUserId` 与 `PersonDisplayNameStore.rename`。
-- [ ] **Step 3: 最小实现安全重加密迁移与 UI 联动（GREEN）**
+- [x] **Step 3: 最小实现安全重加密迁移与 UI 联动（GREEN）**
   - 实现 `AndroidEnrollmentRepository.renameUserId`（严守先校验完整性、重加密校验、写注册表、清旧件、全程 `try/finally` 清零敏感缓冲）；
   - 实现 `PersonDisplayNameStore.rename`；
   - 在 `EnrollmentAndModelUiController` 添加“重命名”操作并同步刷新内存 `replaceGallery` 与缓存，注意符合 `FeaturePlaintextCopyZeroingStructureTest` 安全结构约束；同步更新 `docs/designs/android-enrollment-design.md`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:checkApkFaceModels :app:testDebugUnitTest :app:lintDebug`
   - Expected: 全部 PASS（含 `FeaturePlaintextCopyZeroingStructureTest`）。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(android): 补齐人员仓储 renameUserId 与模板/显示名重加密迁移`
+
+> **2026-12-09 完成记录**：`AndroidEnrollmentRepository.renameUserId` 在 `dirLockFor` 锁内按「完整性/冲突校验 → 旧 AAD 解密 → 新 AAD 重加密写入并回读校验 → FREG2 原子提交 → 删旧模板」执行；旧模板删除失败时回滚注册表并删除新密文，回滚本身失败则保留新密文并在文案中如实上报；明文模板缓冲在 `finally` 清零。`PersonDisplayNameStore.rename` 按 `NAM0||sha256(personId)` 重加密显示名、回读逐字节校验后清理旧 `.enc` 与 `.bak`，并迁移缓存；旧件只剩 `.bak` 时由读路径阶段 1 恢复基线接管后一并清理。UI 在人员管理弹窗新增「重命名人员…」入口（选择人员 → 输入新 id → 后台迁移 → `refreshGalleryFromRepository`），显示名迁移失败只降级显示、不回滚模板。**`MainActivity.java` 未改动**：人员管理/显示名 UI 已在 Task 2.1a 迁入控制器，且该文件由并行 M4-5 会话声明所有权。**Allowlist 偏差 1 个文件**：`RecoveryDialogBoundaryTest` 会抽取 `showPersonManagementDialog` 单独编译，故为其 HarnessUi 增加一个 no-op `showRenamePersonPicker` 桩（仅适配新入口，断言语义不变）。验证：RED 阶段 14 个「找不到符号」编译错误；`testDebugUnitTest` **425/425 通过、0 失败**（其中 `AndroidEnrollmentRepositoryTest` 52、`PersonDisplayNameStoreTest` 27、`RecoveryDialogBoundaryTest` 6、`FeaturePlaintextCopyZeroingStructureTest` 2）；`assembleDebug`、`checkApkFaceModels`（APK 内无 `assets/face_models`）、`lintDebug` 全部 BUILD SUCCESSFUL；`docs-sync-audit` high/medium/low 均为 0。**过程说明**：并行 M4-1b/M4-5 在同一 master 工作区构建，曾出现 `MainActivity` 半成品（`bindBackgroundPrivacyControls` 尚未落盘）与 `app/build` 中间产物被并发构建打坏（`NativeFaceBridge$EnrollmentFrameListener unavailable`）两次干扰；经跨会话协调、待 M4-5 空闲后重跑通过。**限制**：重命名 UI 仅有编译/结构级覆盖（`RecoveryDialogBoundaryTest` 不点击新入口），无 Robolectric 行为断言；RK3288 真机闭环仍未验收。
 
 ---
 

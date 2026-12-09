@@ -215,6 +215,94 @@ final class PersonDisplayNameStore {
     }
 
     /**
+     * 后台线程：把显示名从旧 personId 迁移到新 personId（AAD 重加密）。
+     *
+     * <p>显示名信封 AAD = {@code NAM0||sha256(personId)}；裸改名会让新 id 永远解不开，故必须
+     * 「旧 AAD 解密 → 新 AAD 重加密 → 回读校验 → 删旧件」。旧文件只剩写入器 {@code .bak} 时，
+     * 读路径的阶段 1 恢复基线会先把它还原为主文件，随后一并被清理。
+     *
+     * <p><b>不迁移的边界</b>：旧文件存在但解密失败（密钥不可用 / 损坏）时返回 false，
+     * **不动任何字节**（不写新密文、不删旧件），交由上层降级为 personId 并重试。无旧文件时视为成功
+     * （无可迁移内容）。
+     *
+     * @return 新密文写入并回读校验成功、且旧主文件确认清理时为 true；旧文件本就不存在时为 true；
+     *         其余失败为 false（新密文已回滚，旧件保留）
+     */
+    boolean rename(@NonNull String oldPersonId, @NonNull String newPersonId) {
+        if (oldPersonId == null || oldPersonId.isEmpty()
+                || newPersonId == null || newPersonId.isEmpty()) {
+            return false;
+        }
+        if (oldPersonId.equals(newPersonId)) {
+            return true;
+        }
+        final File oldFile = FeatureTemplateEncryptedStore.nameFileForPersonInDir(dir, oldPersonId);
+        final File oldBak = new File(oldFile.getParentFile(), oldFile.getName() + ".bak");
+        if (!oldFile.isFile() && !oldBak.isFile()) {
+            // 无旧显示名：无内容可迁移；顺手清掉可能残留的旧缓存项。
+            byte[] stale = cache.remove(oldPersonId);
+            if (stale != null) Arrays.fill(stale, (byte) 0);
+            return true;
+        }
+        byte[] plain = readPlainBytes(oldPersonId);
+        if (plain == null) {
+            return false;   // 文件存在但读不出：不迁移、不删旧件
+        }
+        final File newFile = FeatureTemplateEncryptedStore.nameFileForPersonInDir(dir, newPersonId);
+        boolean newWritten = false;
+        try {
+            // 先按新 personId 的 AAD 重加密到新文件，再回读校验；不以「写返回 OK」代替可读性。
+            FeatureTemplateEncryptedStore.WriteResult wr =
+                    FeatureTemplateEncryptedStore.writeNameString(
+                            keyProvider, newFile, newPersonId,
+                            new String(plain, StandardCharsets.UTF_8));
+            if (wr.code != FeatureTemplateEncryptedStore.Code.OK) {
+                return false;
+            }
+            newWritten = true;
+
+            byte[] verify = readPlainBytes(newPersonId);
+            final boolean verifyOk = verify != null && Arrays.equals(verify, plain);
+            if (verify != null) Arrays.fill(verify, (byte) 0);
+            if (!verifyOk) {
+                deleteQuietly(newFile);
+                newWritten = false;
+                return false;
+            }
+
+            // 新密文可读后才清理旧主文件与其 .bak（否则读路径会把遗留 .bak 复活）。
+            boolean oldGone;
+            try {
+                oldGone = FileStoreUtils.deleteWithBackup(oldFile, fileOps);
+            } catch (SecurityException ignored) {
+                oldGone = false;
+            }
+
+            byte[] previous = cache.put(newPersonId, Arrays.copyOf(plain, plain.length));
+            if (previous != null) Arrays.fill(previous, (byte) 0);
+            byte[] removed = cache.remove(oldPersonId);
+            if (removed != null) Arrays.fill(removed, (byte) 0);
+            return oldGone;
+        } catch (Throwable t) {
+            if (newWritten) {
+                deleteQuietly(newFile);
+            }
+            return false;
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+        }
+    }
+
+    /** 删除显示名文件（含 {@code .bak}）；删除被拒按失败返回，不向调用方抛出。 */
+    private boolean deleteQuietly(@NonNull File f) {
+        try {
+            return FileStoreUtils.deleteWithBackup(f, fileOps);
+        } catch (SecurityException ignored) {
+            return false;
+        }
+    }
+
+    /**
      * 后台线程：删除映射（文件 + 缓存）。
      *
      * <p><b>⚠️ 异常契约已变更（A4）—— 阅读旧审计记录时须先看这一段</b>：此前
