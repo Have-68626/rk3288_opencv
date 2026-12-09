@@ -39,6 +39,10 @@ const h = vi.hoisted(() => {
   return {
     // 顶栏 <Badge> 每次渲染的 props 记录（末次即最终显示内容）。
     badge: vi.fn(),
+    // 侧栏 <Menu> 每次渲染的 props 记录（M4-3c：断言「人员库」导航项与高亮）。
+    menu: vi.fn(),
+    // 当前路由（M4-3c：按 /persons 断言 selectedKeys）。
+    locationPath: '/home' as string,
     // 被测组件从 useAppStore() 读到的对象；各用例在挂载前写值。
     storeBox,
     subscribe: (cb: () => void) => {
@@ -73,12 +77,13 @@ vi.mock('../DegradedBanner', () => ({ DegradedBanner: () => null }))
 // MainLayout 用 useNavigate/useLocation/Outlet；此处无需真实 Router 上下文。
 vi.mock('react-router-dom', () => ({
   useNavigate: () => () => {},
-  useLocation: () => ({ pathname: '/home' }),
+  useLocation: () => ({ pathname: h.locationPath }),
   Outlet: () => null,
 }))
 
 vi.mock('@ant-design/icons', () => ({
   AppstoreOutlined: () => null,
+  IdcardOutlined: () => null,
   ReloadOutlined: () => null,
   SettingOutlined: () => null,
   TeamOutlined: () => null,
@@ -100,7 +105,10 @@ vi.mock('antd', () => {
       return null
     },
     Button: passthrough,
-    Menu: () => null,
+    Menu: (props: unknown) => {
+      h.menu(props)
+      return null
+    },
     Space: passthrough,
     Layout,
     Typography: { Title: passthrough, Text: passthrough },
@@ -214,6 +222,8 @@ let root: Root | null = null
 
 beforeEach(() => {
   h.badge.mockReset()
+  h.menu.mockReset()
+  h.locationPath = '/home'
   h.storeBox.current = null
 })
 
@@ -303,5 +313,23 @@ describe('MainLayout 顶栏徽标随 healthProbe 变化重渲染（非重新挂�
       status: 'success',
       text: '已连接',
     })
+  })
+})
+
+// M4-3c：「人员库」独立导航项与 #/persons 高亮。
+describe('MainLayout 侧栏「人员库」导航（M4-3c）', () => {
+  it('菜单包含「人员库」项，且 pathname=/persons 时高亮 persons', async () => {
+    h.locationPath = '/persons'
+    const m = await mountLayout(ready, undefined)
+    root = m.root
+    const menu = h.menu.mock.calls.at(-1)?.[0] as {
+      selectedKeys?: string[]
+      items?: Array<{ key?: string; label?: unknown }>
+    }
+    expect(menu.selectedKeys).toEqual(['persons'])
+    const label = menu.items?.find((i) => i.key === 'persons')?.label
+    expect(label).toBe('人员库')
+    // 既有「人脸结果」仍绑定 faces，不得被人员库挤占。
+    expect(menu.items?.find((i) => i.key === 'faces')?.label).toBe('人脸结果')
   })
 })

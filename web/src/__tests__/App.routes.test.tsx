@@ -80,6 +80,7 @@ const routeSpy = vi.hoisted(() => ({
   home: vi.fn(),
   preview: vi.fn(),
   faces: vi.fn(),
+  persons: vi.fn(),
   settings: vi.fn(),
   layout: vi.fn(),
 }))
@@ -140,6 +141,12 @@ vi.mock('../app/pages/SettingsPage', () => ({
 vi.mock('../app/pages/FacesPage', () => ({
   FacesPage: () => {
     routeSpy.faces()
+    return null
+  },
+}))
+vi.mock('../app/pages/PersonsPage', () => ({
+  PersonsPage: () => {
+    routeSpy.persons()
     return null
   },
 }))
@@ -346,6 +353,7 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
       routeSpy.home,
       routeSpy.preview,
       routeSpy.faces,
+      routeSpy.persons,
       routeSpy.settings,
       routeSpy.layout,
     ]) {
@@ -414,7 +422,19 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
     expect(routeSpy.home).not.toHaveBeenCalled()
     expect(routeSpy.preview).not.toHaveBeenCalled()
     expect(routeSpy.settings).not.toHaveBeenCalled()
+    expect(routeSpy.persons).not.toHaveBeenCalled()
     expect(m.hash()).toBe('#/faces')
+  })
+
+  // M4-3c：人员库为独立懒加载路由，与当前帧快照页（/faces）物理隔离。
+  it('hash=#/persons 渲染 PersonsPage（与 FacesPage 互不混用）', async () => {
+    const m = await mountApp('/persons')
+    expect(routeSpy.persons).toHaveBeenCalledTimes(1)
+    expect(routeSpy.faces).not.toHaveBeenCalled()
+    expect(routeSpy.home).not.toHaveBeenCalled()
+    expect(routeSpy.preview).not.toHaveBeenCalled()
+    expect(routeSpy.settings).not.toHaveBeenCalled()
+    expect(m.hash()).toBe('#/persons')
   })
 
   it('未知路径重定向到 #/（SplashPage）', async () => {

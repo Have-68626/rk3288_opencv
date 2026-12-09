@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-09
+as_of=2026-12-10
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -849,20 +849,22 @@ flowchart TD
   - Consumes: `GET /api/v1/persons`、`DELETE /api/v1/persons/{id}`、`PATCH /api/v1/persons/{id}`（使用 `encodeURIComponent(personId)` 编码路径参数）。
   - Produces: 独立懒加载页面 `PersonsPage`（展示 `personId` / `sampleCount` / `updatedAtMs`、行内重命名弹窗/输入与重名 409 提示、单人删除二次确认、与 `FacesPage` 当前帧快照完全物理隔离）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `PersonsPage.test.tsx` 编写 Vitest 用例：加载列表（断言调 `/api/v1/persons` 而**非** `/api/v1/faces`）、取消与确认删除调用 `DELETE`、重命名冲突 `409` 报错提示不丢表；
   - 在 `web/src/__tests__/App.routes.test.tsx` 验证 `#/persons` 懒加载挂载与侧栏高亮，且 `FacesPage` 仍只展示当前帧快照提示（不混用人脸库）。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run（Windows PowerShell）: `pnpm -C web test`
   - Expected: FAIL，尚未实现 `#/persons` 路由与 `PersonsPage`。
-- [ ] **Step 3: 最小实现独立页面与契约对齐（GREEN）**
+- [x] **Step 3: 最小实现独立页面与契约对齐（GREEN）**
   - 实现 `persons.ts`（含统一错误与 Bearer Token 头透传）与 `PersonsPage.tsx`；
   - 在 `App.tsx` 通过 `React.lazy` 注册 `/persons`、在 `MainLayout.tsx` 增加「人员库」导航项；同步补全 Cypress `persons.cy.ts` 并重建 `webroot` 产物。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run（Windows PowerShell）: `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check && pwsh -NoProfile -File scripts/run-web-e2e.ps1`；以及 `node --test tests/scripts/web-contract.test.js tests/scripts/openapi-mirror.test.js`。
   - Expected: 全数 PASS，且首屏 eager JS 总量严格 `<= 700 KB` raw！
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(web): 新增独立人员库页面 #/persons 实现列表与删改闭环`
+
+> **2026-12-10 完成记录**：新增 `web/src/app/api/persons.ts`（`listPersons` / `removePerson` / `renamePerson`，统一经 `fetchJson` 透传 Bearer Token、超时与错误归一；列表不参与缓存），`types.ts` 增加 `PersonSummary` / `PersonsData`，`paths.ts` 增加 `persons` 与 `personPath()`（`encodeURIComponent` 编码人员 ID）。`PersonsPage.tsx` 展示 personId / 样本数 / 更新时间；删除走 Popconfirm 二次确认；重命名 Modal 含空值/同值校验，409 冲突提示「新人员 ID 已存在」且不刷新、不丢表；加载失败提供重试、空列表显示空态；与 `FacesPage` 当前帧快照物理隔离（不请求 `/api/v1/faces`）。`App.tsx` 以 `React.lazy` 注册 `/persons`，`MainLayout` 新增「人员库」菜单项与高亮，`人脸结果` 继续绑定 `/faces`。**验证**：Vitest **173/173**（新增 `PersonsPage.test.tsx` 4 条、`App.routes` 1 条、`MainLayout` 1 条）；lint 0 error（本地 3 条 warning 来自 `coverage/lcov-report` 产物，CI checkout 无该目录）；`pnpm build` + `bundle:check` PASS（首屏 eager **629.6 KB** ≤ 700 KB，`PersonsPage` 为独立懒加载 chunk 30.73 kB）；E2E **37/37**（`app.cy.ts` 34 + 新增 `persons.cy.ts` 3），覆盖率 statements **90.49%** / branches **82.52%** / functions **89.22%** / lines **93.96%**（均高于阈值）；`node --test` 契约 6/6；`docs-sync-audit` 0/0/0（`feature_parity.md` as_of 更新为 2026-12-10 并新增人员库行）。**过程说明**：E2E 两处选择器按 antd 实际 DOM 调整——两字按钮会被插入空格（「删 除」「取 消」），改用正则 `/删\s*除/`；antd 预创建隐藏 popconfirm 容器，选择器加 `:visible`。`tests/scripts/web-contract.test.js` 在 Allowlist 中但现有用例已覆盖所验契约，无需改动。
 
 ---
 
