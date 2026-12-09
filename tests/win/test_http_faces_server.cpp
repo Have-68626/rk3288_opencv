@@ -1,9 +1,17 @@
 #include "vf_service/HttpFacesServerPath.h"
 #include "vf_service/HttpFacesServer.h"
-#include "vf_service/FaceRecognizer.h"
-#include "vf_service/FramePipeline.h"
 #include "vf_service/WinConfig.h"
 #include "vf_service/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
+
+#if defined(RK_SKIP_OPENCV) && RK_SKIP_OPENCV
+// core_unit_tests 以 RK_SKIP_OPENCV=1 构建且不提供 opencv2/objdetect.hpp。
+// persons CRUD 用例依赖的 FramePipeline.h → FaceRecognizer.h → FaceDetector.h →
+// internal/CascadeDetectorCore.h 会拉入该头，故这些用例只在非 skip-OpenCV 构建
+// （win_unit_tests）编译；本文件的其余用例保持原有零 OpenCV 依赖。
+#else
+#include "vf_service/FaceRecognizer.h"
+#include "vf_service/FramePipeline.h"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -22,7 +30,6 @@
 #include <string>
 #include <system_error>
 #include <thread>
-#include <ws2tcpip.h>
 
 TEST(HttpFacesServer, PathValidation) {
     std::filesystem::path docRoot = std::filesystem::temp_directory_path() / "rk_http_faces_server_path_test_root";
@@ -678,6 +685,7 @@ TEST(HttpFacesBindSecurity, LoopbackDefaultWithoutTokenUnchanged) {
     server.stop();
 }
 
+#if !(defined(RK_SKIP_OPENCV) && RK_SKIP_OPENCV)
 // ── M4-3a：人员图库 REST CRUD ─────────────────────────────────
 namespace {
 
@@ -821,6 +829,8 @@ TEST(HttpFacesPersons, PatchRequiresBearerAndCsrf) {
         headers + "Authorization: Bearer test-secret-token\r\nOrigin: http://127.0.0.1:8080\r\n\r\n" + body).status,
         200);
 }
+
+#endif  // !(RK_SKIP_OPENCV)：persons CRUD 用例需要完整 FramePipeline/OpenCV 头
 
 // exploit 证据（兼容模式）：未配置 token 时，无 Authorization 头的管理写请求先成功。
 // 修复前后均返回 200 —— 证明"未认证写可达"是真实存在的状态，并记录 auth-model.md §3.3
