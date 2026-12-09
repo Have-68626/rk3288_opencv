@@ -16,6 +16,8 @@ struct EndpointContext {
     FramePipeline* pipe = nullptr;
     WinJsonConfigStore* settings = nullptr;
     int port = 0;  // 服务器监听端口（health 端点使用）
+    // M4-3a：参数化路径（如 /api/v1/persons/{id}）捕获值；已 URL 解码并通过 ID 校验。
+    std::string pathParam;
 };
 
 /// 路由定义：method/path + handler
@@ -40,5 +42,9 @@ namespace ResponseFactory {
     HttpFacesServer::HttpResponse ok(const std::string& jsonBody = "");
     HttpFacesServer::HttpResponse err(int code, const std::string& msg, const std::string& details = "");
 }
+
+// M4-3a：人员 ID 安全校验（URL 解码后的路径参数与 PATCH body 共用同一判据）：
+// 非空、≤128 字节、合法 UTF-8，且不含控制字符、'/'、'\\' 或子串 ".."。
+bool isValidPersonId(const std::string& id);
 
 }  // namespace vf_service

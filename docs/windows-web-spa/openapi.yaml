@@ -364,6 +364,117 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/persons:
+    get:
+      summary: 人员库列表（含样本数与更新时间）
+      description: |
+        M4-3a：返回人员库摘要（`personId` / `sampleCount` / `updatedAtMs`）。
+        需要认证（不在匿名白名单）；`updatedAtMs` 为 0 表示来自旧 `RKFDBSER1` 库。
+      responses:
+        "200":
+          description: 人员摘要列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          description: 需要有效 Bearer token（启用认证时）
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/persons/{id}:
+    delete:
+      summary: 删除指定人员
+      description: |
+        M4-3a：删除指定 `personId` 并同步加密落盘；不存在 → 404，ID 非法（URL 解码后含
+        `/`、`\\`、`..`、控制字符或超过 128 字节）→ 400。命中在途注册时同步取消该注册。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "400":
+          description: 人员 ID 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          description: 需要有效 Bearer token（启用认证时）
+        "404":
+          description: 人员不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      summary: 重命名指定人员
+      description: |
+        M4-3a：请求体 `{"newPersonId": "..."}`。新 ID 非法或与旧值相同 → 400；旧人员不存在
+        → 404；新 ID 已存在 → 409。成功后同步更新加密库；Profile 后端立即原子重建检索索引。
+        写方法经 CSRF 校验（与 POST/PUT/DELETE 同等）。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ["newPersonId"]
+              properties:
+                newPersonId:
+                  type: string
+      responses:
+        "200":
+          description: 重命名成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "400":
+          description: 人员 ID 非法或与旧值相同
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          description: 需要有效 Bearer token（启用认证时）
+        "403":
+          description: 跨站请求被拒绝
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "404":
+          description: 旧人员不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "409":
+          description: 新人员 ID 已存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/camera/flip:
     put:
       summary: 设置画面翻转（运行时即时生效并写回 config.json）

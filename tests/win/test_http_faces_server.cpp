@@ -1,6 +1,10 @@
 #include "vf_service/HttpFacesServerPath.h"
 #include "vf_service/HttpFacesServer.h"
+#include "vf_service/FaceRecognizer.h"
+#include "vf_service/FramePipeline.h"
+#include "vf_service/WinConfig.h"
 #include "vf_service/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -12,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -671,6 +676,150 @@ TEST(HttpFacesBindSecurity, LoopbackDefaultWithoutTokenUnchanged) {
         "PUT /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}");
     EXPECT_EQ(r.status, 200) << r.response;
     server.stop();
+}
+
+// ── M4-3a：人员图库 REST CRUD ─────────────────────────────────
+namespace {
+
+class CrudFakeRecognizer final : public vf_service::IRecognizer {
+public:
+    void add(const std::string& id, int count) {
+        std::lock_guard<std::mutex> lock(mu_);
+        persons_[id] = count;
+    }
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override { return {}; }
+    bool enrollFromFrame(const std::string&, const cv::Mat&, int, int&) override { return false; }
+    bool saveDb() const override { return true; }
+    void clearDb() override {
+        std::lock_guard<std::mutex> lock(mu_);
+        persons_.clear();
+    }
+    double threshold() const override { return 0.5; }
+    void setThreshold(double) override {}
+    std::vector<std::string> personIds() const override {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::vector<std::string> ids;
+        for (const auto& kv : persons_) ids.push_back(kv.first);
+        return ids;
+    }
+    vf_service::PersonMutationResult removePerson(const std::string& id) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto it = persons_.find(id);
+        if (it == persons_.end()) return vf_service::PersonMutationResult::NotFound;
+        persons_.erase(it);
+        return vf_service::PersonMutationResult::Ok;
+    }
+    vf_service::PersonMutationResult renamePerson(const std::string& oldId, const std::string& newId) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto it = persons_.find(oldId);
+        if (it == persons_.end()) return vf_service::PersonMutationResult::NotFound;
+        if (persons_.find(newId) != persons_.end()) return vf_service::PersonMutationResult::Conflict;
+        const int count = it->second;
+        persons_.erase(it);
+        persons_[newId] = count;
+        return vf_service::PersonMutationResult::Ok;
+    }
+    std::vector<vf_service::PersonSummary> listPersonSummaries() const override {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::vector<vf_service::PersonSummary> out;
+        for (const auto& kv : persons_) out.push_back({kv.first, kv.second, 1234});
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+        return out;
+    }
+
+private:
+    mutable std::mutex mu_;
+    std::map<std::string, int> persons_;
+};
+
+// 装配真实 FramePipeline（识别器用确定性桩）+ 真实 HttpFacesServer。
+struct PersonsHttpFixture {
+    vf_service::FramePipeline pipe;
+    std::shared_ptr<CrudFakeRecognizer> fake = std::make_shared<CrudFakeRecognizer>();
+    vf_service::HttpFacesServer server;
+    int port = 0;
+    bool ok = false;
+
+    PersonsHttpFixture() {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+        vf_service::AppConfig cfg;
+        cfg.model.recognition = "lbph";
+        cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
+        cfg.recognition.databasePath = ".";
+        cfg.dnn.enable = false;
+        if (!pipe.initialize(cfg)) return;
+        pipe.setRecognizerForTest(fake);
+        port = findFreePort();
+        if (port == 0) return;
+        ok = server.start(&pipe, nullptr, port, nullptr);
+    }
+    ~PersonsHttpFixture() {
+        server.stop();
+        pipe.shutdown();
+    }
+};
+
+}  // namespace
+
+TEST(HttpFacesPersons, ListDeleteRenameAndConflicts) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    PersonsHttpFixture f;
+    ASSERT_TRUE(f.ok);
+    f.fake->add("alice", 2);
+    f.fake->add("bob", 1);
+
+    auto list = rawHttpExchange(f.port, "GET /api/v1/persons HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    ASSERT_EQ(list.status, 200) << list.response;
+    EXPECT_NE(list.response.find("\"personId\":\"alice\""), std::string::npos) << list.response;
+    EXPECT_NE(list.response.find("\"sampleCount\":2"), std::string::npos) << list.response;
+
+    EXPECT_EQ(rawHttpExchange(f.port, "DELETE /api/v1/persons/alice HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").status, 200);
+    EXPECT_EQ(rawHttpExchange(f.port, "DELETE /api/v1/persons/alice HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").status, 404);
+
+    const std::string renameBody = "{\"newPersonId\":\"carol\"}";
+    const std::string patchBob =
+        "PATCH /api/v1/persons/bob HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+        std::to_string(renameBody.size()) + "\r\n\r\n" + renameBody;
+    EXPECT_EQ(rawHttpExchange(f.port, patchBob).status, 200);
+
+    list = rawHttpExchange(f.port, "GET /api/v1/persons HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    EXPECT_NE(list.response.find("\"personId\":\"carol\""), std::string::npos) << list.response;
+    EXPECT_EQ(list.response.find("\"personId\":\"bob\""), std::string::npos) << list.response;
+
+    f.fake->add("alice", 1);
+    const std::string conflictBody = "{\"newPersonId\":\"alice\"}";
+    const std::string patchConflict =
+        "PATCH /api/v1/persons/carol HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+        std::to_string(conflictBody.size()) + "\r\n\r\n" + conflictBody;
+    EXPECT_EQ(rawHttpExchange(f.port, patchConflict).status, 409);
+
+    const std::string invalidBody = "{\"newPersonId\":\"bad/id\"}";
+    const std::string patchInvalid =
+        "PATCH /api/v1/persons/carol HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+        std::to_string(invalidBody.size()) + "\r\n\r\n" + invalidBody;
+    EXPECT_EQ(rawHttpExchange(f.port, patchInvalid).status, 400);
+    EXPECT_EQ(rawHttpExchange(f.port, "DELETE /api/v1/persons/a%2Fb HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").status, 400);
+}
+
+TEST(HttpFacesPersons, PatchRequiresBearerAndCsrf) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"test-secret-token");
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    PersonsHttpFixture f;
+    ASSERT_TRUE(f.ok);
+    f.fake->add("bob", 1);
+    const std::string body = "{\"newPersonId\":\"carol\"}";
+    const std::string headers = "PATCH /api/v1/persons/bob HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+                                std::to_string(body.size()) + "\r\n";
+
+    EXPECT_EQ(rawHttpExchange(f.port, headers + "\r\n" + body).status, 401);
+    EXPECT_EQ(rawHttpExchange(f.port,
+        headers + "Authorization: Bearer test-secret-token\r\nOrigin: https://evil.example\r\n\r\n" + body).status,
+        403);
+    EXPECT_EQ(rawHttpExchange(f.port,
+        headers + "Authorization: Bearer test-secret-token\r\nOrigin: http://127.0.0.1:8080\r\n\r\n" + body).status,
+        200);
 }
 
 // exploit 证据（兼容模式）：未配置 token 时，无 Authorization 头的管理写请求先成功。

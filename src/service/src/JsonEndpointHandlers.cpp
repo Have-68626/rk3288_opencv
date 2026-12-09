@@ -293,6 +293,70 @@ HttpResp handleClearDb(const HttpReq&, EndpointContext& ctx) {
     return okJson(JsonValue::makeObject());
 }
 
+// ──── M4-3a：人员图库 CRUD ────────────────────────────────────
+
+static HttpResp handleListPersons(const HttpReq&, EndpointContext& ctx) {
+    if (!ctx.pipe) return errJson(503, "pipeline_unavailable", "Pipeline 不可用");
+    JsonValue arr = JsonValue::makeArray();
+    for (const auto& p : ctx.pipe->listPersons()) {
+        JsonValue item = JsonValue::makeObject();
+        item.o["personId"] = JsonValue::makeString(p.id);
+        item.o["sampleCount"] = JsonValue::makeNumber(p.sampleCount);
+        item.o["updatedAtMs"] = JsonValue::makeNumber(static_cast<double>(p.updatedAtMs));
+        arr.a.push_back(std::move(item));
+    }
+    JsonValue data = JsonValue::makeObject();
+    data.o["persons"] = std::move(arr);
+    return okJson(std::move(data));
+}
+
+static HttpResp handleRemovePerson(const HttpReq&, EndpointContext& ctx) {
+    if (!ctx.pipe) return errJson(503, "pipeline_unavailable", "Pipeline 不可用");
+    if (!isValidPersonId(ctx.pathParam)) return errJson(400, "invalid_person_id", "人员 ID 非法");
+    switch (ctx.pipe->removePerson(ctx.pathParam)) {
+    case PersonMutationResult::Ok:
+        return okJson(JsonValue::makeObject());
+    case PersonMutationResult::NotFound:
+        return errJson(404, "person_not_found", "指定人员不存在");
+    case PersonMutationResult::InvalidId:
+        return errJson(400, "invalid_person_id", "人员 ID 非法");
+    case PersonMutationResult::Conflict:
+        return errJson(409, "person_conflict", "人员冲突");
+    case PersonMutationResult::Failed:
+    default:
+        return errJson(500, "person_mutation_failed", "人员删除失败");
+    }
+}
+
+static HttpResp handleRenamePerson(const HttpReq& req, EndpointContext& ctx) {
+    if (!ctx.pipe) return errJson(503, "pipeline_unavailable", "Pipeline 不可用");
+    if (!isValidPersonId(ctx.pathParam)) return errJson(400, "invalid_person_id", "人员 ID 非法");
+    JsonValue doc;
+    std::string perr;
+    if (!parseJson(req.body, doc, perr) || !doc.isObject()) {
+        return errJson(400, "invalid_request", "JSON 解析失败", {perr});
+    }
+    const JsonValue* value = doc.find("newPersonId");
+    if (!value || !value->isString()) return errJson(400, "invalid_person_id", "newPersonId 必须为字符串");
+    const std::string newId = trim(value->s);
+    if (!isValidPersonId(newId) || newId == ctx.pathParam) {
+        return errJson(400, "invalid_person_id", "新人员 ID 非法或与旧值相同");
+    }
+    switch (ctx.pipe->renamePerson(ctx.pathParam, newId)) {
+    case PersonMutationResult::Ok:
+        return okJson(JsonValue::makeObject());
+    case PersonMutationResult::NotFound:
+        return errJson(404, "person_not_found", "指定人员不存在");
+    case PersonMutationResult::Conflict:
+        return errJson(409, "person_conflict", "新人员 ID 已存在");
+    case PersonMutationResult::InvalidId:
+        return errJson(400, "invalid_person_id", "人员 ID 非法");
+    case PersonMutationResult::Failed:
+    default:
+        return errJson(500, "person_mutation_failed", "人员重命名失败");
+    }
+}
+
 // ──── crypto / privacy / preview ─────────────────────────────────
 
 HttpResp handleCryptoRotate(const HttpReq&, EndpointContext& ctx) {
@@ -475,7 +539,7 @@ HttpResp handleGetOpenApi(const HttpReq&, EndpointContext&) {
     // 流式端点（/api/faces/stream、/api/v1/faces/stream、/api/v1/preview.mjpeg）由
     // StreamSessionRunner 旁路处理（HttpFacesServer::run 经 stream::isStreamRequest 分流，
     // 见 StreamSession.cpp），不在 EndpointRegistry 注册表中，但此处同样声明以保持文档完整。
-    static const char* kOpenApiJson = R"JSON({"openapi":"3.0.3","info":{"title":"vf_service Local API","version":"1.0","description":"通用本地视觉服务（人脸检测/识别/流式预览）REST API。"},"paths":{"/api/v1/health":{"get":{"summary":"健康检查","responses":{"200":{"description":"OK"}}}},"/api/v1/acceleration":{"get":{"summary":"加速配置与活动后端","responses":{"200":{"description":"OK"}}}},"/api/v1/openapi":{"get":{"summary":"获取本 OpenAPI 规范（JSON）","responses":{"200":{"description":"OpenAPI 规范 JSON"}}}},"/openapi.json":{"get":{"summary":"获取本 OpenAPI 规范（JSON，别名路径）","responses":{"200":{"description":"OpenAPI 规范 JSON"}}}},"/api/v1/models":{"get":{"summary":"模型列表与状态","responses":{"200":{"description":"OK"}}}},"/api/v1/models/reload":{"post":{"summary":"重载运行时（按 id 作存在性校验；整体重建，不按 id 选择对象）","responses":{"200":{"description":"OK"}}}},"/api/v1/settings":{"get":{"summary":"获取完整配置（敏感字段已脱敏）","responses":{"200":{"description":"OK"}}},"put":{"summary":"更新配置（局部更新；敏感字段加密落盘）","responses":{"200":{"description":"OK"}}}},"/api/v1/cameras":{"get":{"summary":"摄像头设备列表","responses":{"200":{"description":"OK"}}}},"/api/v1/camera/flip":{"put":{"summary":"设置画面翻转","responses":{"200":{"description":"OK"}}}},"/api/faces":{"get":{"summary":"当前帧人脸快照","responses":{"200":{"description":"OK"}}}},"/api/v1/faces":{"get":{"summary":"当前帧人脸快照（版本化路径）","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/enroll":{"post":{"summary":"注册人脸","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/db/clear":{"post":{"summary":"清空人脸库","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/crypto/rotate":{"post":{"summary":"轮换加密主密钥","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/privacy/open":{"post":{"summary":"打开隐私设置","responses":{"200":{"description":"OK"}}}},"/api/v1/preview.jpg":{"get":{"summary":"实时预览 JPEG 帧","responses":{"200":{"description":"image/jpeg"}}}},"/api/faces/stream":{"get":{"summary":"人脸识别结果 SSE 流（StreamSessionRunner 旁路）","responses":{"200":{"description":"text/event-stream"}}}},"/api/v1/faces/stream":{"get":{"summary":"人脸识别结果 SSE 流（版本化路径，StreamSessionRunner 旁路）","responses":{"200":{"description":"text/event-stream"}}}},"/api/v1/preview.mjpeg":{"get":{"summary":"实时预览 MJPEG 流（StreamSessionRunner 旁路）","responses":{"200":{"description":"multipart/x-mixed-replace"}}}}}})JSON";
+    static const char* kOpenApiJson = R"JSON({"openapi":"3.0.3","info":{"title":"vf_service Local API","version":"1.0","description":"通用本地视觉服务（人脸检测/识别/流式预览）REST API。"},"paths":{"/api/v1/health":{"get":{"summary":"健康检查","responses":{"200":{"description":"OK"}}}},"/api/v1/acceleration":{"get":{"summary":"加速配置与活动后端","responses":{"200":{"description":"OK"}}}},"/api/v1/openapi":{"get":{"summary":"获取本 OpenAPI 规范（JSON）","responses":{"200":{"description":"OpenAPI 规范 JSON"}}}},"/openapi.json":{"get":{"summary":"获取本 OpenAPI 规范（JSON，别名路径）","responses":{"200":{"description":"OpenAPI 规范 JSON"}}}},"/api/v1/models":{"get":{"summary":"模型列表与状态","responses":{"200":{"description":"OK"}}}},"/api/v1/models/reload":{"post":{"summary":"重载运行时（按 id 作存在性校验；整体重建，不按 id 选择对象）","responses":{"200":{"description":"OK"}}}},"/api/v1/settings":{"get":{"summary":"获取完整配置（敏感字段已脱敏）","responses":{"200":{"description":"OK"}}},"put":{"summary":"更新配置（局部更新；敏感字段加密落盘）","responses":{"200":{"description":"OK"}}}},"/api/v1/cameras":{"get":{"summary":"摄像头设备列表","responses":{"200":{"description":"OK"}}}},"/api/v1/camera/flip":{"put":{"summary":"设置画面翻转","responses":{"200":{"description":"OK"}}}},"/api/faces":{"get":{"summary":"当前帧人脸快照","responses":{"200":{"description":"OK"}}}},"/api/v1/faces":{"get":{"summary":"当前帧人脸快照（版本化路径）","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/enroll":{"post":{"summary":"注册人脸","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/db/clear":{"post":{"summary":"清空人脸库","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/crypto/rotate":{"post":{"summary":"轮换加密主密钥","responses":{"200":{"description":"OK"}}}},"/api/v1/actions/privacy/open":{"post":{"summary":"打开隐私设置","responses":{"200":{"description":"OK"}}}},"/api/v1/persons":{"get":{"summary":"人员库列表（含样本数与更新时间）","responses":{"200":{"description":"OK"}}}},"/api/v1/persons/{id}":{"delete":{"summary":"删除指定人员","responses":{"200":{"description":"OK"}}},"patch":{"summary":"重命名指定人员","responses":{"200":{"description":"OK"}}}},"/api/v1/preview.jpg":{"get":{"summary":"实时预览 JPEG 帧","responses":{"200":{"description":"image/jpeg"}}}},"/api/faces/stream":{"get":{"summary":"人脸识别结果 SSE 流（StreamSessionRunner 旁路）","responses":{"200":{"description":"text/event-stream"}}}},"/api/v1/faces/stream":{"get":{"summary":"人脸识别结果 SSE 流（版本化路径，StreamSessionRunner 旁路）","responses":{"200":{"description":"text/event-stream"}}}},"/api/v1/preview.mjpeg":{"get":{"summary":"实时预览 MJPEG 流（StreamSessionRunner 旁路）","responses":{"200":{"description":"multipart/x-mixed-replace"}}}}}})JSON";
     HttpResp r;
     r.status = 200;
     r.reason = "OK";
@@ -530,6 +594,11 @@ void registerAllHttpApi(EndpointRegistry& reg) {
     reg.add({"POST", "/api/v1/actions/db/clear",     handleClearDb});
     reg.add({"POST", "/api/v1/actions/crypto/rotate",handleCryptoRotate});
     reg.add({"POST", "/api/v1/actions/privacy/open", handlePrivacyOpen});
+
+    // 人员库 CRUD（M4-3a）
+    reg.add({"GET",    "/api/v1/persons",             handleListPersons});
+    reg.add({"DELETE", "/api/v1/persons/{id}",        handleRemovePerson});
+    reg.add({"PATCH",  "/api/v1/persons/{id}",        handleRenamePerson});
 
     // preview
     reg.add({"GET",  "/api/v1/preview.jpg",          handlePreviewJpg});

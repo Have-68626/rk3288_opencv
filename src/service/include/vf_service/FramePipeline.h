@@ -136,6 +136,11 @@ public:
     void requestEnroll(const std::string& personId);
     void requestClearDb();
 
+    // M4-3a：同步人员 CRUD（与 processLoop 的注册/清库互斥；命中在途注册时取消并递增代次）。
+    PersonMutationResult removePerson(const std::string& personId);
+    PersonMutationResult renamePerson(const std::string& oldPersonId, const std::string& newPersonId);
+    std::vector<PersonSummary> listPersons() const;
+
     // 测试辅助：注入一帧驱动处理循环（无相机环境验证并发 reload/enroll 路径）
     void injectFrameForTest(const cv::Mat& bgr);
 
@@ -248,7 +253,7 @@ private:
     // 串行化线程创建、join 与相机切换；不得持 mu_ 调用，采集/处理线程退出仍需 mu_。
     std::mutex lifecycleMu_;
     // 候选加载与数据库变更互斥；纯识别不取此锁，装配期间仍可发布旧预览。
-    std::mutex databaseMutationMu_;
+    mutable std::mutex databaseMutationMu_;
     // 提交顺序为 lifecycleMu_ → databaseMutationMu_ → publicationMu_；回调不得同步重载。
     std::mutex publicationMu_;
 

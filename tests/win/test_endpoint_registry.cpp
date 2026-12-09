@@ -195,3 +195,38 @@ bool test_openapi_endpoint_returns_spec_json() {
     }
     return true;
 }
+
+// M4-3a：参数化路径模板捕获、URL 解码与人员 ID 安全校验。
+bool test_registry_param_route_captures_and_validates() {
+    vf_service::EndpointRegistry reg;
+    std::string captured;
+    reg.add({"GET", "/api/v1/exact", [](const vf_service::HttpFacesServer::HttpRequest&,
+                                        vf_service::EndpointContext&) {
+                 return vf_service::ResponseFactory::ok("{}");
+             }});
+    reg.add({"DELETE", "/api/v1/persons/{id}",
+             [&captured](const vf_service::HttpFacesServer::HttpRequest&, vf_service::EndpointContext& ctx) {
+                 captured = ctx.pathParam;
+                 return vf_service::ResponseFactory::ok("{}");
+             }});
+
+    const auto dispatch = [&reg](const std::string& method, const std::string& path) {
+        vf_service::HttpFacesServer::HttpRequest req;
+        req.method = method;
+        req.path = path;
+        vf_service::EndpointContext ctx;
+        return reg.dispatch(req, ctx);
+    };
+
+    if (dispatch("GET", "/api/v1/exact").status != 200) return false;
+    if (dispatch("DELETE", "/api/v1/persons/alice").status != 200 || captured != "alice") return false;
+    if (dispatch("DELETE", "/api/v1/persons/alice%20x").status != 200 || captured != "alice x") return false;
+    if (dispatch("DELETE", "/api/v1/persons/a%2Fb").status != 400) return false;   // 解码后含 '/'
+    if (dispatch("DELETE", "/api/v1/persons/..").status != 400) return false;      // 路径穿越
+    if (dispatch("DELETE", "/api/v1/persons/%00").status != 400) return false;     // 控制字符
+    const std::string tooLong(129, 'a');
+    if (dispatch("DELETE", "/api/v1/persons/" + tooLong).status != 400) return false;
+    if (dispatch("GET", "/api/v1/persons/alice").status != 405) return false;      // 路径匹配但方法不符
+    if (dispatch("DELETE", "/api/v1/persons/alice/extra").status != 404) return false;
+    return true;
+}

@@ -15,6 +15,24 @@ struct PersonEntry {
     std::string id;
     std::vector<float> mean;
     std::int64_t count = 0;
+    // M4-3a（RKFDBSER2）：最近一次样本写入的 epoch 毫秒。旧 RKFDBSER1 读取时为 0。
+    std::int64_t updatedAtMs = 0;
+};
+
+// M4-3a：人员 CRUD 结果（存储层不判定 ID 字符集，InvalidId 留给服务层）。
+enum class PersonMutationResult {
+    Ok = 0,
+    NotFound,
+    Conflict,
+    InvalidId,
+    Failed,
+};
+
+// M4-3a：人员摘要（GET /api/v1/persons 的存储层来源）。
+struct PersonSummary {
+    std::string id;
+    int sampleCount = 0;
+    std::int64_t updatedAtMs = 0;
 };
 
 // A11：明文 YAML → 加密容器迁移的**可观察结果**。
@@ -75,6 +93,10 @@ public:
     std::vector<std::string> listPersonIds() const;
 
     bool updateMean(const std::string& id, const std::vector<float>& embedding);
+    // M4-3a：删除/重命名与摘要。仅操作内存库；持久化由调用方 save() 负责。
+    PersonMutationResult removePerson(const std::string& id);
+    PersonMutationResult renamePerson(const std::string& oldId, const std::string& newId);
+    std::vector<PersonSummary> listPersonSummaries() const;
     std::unordered_map<std::string, PersonEntry> persons() const;
 
     // DPAPI 保护的 AES 主密钥文件路径（<数据库路径>.key.dpapi），供工具/测试计算。

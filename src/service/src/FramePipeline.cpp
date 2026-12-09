@@ -579,6 +579,50 @@ void FramePipeline::requestClearDb() {
     clearDbRequested_ = true;
 }
 
+PersonMutationResult FramePipeline::removePerson(const std::string& personId) {
+    std::lock_guard<std::mutex> dbLock(databaseMutationMu_);
+    const auto rt = runtimeSnapshot();
+    if (!rt || !rt->recognizer) return PersonMutationResult::Failed;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        // 命中在途注册：取消并递增代次，防止旧命令回写已删除人员。
+        if (enrollRequested_ && enrollPersonId_ == personId) {
+            enrollRequested_ = false;
+            ++enrollEpoch_;
+        }
+    }
+    const auto result = rt->recognizer->removePerson(personId);
+    if (result == PersonMutationResult::Ok && !rt->recognizer->saveDb()) {
+        return PersonMutationResult::Failed;
+    }
+    return result;
+}
+
+PersonMutationResult FramePipeline::renamePerson(const std::string& oldPersonId, const std::string& newPersonId) {
+    std::lock_guard<std::mutex> dbLock(databaseMutationMu_);
+    const auto rt = runtimeSnapshot();
+    if (!rt || !rt->recognizer) return PersonMutationResult::Failed;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (enrollRequested_ && enrollPersonId_ == oldPersonId) {
+            enrollRequested_ = false;
+            ++enrollEpoch_;
+        }
+    }
+    const auto result = rt->recognizer->renamePerson(oldPersonId, newPersonId);
+    if (result == PersonMutationResult::Ok && !rt->recognizer->saveDb()) {
+        return PersonMutationResult::Failed;
+    }
+    return result;
+}
+
+std::vector<PersonSummary> FramePipeline::listPersons() const {
+    std::lock_guard<std::mutex> dbLock(databaseMutationMu_);
+    const auto rt = runtimeSnapshot();
+    if (!rt || !rt->recognizer) return {};
+    return rt->recognizer->listPersonSummaries();
+}
+
 void FramePipeline::injectFrameForTest(const cv::Mat& bgr) {
     std::lock_guard<std::mutex> lock(frameMu_);
     latestFrame_ = bgr.clone();

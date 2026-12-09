@@ -841,7 +841,7 @@ HttpFacesServer::HttpResponse HttpFacesServer::unauthorizedResponse() {
 // S-SEC-B09-004：跨站请求伪造（CSRF）防护。
 // 仅在认证通过之后、路由/流分发之前调用（handleClient）。决策树见
 // docs/security/auth-model.md §3.5：
-//  1) 写方法（POST/PUT/DELETE）才校验；读方法恒放行（无副作用）；
+//  1) 写方法（POST/PUT/DELETE/PATCH）才校验；读方法恒放行（无副作用）；
 //  2) Sec-Fetch-Site: cross-site → 拒绝（现代浏览器强信号，不可被 JS 伪造）；
 //  3) 旧浏览器无 Sec-Fetch-Site → 回退校验 Origin：
 //     - Origin 缺失 → 放行（curl/API 客户端/旧浏览器写）；空值 → 拒绝(403)（无源上下文）；
@@ -855,7 +855,8 @@ HttpFacesServer::HttpResponse HttpFacesServer::crossSiteForbiddenResponse() {
 
 bool HttpFacesServer::csrfCheckPasses(const HttpRequest& req) const {
     // 读方法无副作用，不受 CSRF 影响（GET/HEAD 等一律放行）。
-    if (req.method != "POST" && req.method != "PUT" && req.method != "DELETE") return true;
+    if (req.method != "POST" && req.method != "PUT" && req.method != "DELETE" &&
+        req.method != "PATCH") return true;
 
     // 1) Sec-Fetch-Site：cross-site → 拒绝；其余值（same-origin/same-site/none）→ 放行。
     std::string v;

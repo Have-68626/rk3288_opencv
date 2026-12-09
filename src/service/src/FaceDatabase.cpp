@@ -12,6 +12,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -32,10 +33,17 @@ constexpr std::size_t kGcmNonceLen = 12;
 constexpr std::size_t kGcmTagLen = 16;
 
 // ---- 明文载荷格式（仅存在于内存，加解密后不落盘）----
-// 首行签名 "RKFDBSER1"，次行 <numPersons>，随后每行一条人员：
-//   <hexId> <count> <dim> <hexFloat0> <hexFloat1> ... <hexFloat(dim-1)>
-// id 按 UTF-8 字节 hex 编码（任意字符安全）；mean 按 IEEE-754 bit 模式 hex 编码（无损往返）。
-constexpr const char* kFaceDbPayloadSig = "RKFDBSER1";
+// RKFDBSER2（M4-3a）：首行签名，次行 <numPersons>，随后每行：
+//   <hexId> <count> <dim> <hexFloat0> ... <hexFloat(dim-1)> <updatedAtMs>
+// RKFDBSER1（兼容读取）：同格式但**无行尾 updatedAtMs**，读取时置 0；下次 save 升级为 SER2。
+constexpr const char* kFaceDbPayloadSigV1 = "RKFDBSER1";
+constexpr const char* kFaceDbPayloadSigV2 = "RKFDBSER2";
+
+std::int64_t nowEpochMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
 
 bool sameFileBytes(const std::filesystem::path& a, const std::filesystem::path& b) {
     std::error_code ec;
@@ -151,13 +159,13 @@ bool hexToFloat(const std::string& s, float& f) {
 // 序列化人员表为明文载荷（内存内字符串，不落盘）。
 std::string serializePayload(const std::unordered_map<std::string, PersonEntry>& persons) {
     std::ostringstream ss;
-    ss << kFaceDbPayloadSig << '\n' << persons.size() << '\n';
+    ss << kFaceDbPayloadSigV2 << '\n' << persons.size() << '\n';
     for (const auto& kv : persons) {
         const PersonEntry& e = kv.second;
         ss << hexEncode(reinterpret_cast<const std::uint8_t*>(e.id.data()), e.id.size())
            << ' ' << e.count << ' ' << e.mean.size();
         for (const float f : e.mean) ss << ' ' << floatToHex(f);
-        ss << '\n';
+        ss << ' ' << e.updatedAtMs << '\n';
     }
     return ss.str();
 }
@@ -167,7 +175,9 @@ bool deserializePayload(const std::string& text,
     persons.clear();
     std::istringstream ss(text);
     std::string sig;
-    if (!(ss >> sig) || sig != kFaceDbPayloadSig) return false;
+    if (!(ss >> sig)) return false;
+    const bool v2 = sig == kFaceDbPayloadSigV2;
+    if (!v2 && sig != kFaceDbPayloadSigV1) return false;
     std::size_t num = 0;
     if (!(ss >> num)) return false;
     for (std::size_t i = 0; i < num; i++) {
@@ -188,6 +198,11 @@ bool deserializePayload(const std::string& text,
             float f = 0.f;
             if (!hexToFloat(fhex, f)) return false;
             e.mean.push_back(f);
+        }
+        if (v2) {
+            std::int64_t updatedAtMs = 0;
+            if (!(ss >> updatedAtMs)) return false;
+            e.updatedAtMs = updatedAtMs;
         }
         if (e.id.empty() || e.mean.empty()) return false;
         persons.emplace(e.id, std::move(e));
@@ -654,6 +669,7 @@ bool FaceDatabase::updateMean(const std::string& id, const std::vector<float>& e
     if (e.mean.empty()) {
         e.mean = embedding;
         e.count = 1;
+        e.updatedAtMs = nowEpochMs();
         return true;
     }
     if (e.mean.size() != embedding.size()) return false;
@@ -665,7 +681,44 @@ bool FaceDatabase::updateMean(const std::string& id, const std::vector<float>& e
         e.mean[i] = static_cast<float>(v);
     }
     e.count++;
+    e.updatedAtMs = nowEpochMs();
     return true;
+}
+
+PersonMutationResult FaceDatabase::removePerson(const std::string& id) {
+    if (id.empty()) return PersonMutationResult::InvalidId;
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = persons_.find(id);
+    if (it == persons_.end()) return PersonMutationResult::NotFound;
+    persons_.erase(it);
+    return PersonMutationResult::Ok;
+}
+
+PersonMutationResult FaceDatabase::renamePerson(const std::string& oldId, const std::string& newId) {
+    if (oldId.empty() || newId.empty()) return PersonMutationResult::InvalidId;
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = persons_.find(oldId);
+    if (it == persons_.end()) return PersonMutationResult::NotFound;
+    if (persons_.find(newId) != persons_.end()) return PersonMutationResult::Conflict;
+    PersonEntry entry = std::move(it->second);
+    persons_.erase(it);
+    entry.id = newId;
+    // 重命名是身份变更而非样本写入：保留原 updatedAtMs。
+    persons_.emplace(newId, std::move(entry));
+    return PersonMutationResult::Ok;
+}
+
+std::vector<PersonSummary> FaceDatabase::listPersonSummaries() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::vector<PersonSummary> out;
+    out.reserve(persons_.size());
+    for (const auto& kv : persons_) {
+        out.push_back({kv.first, static_cast<int>(kv.second.count), kv.second.updatedAtMs});
+    }
+    std::sort(out.begin(), out.end(), [](const PersonSummary& a, const PersonSummary& b) {
+        return a.id < b.id;
+    });
+    return out;
 }
 
 std::unordered_map<std::string, PersonEntry> FaceDatabase::persons() const {

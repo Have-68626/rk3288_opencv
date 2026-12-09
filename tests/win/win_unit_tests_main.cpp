@@ -119,6 +119,8 @@ bool test_service_cli_overrides_beat_env_and_disk();
 bool test_service_cli_flip_persists_and_classifies_preview();
 bool test_config_camera_flip_roundtrip();
 bool test_config_put_bumps_generation();
+// M4-3a：参数化路径模板捕获与 ID 校验。
+bool test_registry_param_route_captures_and_validates();
 // M2-2b：默认配置目录 vf_service 优先 + rk_wcfr 原地回退 + 环境变量优先级。
 bool test_config_default_dir_prefers_vf_service();
 bool test_config_default_dir_legacy_in_place_fallback();
@@ -192,6 +194,8 @@ bool test_face_db_save_refuses_when_key_missing();
 bool test_face_db_load_nonexistent_path_is_intentionally_ok();
 // FACE-DB-002：畸形旧明文库必须受控失败（不得抛穿 load() 的 false 契约）。
 bool test_face_db_malformed_legacy_is_controlled_failure();
+// M4-3a：RKFDBSER2 时间戳/CRUD 与 SER1 兼容。
+bool test_face_db_ser2_crud_and_v1_compat();
 // A11：历史同名 .pre-encrypt 副本存在时迁移中止（不覆写不删，主库保持明文）。
 bool test_face_db_migration_historical_backup_aborts();
 bool test_profile_config_roundtrip_and_legacy_default();
@@ -200,6 +204,8 @@ bool test_profile_camera_and_model_same_patch_are_both_consumed();
 bool test_profile_bootstrap_enroll_identify_and_space_isolation();
 bool test_profile_bootstrap_empty_space_and_bad_manifest();
 bool test_profile_default_ncnn_hooks_end_to_end();
+// M4-3a：Profile 删改后索引重建。
+bool test_profile_crud_rebuilds_search_index();
 bool test_face_db_migration_failure_emits_sanitized_warning();
 bool test_face_db_migration_resumes_matching_pending_copy();
 bool test_face_db_migration_rejects_mismatched_pending_copy();
@@ -309,6 +315,7 @@ int main(int argc, char** argv) {
         {"face_metrics_confusion_matrix", test_face_metrics_confusion_matrix},
         {"registry_dispatch_returns_200", test_registry_dispatch_returns_200_for_matching_route},
         {"registry_returns_405_for_method_mismatch", test_registry_returns_405_for_method_mismatch},
+        {"registry_param_route_captures_and_validates", test_registry_param_route_captures_and_validates},
         {"test_bootstrap_returns_models_on_valid_config", test_bootstrap_returns_models_on_valid_config},
         {"test_bootstrap_reports_failure_on_bad_cascade", test_bootstrap_reports_failure_on_bad_cascade},
         {"test_bootstrap_arcface_snapshot_hash_uses_cascade_path", test_bootstrap_arcface_snapshot_hash_uses_cascade_path},
@@ -454,6 +461,7 @@ int main(int argc, char** argv) {
         {"face_db_save_refuses_when_key_missing", test_face_db_save_refuses_when_key_missing},
         {"face_db_load_nonexistent_path_is_intentionally_ok", test_face_db_load_nonexistent_path_is_intentionally_ok},
         {"face_db_malformed_legacy_is_controlled_failure", test_face_db_malformed_legacy_is_controlled_failure},
+        {"face_db_ser2_crud_and_v1_compat", test_face_db_ser2_crud_and_v1_compat},
         {"face_db_migration_historical_backup_aborts", test_face_db_migration_historical_backup_aborts},
         {"profile_config_roundtrip_and_legacy_default", test_profile_config_roundtrip_and_legacy_default},
         {"profile_legacy_snapshot_usage_tracks_consumers", test_profile_legacy_snapshot_usage_tracks_consumers},
@@ -461,6 +469,7 @@ int main(int argc, char** argv) {
         {"profile_bootstrap_enroll_identify_and_space_isolation", test_profile_bootstrap_enroll_identify_and_space_isolation},
         {"profile_bootstrap_empty_space_and_bad_manifest", test_profile_bootstrap_empty_space_and_bad_manifest},
         {"profile_default_ncnn_hooks_end_to_end", test_profile_default_ncnn_hooks_end_to_end},
+        {"profile_crud_rebuilds_search_index", test_profile_crud_rebuilds_search_index},
         {"face_db_migration_failure_emits_sanitized_warning", test_face_db_migration_failure_emits_sanitized_warning},
         {"face_db_migration_resumes_matching_pending_copy", test_face_db_migration_resumes_matching_pending_copy},
         {"face_db_migration_rejects_mismatched_pending_copy", test_face_db_migration_rejects_mismatched_pending_copy},

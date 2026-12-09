@@ -26,6 +26,10 @@ public:
     double threshold() const override;
     void setThreshold(double t) override;
     std::vector<std::string> personIds() const override;
+    // M4-3a：人员 CRUD；删改成功后立即原子重建只读检索索引。
+    PersonMutationResult removePerson(const std::string& personId) override;
+    PersonMutationResult renamePerson(const std::string& oldId, const std::string& newId) override;
+    std::vector<PersonSummary> listPersonSummaries() const override;
 
 #if defined(RK_ENABLE_TEST_SEAMS)
     /** 只读检索索引是否已发布（测试接缝；生产构建不可见）。 */

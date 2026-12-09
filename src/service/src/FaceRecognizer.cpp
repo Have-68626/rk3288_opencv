@@ -149,5 +149,17 @@ std::vector<std::string> FaceRecognizer::personIds() const {
     return db_.listPersonIds();
 }
 
+PersonMutationResult FaceRecognizer::removePerson(const std::string& personId) {
+    return db_.removePerson(personId);
+}
+
+PersonMutationResult FaceRecognizer::renamePerson(const std::string& oldId, const std::string& newId) {
+    return db_.renamePerson(oldId, newId);
+}
+
+std::vector<PersonSummary> FaceRecognizer::listPersonSummaries() const {
+    return db_.listPersonSummaries();
+}
+
 }  // namespace vf_service
 

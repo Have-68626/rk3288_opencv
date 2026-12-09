@@ -780,22 +780,24 @@ flowchart TD
     - `EndpointRegistry` 支持带参数路径模板 `/api/v1/persons/{id}`（URL 解码后禁止 `/`、`\`、`..`、控制字符及长度 > 128 字节，放行合法 UTF-8）；
     - 新增 REST 路由：`GET /api/v1/persons`、`DELETE /api/v1/persons/{id}`（不存在→404）、`PATCH /api/v1/persons/{id}`（body `{"newPersonId": "..."}`；新 ID 非法→400、旧 ID 不存在→404、新 ID 已存在→409）；`HttpFacesServer::csrfCheckPasses` 把 `PATCH` 与 `POST`/`PUT`/`DELETE` 同等校验。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `tests/win/test_face_database_encryption.cpp` 新增测试：`RKFDBSER1` 兼容加载（`updatedAtMs == 0`）、新写入为 `RKFDBSER2` 保留时间戳、删除与重命名后密文重读一致、旧 ID 查找失败；
   - 在 `tests/win/test_profile_runtime.cpp` 新增测试：`ProfileWinRecognizer` 调用 `removePerson` / `renamePerson` 后 `identify()` 立即使用新身份与刷新后的 `FaceSearchLinearIndex`，不再匹配旧 ID；
   - 在 `tests/win/test_http_faces_server.cpp` 与 `tests/win/test_endpoint_registry.cpp` 新增测试：`GET/DELETE/PATCH /api/v1/persons` 正常/400（含 `..` 或 `/` 越界）/404/409、`patch_method_requires_csrf_origin_and_token` 拦截跨站 `PATCH` 请求。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests`
   - Expected: FAIL。
-- [ ] **Step 3: 最小实现持久化、索引重建、同步锁与 REST CRUD（GREEN）**
+- [x] **Step 3: 最小实现持久化、索引重建、同步锁与 REST CRUD（GREEN）**
   - 实现 `FaceDatabase` `RKFDBSER2`、3 个识别器 CRUD 与 `ProfileWinRecognizer` 原子重建索引；
   - 在 `FramePipeline` 添加同步突变互斥与在途注册取消逻辑；
   - 升级 `EndpointRegistry` 参数化路径匹配与 ID 安全校验；实现 3 个 HTTP 端点、更新 `HttpFacesServer` `PATCH` CSRF 保护、更新 `openapi.yaml` 与 `JsonEndpointHandlers.cpp` 内嵌 OpenAPI 镜像（严守 `SEMANTIC_PINS`，不混入 `/api/v1/faces`）。
-- [ ] **Step 4: 全端验证通过（GREEN）**
+- [x] **Step 4: 全端验证通过（GREEN）**
   - Run: Windows `win_unit_tests` + `win_face_database_perf`；WSL `linux_local_service` + `linux_service_smoke`；`node --test tests/scripts/openapi-mirror.test.js`（更新 `embeddedOps.size` 最小数量断言或保持兼容 `>= 15`）。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 实现人脸图库 RKFDBSER2 CRUD、REST 端点与 PATCH CSRF 防护`
+
+> **2026-12-09 完成记录**：`FaceDatabase` 载荷升级为 `RKFDBSER2`（行尾 `updatedAtMs`，读取兼容 `RKFDBSER1` 缺省 `0`），新增 `removePerson` / `renamePerson`（保留时间戳）/ `listPersonSummaries`（按 id 排序），`updateMean` 写入时间戳。`IRecognizer` 三个 CRUD 方法带默认实现（`Failed` / 空列表，避免测试桩编译破坏），`FaceRecognizer`、`ArcFaceWinRecognizer`、`ProfileWinRecognizer` 全部覆盖；Profile 在删改成功后立即 `rebuildSearchIndex`，识别切换断言通过。`FramePipeline` 以 `databaseMutationMu_` 串行化删除/重命名/列举与 `processLoop` 的写路径，命中在途 `enrollPersonId_` 时同步取消并递增 `enrollEpoch_`，成功后 `saveDb`。`EndpointRegistry` 改为「精确路由优先 → `{id}` 单参数模板」两段匹配，参数经百分号解码与 UTF-8 校验，拒绝 `/`、`\`、`..`、控制字符及超 128 字节（400），方法不符统一 405。REST 新增 `GET /api/v1/persons`（`persons[]`：`personId` / `sampleCount` / `updatedAtMs`）、`DELETE /api/v1/persons/{id}`（404 不存在）、`PATCH /api/v1/persons/{id}`（`newPersonId`；非法 400 / 不存在 404 / 冲突 409）；`csrfCheckPasses` 将 `PATCH` 并入写方法；`openapi.yaml` 与内嵌 OpenAPI 镜像同步，`auth-model.md` §3.2 登记三条端点需认证。**验证**：Windows `win_unit_tests` 自定义 157/157、gtest 71 通过 + 7 跳过（新增 `face_db_ser2_crud_and_v1_compat`、`profile_crud_rebuilds_search_index`、`registry_param_route_captures_and_validates`、`HttpFacesPersons.ListDeleteRenameAndConflicts`、`HttpFacesPersons.PatchRequiresBearerAndCsrf` 全部 PASS）；`win_face_database_perf` 20.3s PASS；WSL `linux_local_service` 构建通过、`linux_service_smoke` 2.53s PASS；`node --test tests/scripts/` 237/237；`docs-sync-audit` high/medium/low 均 0；RAII 与日志旁路扫描 0 违规。Allowlist 偏差 1 个文件：`tests/win/win_unit_tests_main.cpp`——自定义 bool 测试需在该注册器登记（沿用既有惯例，非实现代码）。**过程说明**：`profile_crud_rebuilds_search_index` 初版 `templateSpaceId` 用非 hex 字符 `g`，manifest 校验拒绝导致初始化失败；改为 `a` 后通过（暴露的正是既有 manifest 校验，实现无缺陷）。**限制**：`HttpFacesServer.PathValidation` 在 Windows 上保持既有跳过（依赖 POSIX 语义），与本次改动无关；Web 人员库页面属后续 `M4-3c`。
 
 ---
 
