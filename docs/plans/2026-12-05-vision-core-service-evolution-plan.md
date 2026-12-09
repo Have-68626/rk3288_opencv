@@ -120,7 +120,7 @@ flowchart TD
 | **M1（解耦与契约）** | `M1-0` → `M1-1` → (`M1-2`..`M1-5`) | `M1-0` 按 2026-12-04 手册执行；`M1-1` 收口后 `M1-2`～`M1-5` 零文件交集可并行（单模型建议 `M1-2→M1-3→M1-4→M1-5`） | 基线 `40b7c2fe` + `E2-2` | `M1-1` 改 `CMakeLists.txt`/`cmake/`，必等 `E2-2` 收尾后开 |
 | **M2（去硬件命名与后端）** | `M2-1 → M2-2a → M2-2b → M2-2c → M2-3a → M2-3b → M2-4` | **全阶段绝对串行，单卡一 PR，严禁与任何其它 C++/CMake PR 并发** | `M1-1`～`M1-5` 全部合入 | 每步跨全仓多处头文件与构建文件，只允许串行合入 |
 | **M3（速度优化波）** | Track P1: `M3-1 → M3-4`；Track P2: `M3-2 → M3-3` | Track P1（核心检索/推理缓冲）与 Track P2（服务 JPEG 缓存/渲染）文件零交集可并行 | `M2-4` 合入 `master` | `M3-3` 亦触及 `Engine.cpp`，勿与 `M3-4` 同改 `Engine.cpp` |
-| **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
+| **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
 ---
@@ -821,7 +821,7 @@ flowchart TD
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(android): 补齐人员仓储 renameUserId 与模板/显示名重加密迁移`
 
-> **2026-12-09 完成记录**：`AndroidEnrollmentRepository.renameUserId` 在 `dirLockFor` 锁内按「完整性/冲突校验 → 旧 AAD 解密 → 新 AAD 重加密写入并回读校验 → FREG2 原子提交 → 删旧模板」执行；旧模板删除失败时回滚注册表并删除新密文，回滚本身失败则保留新密文并在文案中如实上报；明文模板缓冲在 `finally` 清零。`PersonDisplayNameStore.rename` 按 `NAM0||sha256(personId)` 重加密显示名、回读逐字节校验后清理旧 `.enc` 与 `.bak`，并迁移缓存；旧件只剩 `.bak` 时由读路径阶段 1 恢复基线接管后一并清理。UI 在人员管理弹窗新增「重命名人员…」入口（选择人员 → 输入新 id → 后台迁移 → `refreshGalleryFromRepository`），显示名迁移失败只降级显示、不回滚模板。**`MainActivity.java` 未改动**：人员管理/显示名 UI 已在 Task 2.1a 迁入控制器，且该文件由并行 M4-5 会话声明所有权。**Allowlist 偏差 1 个文件**：`RecoveryDialogBoundaryTest` 会抽取 `showPersonManagementDialog` 单独编译，故为其 HarnessUi 增加一个 no-op `showRenamePersonPicker` 桩（仅适配新入口，断言语义不变）。验证：RED 阶段 14 个「找不到符号」编译错误；`testDebugUnitTest` **425/425 通过、0 失败**（其中 `AndroidEnrollmentRepositoryTest` 52、`PersonDisplayNameStoreTest` 27、`RecoveryDialogBoundaryTest` 6、`FeaturePlaintextCopyZeroingStructureTest` 2）；`assembleDebug`、`checkApkFaceModels`（APK 内无 `assets/face_models`）、`lintDebug` 全部 BUILD SUCCESSFUL；`docs-sync-audit` high/medium/low 均为 0。**过程说明**：并行 M4-1b/M4-5 在同一 master 工作区构建，曾出现 `MainActivity` 半成品（`bindBackgroundPrivacyControls` 尚未落盘）与 `app/build` 中间产物被并发构建打坏（`NativeFaceBridge$EnrollmentFrameListener unavailable`）两次干扰；经跨会话协调、待 M4-5 空闲后重跑通过。**限制**：重命名 UI 仅有编译/结构级覆盖（`RecoveryDialogBoundaryTest` 不点击新入口），无 Robolectric 行为断言；RK3288 真机闭环仍未验收。
+> **2026-12-09 完成记录**：`AndroidEnrollmentRepository.renameUserId` 在 `dirLockFor` 锁内按「完整性/冲突校验 → 旧 AAD 解密 → 新 AAD 重加密写入并回读校验 → FREG2 原子提交 → 删旧模板」执行；旧模板删除失败时回滚注册表并删除新密文，回滚本身失败则保留新密文并在文案中如实上报；明文模板缓冲在 `finally` 清零。`PersonDisplayNameStore.rename` 按 `NAM0||sha256(personId)` 重加密显示名、回读逐字节校验后清理旧 `.enc` 与 `.bak`，并迁移缓存；旧件只剩 `.bak` 时由读路径阶段 1 恢复基线接管后一并清理。UI 在人员管理弹窗新增「重命名人员…」入口（选择人员 → 输入新 id → 后台迁移 → `refreshGalleryFromRepository`），显示名迁移失败只降级显示、不回滚模板。**`MainActivity.java` 未改动**：人员管理/显示名 UI 已在 Task 2.1a 迁入控制器，且该文件由并行 M4-5 会话声明所有权。**Allowlist 偏差 1 个文件**：`RecoveryDialogBoundaryTest` 会抽取 `showPersonManagementDialog` 单独编译，故为其 HarnessUi 增加一个 no-op `showRenamePersonPicker` 桩（仅适配新入口，断言语义不变）。验证：RED 阶段 14 个「找不到符号」编译错误；`testDebugUnitTest` **425/425 通过、0 失败**（其中 `AndroidEnrollmentRepositoryTest` 52、`PersonDisplayNameStoreTest` 27、`RecoveryDialogBoundaryTest` 6、`FeaturePlaintextCopyZeroingStructureTest` 2）；`assembleDebug`、`checkApkFaceModels`（APK 内无 `assets/face_models`）、`lintDebug` 全部 BUILD SUCCESSFUL；`docs-sync-audit` high/medium/low 均为 0。**过程说明**：并行 M4-1b/M4-5 在同一 master 工作区构建，曾出现 `MainActivity` 半成品（`bindBackgroundPrivacyControls` 尚未落盘）与 `app/build` 中间产物被并发构建打坏（`NativeFaceBridge$EnrollmentFrameListener unavailable`）两次干扰；经跨会话协调、待 M4-5 空闲后重跑通过。**限制**：重命名 UI 仅有编译/结构级覆盖（`RecoveryDialogBoundaryTest` 不点击新入口），无 Robolectric 行为断言；RK3288 真机闭环仍未验收。UI 接线的结构守卫作为后续补齐并入 **M4-8**。
 
 ---
 
@@ -948,6 +948,32 @@ flowchart TD
 - [ ] **Step 1**: 按 [Linux 服务部署指南](../guides/linux-service-deploy.md) 在目标机部署 `linux_local_service`（含新目录 `webroot`、XDG/0600 密钥、非回环 `--host` 搭配 `VF_SERVICE_HTTP_AUTH_TOKEN`、`systemd` 单元）。
 - [ ] **Step 2**: 实测 V4L2 设备枚举（无 `ENOENT` 刷屏）、MJPEG/SSE 预览、图库 CRUD、退后台/真机熄屏推流（若同时验收 Android 端）并脱敏留存日志。
 - [ ] **Step 3**: 仅针对真实通过的平台/条目，精确解除 `AGENTS.md` 与能力矩阵中的“未验收”声明（未实测项继续诚实留空），跑通 `node scripts/docs-sync-audit.js`。
+
+---
+
+### Task M4-8：Android 人员重命名 UI 结构守卫（M4-3b 后续补齐）
+
+- **前置依赖**：`M4-3b` 已合入。**范围限定**：仅补测试守卫，不触碰 `MainActivity`（归 M4-5）；无 Robolectric，沿用本仓「源码结构守卫」范式（参照 `RegistryRecoveryUiStructureTest`）。
+- **Background**：M4-3b 的重命名 UI 只有编译级覆盖（`RecoveryDialogBoundaryTest` 的抽方法探针不点击新入口），缺少对「入口接线 / 输入校验 / 调用顺序」的回归锚。安全关键的重加密与回滚已由仓库/存储层行为用例覆盖，本卡只补 UI 接线层。
+- **Files / Allowlist:**
+  - Create: 在现有 Android 单元测试目录下新建 `PersonRenameUiStructureTest.java`
+  - Modify: `src/java/com/example/rk3288_opencv/EnrollmentAndModelUiController.java`（**仅当守卫暴露真实接线缺陷时**做最小修正）
+- **Interfaces:**
+  - Consumes: `EnrollmentAndModelUiController` 的 `showPersonManagementDialog` / `showRenamePersonPicker` / `promptRenamePerson` / `renamePerson` 源码文本（先剥离注释与字符串字面量再做结构匹配）。
+  - Produces: 三条判别性结构断言——① 人员列表弹窗存在「重命名人员…」正按钮，且回调指向 `showRenamePersonPicker(entries, repo, names)`；② `promptRenamePerson` 在调用 `renamePerson(...)` 之前拒绝空 id 与新旧相同；③ `renamePerson` 的调用顺序为 `repo.renameUserId` → `names.rename` → `refreshGalleryFromRepository`（防止未来重排导致显示名或图库漏更新）。
+
+- [ ] **Step 1: 编写结构守卫（RED）**
+  - 新建 `PersonRenameUiStructureTest`，按上述三条断言读取控制器源码；先断言当前接线存在（若不成立即说明 M4-3b 接线有缺陷）。
+- [ ] **Step 2: 运行并验证判别力**
+  - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*PersonRenameUiStructureTest*"`
+  - Expected: PASS；再做两个变异（删除正按钮回调 / 调换 `renamePerson` 中 `names.rename` 与 `refreshGalleryFromRepository` 的顺序），要求恰好对应断言转红，恢复后全绿。
+- [ ] **Step 3: 最小修正（仅当暴露真实缺陷）**
+  - 若 Step 1/2 暴露接线缺陷，在控制器内做最小修正；否则本卡不改生产代码。
+- [ ] **Step 4: 全量验证（GREEN）**
+  - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest` 与 `node scripts/docs-sync-audit.js --skip-links`。
+  - Expected: 全部 PASS；docs audit high/medium/low 均为 0。真机 UI 行为仍归属 M4-7/真机验收，不以结构守卫冒充。
+- [ ] **Step 5: 提交草案（待用户许可）**
+  - 建议信息：`test(android): 补齐人员重命名 UI 结构守卫`
 
 ---
 
