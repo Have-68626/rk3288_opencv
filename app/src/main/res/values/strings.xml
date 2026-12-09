@@ -21,6 +21,9 @@
     <string name="ui_settings_camera_selection">摄像头选择</string>
     <string name="ui_settings_overlay">悬浮数据显示</string>
     <string name="ui_settings_show_status_bar">显示状态栏</string>
+    <string name="ui_settings_background_run">后台持续运行（退后台/熄屏继续采集与推流）</string>
+    <string name="ui_settings_hidden_preview">隐藏预览并遮蔽识别文字（后台隐身运行）</string>
+    <string name="ui_settings_hidden_preview_flag_secure">隐藏预览时禁止截屏（FLAG_SECURE）</string>
     <string name="ui_settings_mode_selection">模式选择</string>
     <string name="ui_settings_mode_continuous">连续模式</string>
     <string name="ui_settings_mode_motion">运动触发</string>

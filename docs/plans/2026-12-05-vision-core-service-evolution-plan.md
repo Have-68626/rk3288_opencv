@@ -894,24 +894,26 @@ flowchart TD
     - `preview_nativeGetRtmpFrame` 在 RTMP 推流活跃期间继续按需合成带框叠加帧；
     - 本地服务 `--headless` 模式下禁用静态预览合成与 JPEG 编码缓存写入（无预览消费端 0 合成开销）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `CameraForegroundServiceTest.java`（纯 JVM / Android 单元测试）与 `tests/scripts/android-boundary-contract.test.js` 编写：
     1. Manifest 静态契约：声明 `android.permission.FOREGROUND_SERVICE_CAMERA` 且服务节点具备 `camera` foregroundServiceType；
     2. `MainActivity.onStop()` 在开启后台运行开关时不停止 CameraX 与引擎监控，关闭开关时仍按原策略停止；
     3. `StatusService` 在 `canDrawOverlays == false` 时仅跳过悬浮窗绘制而非自杀，保持前台通知存活。
   - 在 `HiddenPreviewPrivacyTest.java` 编写：开启隐藏预览后，UI 视图状态机进入遮蔽态（Surface/MonitorView 设为 `GONE` / 释放 `PreviewWindowHolder`、识别结果 TextView 文案强制不含人名/得分、而 `isRtmpOverlayConsumerActive()` 仍为 `true`）。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest`
   - Expected: FAIL，现有 `MainActivity.onStop()` 无条件停监控、Manifest 缺权限。
-- [ ] **Step 3: 最小实现真后台服务与隐藏预览遮蔽（GREEN）**
+- [x] **Step 3: 最小实现真后台服务与隐藏预览遮蔽（GREEN）**
   - 将 `CameraXCaptureController` 绑定宿主迁移为可在 `CameraForegroundService` 的 `LifecycleOwner` 下运行；
   - 在 `AndroidManifest.xml` 添加 `FOREGROUND_SERVICE_CAMERA` 与服务声明（**注意检查并同步 `android-boundary-contract.test.js` 权限校验**）；解除 `StatusService` 对悬浮窗的强终止逻辑；
   - 在 `MainActivity` 落盘持久化隐藏预览与后台运行偏好，开启隐藏预览时清空并遮蔽识别结果文字、释放预览 Surface 渲染、`FLAG_SECURE` 控制，并维持 `preview_nativeGetRtmpFrame` 活跃标志；同步确保竖屏/横屏双布局新增控件同步并通过 `android-layout-entry-parity.test.js`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Android `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:checkApkFaceModels :app:testDebugUnitTest :app:lintDebug`；WSL JNI 11 源语法检查；`node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js tests/scripts/android-rtmp-behavior.test.js`（注：`android-rtmp-behavior` 需有 `javac`/`java` 环境）。
   - Expected: 全部 PASS，无真机下诚实标注“真机熄屏/后台采流与防画面泄露待上机复验”。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(android,service): 落地前台真后台采集服务与同步遮蔽文字的隐藏预览`
+
+> **2026-12-09 完成记录（Android 轨；服务端 `--headless` 受前置缺失未做）**：新增 `CameraForegroundService`（前台服务类型 `camera|dataSync`，通知栏「恢复显示 / 停止运行」Action，自定义常驻 STARTED 的 `LifecycleOwner` 供 CameraX `bindToLifecycle`，停止运行经同进程静态委托回调 `stopMonitoring`）；`MainActivity` 的 `onStop`/`onPause` 改走 `BackgroundPolicy`（后台运行开启时不停止监控、不释放采集；仅剪枝 UI 预览帧循环，回前台恢复），CameraX 宿主从 Activity 迁到服务级 LifecycleOwner；`StatusService` 无悬浮窗权限时仅跳过悬浮窗绘制、不再 `stopSelf`。隐藏预览：`HiddenPreviewPolicy` 纯策略 + `HiddenPreviewPolicy.Ui` 接缝，开启时隐藏 Surface/MonitorView 两条预览路径、清空并隐藏识别事件面板、状态栏强制「后台隐身运行中」、按偏好设置/清除 `FLAG_SECURE`，`onNativeResult` 在隐藏期间不再写入识别文字；RTMP 叠加消费端由 `RtmpStreamCoordinator.isRtmpOverlayConsumerActive()`（相机输入活跃）判定，隐藏预览不影响 `preview_nativeGetRtmpFrame` 的独立取帧。竖屏/横屏布局同步新增 `switch_background_run` / `switch_hidden_preview` / `switch_hidden_preview_flag_secure` 并加入 parity 白名单；`build.gradle` 引入已缓存的 `androidx.lifecycle:lifecycle-runtime:2.6.1`（不使用未缓存的 lifecycle-service）。测试：新增 `CameraForegroundServiceTest`（6 项：策略真值表、Manifest camera 型契约、StatusService 无权限不自杀的源码结构锚、MainActivity 策略接线）与 `HiddenPreviewPrivacyTest`（3 项：遮蔽态、无防截屏偏好、恢复态），Android 单元测试全量 **424/424 通过**（基线 415 项 + 新增 9 项）；`assembleDebug`、`checkApkFaceModels`（APK 无模型权重）、`lintDebug` 通过；`node --test` 三个脚本 8/8 通过（含 `android-rtmp-behavior` 用 JDK 21 实跑）；`jni-sync-audit` 无差异。**未做与限制**：① 服务端 `--headless` 子项依赖的 `M4-2a` 尚未合入，本卡未触碰 `win_local_service_main.cpp`；② 真机退后台/熄屏采流、防画面泄露与 `FLAG_SECURE` 实际效果**待上机复验**；③ `src/cpp/jni/preview.cpp` / `engine.cpp` 未改（新增的 `isRtmpOverlayConsumerActive` 为 Java 侧状态，未新增 native 方法，`NativeLibStubCoverageTest` 不受影响）；④ 本卡与 M4-1b、M4-3b 并行于同一 `master` 工作区，提交时仅纳入本卡文件。
 
 ---
 

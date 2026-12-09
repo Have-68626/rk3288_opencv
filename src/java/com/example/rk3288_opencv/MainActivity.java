@@ -38,6 +38,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -107,6 +108,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private static final String PREF_LAST_PREFLIGHT = "pref_last_preflight";
     private static final String PREF_OVERLAY_ENABLED = "pref_overlay_enabled";
     private static final String PREF_OVERLAY_RUNNING = "pref_overlay_running";
+    // M4-5：正式后台运行与隐藏预览偏好（持久化；隐藏预览遮蔽识别文字见 CameraForegroundService.HiddenPreviewPolicy）。
+    private static final String PREF_BACKGROUND_RUN_ENABLED = "pref_background_run_enabled";
+    private static final String PREF_HIDDEN_PREVIEW_ENABLED = "pref_hidden_preview_enabled";
+    private static final String PREF_HIDDEN_PREVIEW_FLAG_SECURE = "pref_hidden_preview_flag_secure";
     private static final String PREF_FLIP_X_PREFIX = "pref_flip_x_";
     private static final String PREF_FLIP_Y_PREFIX = "pref_flip_y_";
     private static final String PREF_ACCEL_OPENCL = "pref_accel_opencl";
@@ -179,6 +184,18 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private Switch switchAccelMpp;
     private Switch switchAccelQualcomm;
     private Switch switchOverlay;
+    // M4-5：后台运行 / 隐藏预览 / 防截屏三个开关。
+    private Switch switchBackgroundRun;
+    private Switch switchHiddenPreview;
+    private Switch switchHiddenPreviewFlagSecure;
+    private boolean backgroundRunEnabled = false;
+    private boolean hiddenPreviewEnabled = false;
+    private boolean hiddenPreviewFlagSecure = false;
+    // 预览帧循环是否在跑（隐藏预览/后台停止时剪枝，恢复时重新投递，防重复循环）。
+    private volatile boolean frameUpdaterRunning = false;
+    // 隐藏预览遮蔽恢复时用的最近一次正常状态文案与 RTMP 叠加可见性语义。
+    private String lastMonitoringStatusText = "Status: Stopped";
+    private boolean lastOverlaySemanticVisible = false;
     private View panelSettings;
     private View videoWrapper;
     private EditText etDetectionIntervalMs;
@@ -292,7 +309,8 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
                 nativeSetPreviewSurface(null);
             } catch (Throwable ignored) {
             }
-            if (monitorView != null) monitorView.setVisibility(View.VISIBLE);
+            // 隐藏预览时不能让 surface 销毁回调反向拉起 Bitmap 预览。
+            if (monitorView != null && !hiddenPreviewEnabled) monitorView.setVisibility(View.VISIBLE);
         }
     };
 
@@ -563,13 +581,19 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             btnStartStop.setBackgroundColor(s.startStopBackgroundColorArgb);
         }
         if (tvStatus != null) {
-            tvStatus.setText(s.statusText);
+            // M4-5：隐藏预览时无论状态机给出什么文案，界面只保留通用隐身状态，绝不显示人名/得分。
+            lastMonitoringStatusText = s.statusText;
+            tvStatus.setText(hiddenPreviewEnabled
+                    ? CameraForegroundService.HiddenPreviewPolicy.MASKED_STATUS_TEXT
+                    : s.statusText);
         }
         if (tvCaptureStrategyInfo != null) {
             tvCaptureStrategyInfo.setText(s.captureStrategyInfoText);
         }
         if (tvOverlayStatus != null) {
-            tvOverlayStatus.setVisibility(s.overlayVisible ? View.VISIBLE : View.GONE);
+            lastOverlaySemanticVisible = s.overlayVisible;
+            tvOverlayStatus.setVisibility(
+                    !hiddenPreviewEnabled && s.overlayVisible ? View.VISIBLE : View.GONE);
         }
         if (rgCaptureScheme != null) {
             rgCaptureScheme.setEnabled(s.captureSchemeGroupEnabled);
@@ -1113,9 +1137,11 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             nativeSetPreviewSurface(previewSurface.getHolder().getSurface());
         }
         isRunning = true;
-        if (frameHandler != null) {
-            frameHandler.post(frameUpdater);
+        // M4-5：后台运行开启时启动相机前台服务保活；预览帧循环按隐藏/后台状态决定是否运行。
+        if (backgroundRunEnabled) {
+            CameraForegroundService.start(this);
         }
+        ensureFrameUpdater();
         if (wantCamera) {
             startCaptureWatchdog();
         } else if (wantMock) {
@@ -1137,6 +1163,9 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private void performStopMonitoringFlowEffect() {
         isRunning = false;
         firstFrameReceived = false;
+        // M4-5：停止监控时同步退出相机前台服务并剪枝预览帧循环。
+        pruneFrameUpdater();
+        CameraForegroundService.stop(this);
         mockFallbackHandler.removeCallbacks(mockFallbackRunnable);
         stopCaptureWatchdog();
         stopPreviewWatchdog();
@@ -1623,6 +1652,9 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         String schemeRaw = prefs.getString(PREF_CAPTURE_SCHEME, CaptureScheme.CAMERA2.name());
         preferredCaptureScheme = EngineViewModel.parseCaptureScheme(schemeRaw, CaptureScheme.CAMERA2);
         loadInferenceThrottleSettings(prefs);
+        backgroundRunEnabled = prefs.getBoolean(PREF_BACKGROUND_RUN_ENABLED, false);
+        hiddenPreviewEnabled = prefs.getBoolean(PREF_HIDDEN_PREVIEW_ENABLED, false);
+        hiddenPreviewFlagSecure = prefs.getBoolean(PREF_HIDDEN_PREVIEW_FLAG_SECURE, false);
 
         cameraAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new ArrayList<>());
         cameraAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -1635,6 +1667,9 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             .commitNow();
 
         bindMainScreen(true);
+        bindBackgroundPrivacyControls();
+        // 「停止运行」通知 Action 的同进程回调（服务销毁/Activity 销毁时清除）。
+        CameraForegroundService.setStopDelegate(this::stopMonitoring);
 
         if (switchAccelOpenCL != null) {
             switchAccelOpenCL.setChecked(prefs.getBoolean(PREF_ACCEL_OPENCL, false));
@@ -1651,7 +1686,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         frameHandler = new Handler(frameThread.getLooper());
         ExternalFrameSink sink = this::pushExternalYuv420888;
         camera2Capture = new Camera2CaptureController(this, sink, this, () -> getDeviceRotationDegrees());
-        cameraXCapture = new CameraXCaptureController(this, this, sink, this, () -> getDeviceRotationDegrees());
+        // M4-5：CameraX 绑定到 CameraForegroundService 的长生命周期 LifecycleOwner，
+        // Activity ON_STOP 不再自动解绑采集；显式停止仍走 cameraSession.stop()。
+        cameraXCapture = new CameraXCaptureController(
+                this, CameraForegroundService.captureLifecycle(), sink, this, () -> getDeviceRotationDegrees());
         cameraSession = new CameraSessionCoordinator(camera2Capture, cameraXCapture);
 
         cameraFragment.setCallback(new CameraFragment.Callback() {
@@ -1728,7 +1766,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         frameUpdater = new Runnable() {
             @Override
             public void run() {
-                if (!isRunning) return;
+                if (!isRunning || hiddenPreviewEnabled) {
+                    frameUpdaterRunning = false;
+                    return;
+                }
                 boolean ok;
                 if (previewSurfaceReady) {
                     ok = nativeRenderFrameToSurface();
@@ -1752,6 +1793,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
                 handler.post(() -> {
                     if (!isRunning) return;
+                    if (hiddenPreviewEnabled) {
+                        frameUpdaterRunning = false;
+                        return;
+                    }
                     if (!previewSurfaceReady) {
                         synchronized (bitmapSwapLock) {
                             Bitmap tmp = frameBitmap;
@@ -1834,6 +1879,9 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
     private void rebindViewsAfterConfigChange() {
         bindMainScreen(true);
+        bindBackgroundPrivacyControls();
+        // 「停止运行」通知 Action 的同进程回调（服务销毁/Activity 销毁时清除）。
+        CameraForegroundService.setStopDelegate(this::stopMonitoring);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (switchAccelOpenCL != null) {
@@ -2523,6 +2571,139 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         handler.postDelayed(this::syncOverlaySwitchState, 200);
     }
 
+    // ==================== M4-5：后台运行与隐藏预览 ====================
+
+    private void bindBackgroundPrivacyControls() {
+        switchBackgroundRun = findViewById(R.id.switch_background_run);
+        switchHiddenPreview = findViewById(R.id.switch_hidden_preview);
+        switchHiddenPreviewFlagSecure = findViewById(R.id.switch_hidden_preview_flag_secure);
+
+        if (switchBackgroundRun != null) {
+            switchBackgroundRun.setOnCheckedChangeListener(null);
+            switchBackgroundRun.setChecked(backgroundRunEnabled);
+            switchBackgroundRun.setOnCheckedChangeListener((v, checked) -> handleBackgroundRunToggle(checked));
+        }
+        if (switchHiddenPreview != null) {
+            switchHiddenPreview.setOnCheckedChangeListener(null);
+            switchHiddenPreview.setChecked(hiddenPreviewEnabled);
+            switchHiddenPreview.setOnCheckedChangeListener((v, checked) -> handleHiddenPreviewToggle(checked));
+        }
+        if (switchHiddenPreviewFlagSecure != null) {
+            switchHiddenPreviewFlagSecure.setOnCheckedChangeListener(null);
+            switchHiddenPreviewFlagSecure.setChecked(hiddenPreviewFlagSecure);
+            switchHiddenPreviewFlagSecure.setOnCheckedChangeListener((v, checked) -> handleHiddenFlagSecureToggle(checked));
+        }
+        applyHiddenPreviewState();
+    }
+
+    private void handleBackgroundRunToggle(boolean enabled) {
+        backgroundRunEnabled = enabled;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_BACKGROUND_RUN_ENABLED, enabled).apply();
+        if (isRunning) {
+            if (enabled) CameraForegroundService.start(this);
+            else CameraForegroundService.stop(this);
+        }
+    }
+
+    private void handleHiddenPreviewToggle(boolean enabled) {
+        hiddenPreviewEnabled = enabled;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_HIDDEN_PREVIEW_ENABLED, enabled).apply();
+        applyHiddenPreviewState();
+    }
+
+    private void handleHiddenFlagSecureToggle(boolean enabled) {
+        hiddenPreviewFlagSecure = enabled;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_HIDDEN_PREVIEW_FLAG_SECURE, enabled).apply();
+        applyHiddenPreviewState();
+    }
+
+    private void applyHiddenPreviewState() {
+        CameraForegroundService.HiddenPreviewPolicy.apply(
+                hiddenPreviewEnabled,
+                hiddenPreviewFlagSecure,
+                lastMonitoringStatusText,
+                new CameraForegroundService.HiddenPreviewPolicy.Ui() {
+                    @Override
+                    public void setPreviewVisible(boolean visible) {
+                        if (previewSurface != null) {
+                            previewSurface.setVisibility(visible ? View.VISIBLE : View.GONE);
+                        }
+                        if (monitorView != null) {
+                            monitorView.setVisibility(visible && !previewSurfaceReady ? View.VISIBLE : View.GONE);
+                        }
+                    }
+
+                    @Override
+                    public void setRecognitionPanelVisible(boolean visible) {
+                        if (panelRecognitionEvents != null) {
+                            panelRecognitionEvents.setVisibility(
+                                    visible && recognitionEventsVisible ? View.VISIBLE : View.GONE);
+                        }
+                        if (!visible && rvRecognitionEvents != null) {
+                            // 换一个新适配器即清空已有人名/得分条目，恢复时不回放旧识别结果。
+                            recognitionEventAdapter = new RecognitionEventAdapter();
+                            rvRecognitionEvents.setAdapter(recognitionEventAdapter);
+                        } else if (visible && rvRecognitionEvents != null && recognitionEventAdapter != null) {
+                            rvRecognitionEvents.setAdapter(recognitionEventAdapter);
+                        }
+                    }
+
+                    @Override
+                    public void setOverlayVisible(boolean visible) {
+                        if (tvOverlayStatus != null) {
+                            tvOverlayStatus.setVisibility(
+                                    visible && lastOverlaySemanticVisible ? View.VISIBLE : View.GONE);
+                        }
+                    }
+
+                    @Override
+                    public void setStatusText(String text) {
+                        lastMonitoringStatusText = text;
+                        if (tvStatus != null) tvStatus.setText(text);
+                    }
+
+                    @Override
+                    public void setFlagSecure(boolean enabled) {
+                        if (enabled) {
+                            getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+                                    WindowManager.LayoutParams.FLAG_SECURE);
+                        } else {
+                            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                        }
+                    }
+                });
+
+        if (CameraForegroundService.BackgroundPolicy.shouldPrunePreviewUpdater(
+                backgroundRunEnabled, isStopped, hiddenPreviewEnabled)) {
+            pruneFrameUpdater();
+        } else if (isRunning) {
+            ensureFrameUpdater();
+        }
+    }
+
+    private void ensureFrameUpdater() {
+        if (!isRunning || hiddenPreviewEnabled || frameHandler == null || frameUpdater == null) return;
+        if (frameUpdaterRunning) return;
+        frameUpdaterRunning = true;
+        frameHandler.post(frameUpdater);
+    }
+
+    private void pruneFrameUpdater() {
+        frameUpdaterRunning = false;
+        if (frameHandler != null && frameUpdater != null) {
+            frameHandler.removeCallbacks(frameUpdater);
+        }
+    }
+
+    /** 隐藏预览只停本机渲染；相机 RTMP 推流活跃时带框叠加帧消费端仍活跃。 */
+    boolean isRtmpOverlayConsumerActive() {
+        return CameraForegroundService.HiddenPreviewPolicy.isRtmpOverlayConsumerActive(
+                rtmpStream.isRtmpOverlayConsumerActive());
+    }
+
     private void syncOverlaySwitchState() {
         if (switchOverlay == null) return;
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -3121,6 +3302,8 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     public void onNativeResult(@NonNull String result) {
         final String display = formatRecognitionResult(result);
         runOnUiThread(() -> {
+            // M4-5：隐藏预览期间不把识别结果（含人名/置信度）写入界面事件列表。
+            if (hiddenPreviewEnabled) return;
             if (recognitionEventAdapter == null) return;
             recognitionEventAdapter.prepend(new RecognitionEvent(System.currentTimeMillis(), display));
             if (rvRecognitionEvents != null) {
@@ -3542,9 +3725,11 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             permissionStateMachine.evaluate();
         }
         syncOverlaySwitchState();
+        // M4-5：恢复前台时重新应用遮蔽态（隐藏预览/防截屏），必要时重启预览帧循环。
+        applyHiddenPreviewState();
 
         // Issue 42 Fix: Restore native preview surface if it was already ready but native lost it
-        if (previewSurfaceReady && previewSurface != null) {
+        if (!hiddenPreviewEnabled && previewSurfaceReady && previewSurface != null) {
             try {
                 Surface surface = previewSurface.getHolder().getSurface();
                 if (surface != null && surface.isValid()) {
@@ -3558,12 +3743,14 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     @Override
     protected void onPause() {
         super.onPause();
-        // Release camera resources but keep Engine initialized
-        if (cameraSession != null && cameraSession.hasActive()) {
+        // Release camera resources but keep Engine initialized.
+        // M4-5：开启后台运行时不释放采集会话（CameraX 已绑定服务级 LifecycleOwner）。
+        if (CameraForegroundService.BackgroundPolicy.shouldReleaseCameraOnPause(backgroundRunEnabled)
+                && cameraSession != null && cameraSession.hasActive()) {
             cameraSession.stop();
             AppLog.d("MainActivity", "onPause", "Camera released, Engine kept initialized");
         }
-        pendingResumeStart = (isRunning && selectedCameraId != null);
+        pendingResumeStart = (isRunning && selectedCameraId != null && !backgroundRunEnabled);
     }
 
     @Override
@@ -3571,6 +3758,10 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         super.onStart();
         // 复位停止门：回到前台后允许轮询与排程重新生效
         isStopped = false;
+        // M4-5：后台运行期间预览帧循环被剪枝；回到前台且未隐藏预览时恢复。
+        if (isRunning) ensureFrameUpdater();
+        // M4-5：后台运行期间预览帧循环被剪枝；回到前台且未隐藏预览时恢复。
+        if (isRunning) ensureFrameUpdater();
         try {
             Intent i = new Intent(this, StatusService.class);
             i.setAction(StatusService.ACTION_SET_FOREGROUND);
@@ -3614,8 +3805,14 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         // 置位停止门：后台后终止 surface 轮询续排与排程回调，闭合误启动窗口
         isStopped = true;
         if (isRunning) {
-            restartMonitoringOnStart = true;
-            stopMonitoring();
+            if (CameraForegroundService.BackgroundPolicy.shouldStopMonitoringOnActivityStop(backgroundRunEnabled)) {
+                restartMonitoringOnStart = true;
+                stopMonitoring();
+            } else {
+                // M4-5：后台运行保持采集、Engine 与 RTMP；仅剪枝 UI 预览帧循环。
+                pruneFrameUpdater();
+                AppLog.i("MainActivity", "onStop", "后台运行开启，保持采集与推流，已剪枝预览帧循环");
+            }
         }
         try {
             boolean overlayEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_OVERLAY_ENABLED, false);
@@ -3670,5 +3867,8 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
         // 模型/仓库 IO 用 shutdownNow() 立即中断（其目录锁持有者随 Activity 一并作废）。
         miscIoExecutor.shutdown();
         modelIoExecutor.shutdownNow();
+        // M4-5：解除前台服务的「停止运行」回调并停止 UI 预览帧循环。
+        CameraForegroundService.setStopDelegate(null);
+        pruneFrameUpdater();
     }
 }
