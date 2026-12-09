@@ -423,3 +423,40 @@ bool test_profile_default_ncnn_hooks_end_to_end() {
     return !result.ok && result.warning.find("build_disabled") != std::string::npos;
 #endif
 }
+
+// M4-3a：ProfileWinRecognizer 删除/重命名后立即重建只读检索索引，识别切换到新身份。
+bool test_profile_crud_rebuilds_search_index() {
+    ProfileTestFiles files;
+    auto cfg = files.config(std::string(64, 'a'));  // templateSpaceId 须 64 位小写 hex
+    vf_service::ProfileWinRecognizer recognizer(syntheticProfileHooks());
+    std::string err;
+    if (!recognizer.initialize(cfg.model.faceProfileDir, cfg.recognition.databasePath, err)) {
+        std::fprintf(stderr, "profile crud initialize failed: %s\n", err.c_str());
+        return false;
+    }
+    const cv::Mat image(112, 112, CV_8UC3, cv::Scalar(127, 127, 127));
+    int taken = 0;
+    if (!recognizer.enrollFromFrame("old_name", image, 1, taken) || taken != 1) return false;
+    if (!recognizer.searchIndexReadyForTesting() || recognizer.searchIndexSizeForTesting() != 1) return false;
+    auto matches = recognizer.identify(image);
+    if (matches.size() != 1 || !matches[0].accepted || matches[0].personId != "old_name") return false;
+
+    if (recognizer.renamePerson("old_name", "new_name") != vf_service::PersonMutationResult::Ok) return false;
+    if (recognizer.personIds() != std::vector<std::string>{"new_name"}) return false;
+    if (recognizer.searchIndexSizeForTesting() != 1) return false;
+    matches = recognizer.identify(image);
+    if (matches.size() != 1 || !matches[0].accepted || matches[0].personId != "new_name") return false;
+
+    if (recognizer.renamePerson("missing", "x") != vf_service::PersonMutationResult::NotFound) return false;
+    if (!recognizer.enrollFromFrame("other", image, 1, taken) || taken != 1) return false;
+    if (recognizer.renamePerson("new_name", "other") != vf_service::PersonMutationResult::Conflict) return false;
+
+    if (recognizer.removePerson("new_name") != vf_service::PersonMutationResult::Ok) return false;
+    if (recognizer.personIds() != std::vector<std::string>{"other"}) return false;
+    if (recognizer.searchIndexSizeForTesting() != 1) return false;
+    if (recognizer.removePerson("other") != vf_service::PersonMutationResult::Ok) return false;
+    if (!recognizer.searchIndexReadyForTesting() || recognizer.searchIndexSizeForTesting() != 0) return false;
+    matches = recognizer.identify(image);
+    if (matches.size() != 1 || matches[0].accepted || matches[0].personId != "UNKNOWN") return false;
+    return true;
+}

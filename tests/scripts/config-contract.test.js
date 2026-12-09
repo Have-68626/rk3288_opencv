@@ -1219,5 +1219,82 @@ test("buildSettingsDocSchema 运行时 schema ↔ config.schema.json ↔ openapi
   }
 });
 
+// ---- M4-1b：source 段专项（兼容性 + 值域锚点）----
+// 通用四端断言已覆盖 source 的字段/required；这里额外钉住两条 M4-1b 特有的契约：
+//   ① source 顶层**可选**（旧 config.json 无该段 ⇒ 默认 camera，不能被 required 收束）；
+//   ② 段内五字段必填，且 readTimeoutMs / reconnectMs 值域在三端一致（复用既有提取器）。
+test("M4-1b source 段：顶层可选、段内五字段必填、值域三端一致", () => {
+  const schemaSource = schemaRoot.properties && schemaRoot.properties.source;
+  assert.ok(schemaSource, "config.schema.json 缺 source 段");
+
+  assert.equal(
+    schemaRoot.required.includes("source"),
+    false,
+    "source 顶层必须可选（旧 config.json 兼容：缺段 = camera）"
+  );
+
+  const expectedFields = ["type", "uri", "loop", "readTimeoutMs", "reconnectMs"].sort();
+  assert.deepEqual([...(schemaSource.required || [])].sort(), expectedFields,
+    "source.required 必须恰为五个字段");
+
+  const runtime = extractRuntimeSettingsSections(jsonSchemaValidatorText);
+  assert.ok(runtime.source, "运行时 schema 缺 source 段");
+  assert.deepEqual([...new Set(runtime.source.keys)].sort(), expectedFields,
+    "运行时 schema source 属性集与 config.schema.json 不一致");
+
+  assert.deepEqual(
+    [...(comps.SourceSettings || { props: new Set() }).props].sort(),
+    expectedFields,
+    "openapi SourceSettings properties 与 config.schema.json 不一致"
+  );
+  assert.deepEqual(
+    [...((comps.SourceSettings || { required: [] }).required)].sort(),
+    expectedFields,
+    "openapi SourceSettings required 与 config.schema.json 不一致"
+  );
+  assert.deepEqual(
+    [...(ts.source || new Set())].map((f) => f.replace(/^\?/, "")).sort(),
+    expectedFields,
+    "types.ts source 字段与 config.schema.json 不一致"
+  );
+
+  for (const { label, map } of [
+    { label: "config.schema.json", map: extractSchemaJsonBounds(schemaRoot) },
+    { label: "openapi.yaml", map: extractOpenapiBounds() },
+    { label: "JsonSchemaValidator.cpp", map: extractRuntimeBounds(jsonSchemaValidatorText) },
+  ]) {
+    assert.deepEqual(
+      { min: map.get("source.readTimeoutMs")?.min, max: map.get("source.readTimeoutMs")?.max },
+      { min: 100, max: 60000 },
+      `${label}: source.readTimeoutMs 值域应为 [100, 60000]`
+    );
+    assert.deepEqual(
+      { min: map.get("source.reconnectMs")?.min, max: map.get("source.reconnectMs")?.max },
+      { min: 50, max: 60000 },
+      `${label}: source.reconnectMs 值域应为 [50, 60000]`
+    );
+  }
+});
 
 
+
+
+// ---- M4-2a：camera.flipX / flipY 四端契约（可选布尔，旧配置缺键兼容）----
+test("M4-2a camera.flipX/flipY：四端声明布尔且不进 required", () => {
+  const cam = schemaRoot.properties.camera;
+  const runtime = extractRuntimeSettingsSections(jsonSchemaValidatorText);
+  for (const key of ["flipX", "flipY"]) {
+    assert.ok(cam.properties[key], `config.schema.json camera 缺 ${key}`);
+    assert.equal(cam.properties[key].type, "boolean", `config.schema.json camera.${key} 应为 boolean`);
+    assert.ok(!cam.required.includes(key), `camera.${key} 不得进 required（旧配置缺键必须仍可装载）`);
+
+    const comp = comps.CameraSettings;
+    assert.ok(comp.props.has(key), `openapi CameraSettings 缺 ${key}`);
+    assert.ok(!comp.required.includes(key), `openapi CameraSettings.${key} 不得进 required`);
+
+    assert.ok(runtime.camera.keys.includes(key), `运行时 schema camera 缺 ${key}`);
+
+    assert.ok(ts.camera.has(key), `types.ts camera 缺 ${key}`);
+    assert.ok(!ts.camera.has("?" + key), `types.ts camera.${key} 不应可选（序列化恒输出）`);
+  }
+});

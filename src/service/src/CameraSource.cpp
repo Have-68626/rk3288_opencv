@@ -1,4 +1,5 @@
 #include "vf_service/CameraSource.h"
+#include "vf_service/ICameraEnumerator.h"
 #include "vf_service/Platform.h"
 
 #ifdef _WIN32
@@ -30,8 +31,12 @@ std::unique_ptr<ICameraSource> createCameraSource() {
     return std::make_unique<MfCamera>();
 }
 
+std::unique_ptr<ICameraEnumerator> createCameraEnumerator() {
+    return std::make_unique<MfCamera>();
+}
+
 std::vector<CameraDevice> enumerateCameraDevices() {
-    return MfCamera::enumerateDevices();
+    return MfCamera::enumerateDevicesStatic();
 }
 
 #else
@@ -158,10 +163,68 @@ void appendFormats(int fd, std::vector<CameraFormat>& out) {
                std::make_move_iterator(formats.end()));
 }
 
+// V4L2 枚举主实现：createCameraEnumerator()/enumerateCameraDevices() 共用。
+std::vector<CameraDevice> enumerateV4l2Devices() {
+    std::vector<CameraDevice> devices;
+    for (int i = 0; i < 64; ++i) {
+        const std::filesystem::path path = "/dev/video" + std::to_string(i);
+        // 采集驱动多数要求 O_RDWR；仅枚举时若权限不足再回退 O_RDONLY。
+        // ScopedFd 保证每个节点在继续前关闭。
+        vf_core::ScopedFd fd = vf_core::ScopedFd::open(
+            path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (!fd) {
+            fd = vf_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        }
+        if (!fd) {
+            const int savedErrno = errno;
+            // /dev/video0..63 中不存在的节点是常态，不打印告警避免刷屏。
+            if (savedErrno != ENOENT) {
+                vflog::logWarn("CameraSource", __func__,
+                               "skip " + path.string() + " open failed errno=" + std::to_string(savedErrno));
+            }
+            continue;
+        }
+
+        v4l2_capability capability{};
+        if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) {
+            const int savedErrno = errno;
+            if (savedErrno != ENOENT) {
+                vflog::logWarn("CameraSource", __func__,
+                               "skip " + path.string() + " QUERYCAP failed errno=" + std::to_string(savedErrno));
+            }
+            continue;
+        }
+        // 声明了 DEVICE_CAPS 时以 device_caps 为准（顶层 capabilities 可能是全能力合集）；
+        // 纯元数据节点只声明 META_CAPTURE、不含 VIDEO_CAPTURE，随此判据一并排除。
+        const std::uint32_t caps =
+            (capability.capabilities & V4L2_CAP_DEVICE_CAPS) ? capability.device_caps : capability.capabilities;
+        if ((caps & V4L2_CAP_VIDEO_CAPTURE) == 0) continue;
+
+        CameraDevice device;
+        device.deviceId = platform::wideFromUtf8(path.string());
+        const char* card = reinterpret_cast<const char*>(capability.card);
+        std::size_t cardLen = 0;
+        while (cardLen < sizeof(capability.card) && card[cardLen] != '\0') ++cardLen;
+        const std::string display = cardLen > 0 ? std::string(card, cardLen) : path.string();
+        device.name = platform::wideFromUtf8(display);
+        appendFormats(fd.get(), device.formats);
+        // 无法枚举出任何“尺寸+fps”的节点不加入列表：宁可少列，也不伪造 0x0 或 30fps。
+        if (device.formats.empty()) {
+            vflog::logWarn("CameraSource", __func__,
+                           "skip " + path.string() + " no enumerable size/fps");
+            continue;
+        }
+        devices.push_back(std::move(device));
+    }
+    return devices;
+}
+
 #if VF_SERVICE_HAS_OPENCV
 // Linux/Android：OpenCV VideoCapture 的 V4L2 后端。只实现 ICameraSource 的最小语义。
-class OpenCvV4l2Camera : public ICameraSource {
+class OpenCvV4l2Camera : public ICameraSource, public ICameraEnumerator {
 public:
+    std::vector<CameraDevice> enumerateDevices() const override { return enumerateV4l2Devices(); }
+
     CameraOpenResult open(const std::wstring& deviceId, int width, int height, int fps) override {
         close();
         CameraOpenResult r;
@@ -235,83 +298,43 @@ private:
 };
 #endif  // VF_SERVICE_HAS_OPENCV
 
+// 无 OpenCV 构建：显式失败的桩，避免帧管线解引用空指针。
+class NullCamera final : public ICameraSource, public ICameraEnumerator {
+public:
+    std::vector<CameraDevice> enumerateDevices() const override { return {}; }
+
+    CameraOpenResult open(const std::wstring&, int, int, int) override {
+        return {false, ErrorCategory::BackendFailure, "no_camera_backend", "本次构建未启用 OpenCV 视频后端"};
+    }
+    void close() override {}
+    CameraOpenResult readFrameBgr(cv::Mat&, std::uint64_t&) override {
+        return {false, ErrorCategory::BackendFailure, "no_camera_backend", "本次构建未启用 OpenCV 视频后端"};
+    }
+    bool isOpen() const override { return false; }
+    CameraDevice currentDevice() const override { return {}; }
+    CameraFormat currentFormat() const override { return {}; }
+};
+
 }  // namespace
 
 std::unique_ptr<ICameraSource> createCameraSource() {
 #if VF_SERVICE_HAS_OPENCV
     return std::make_unique<OpenCvV4l2Camera>();
 #else
-    // 无 OpenCV 构建：返回显式失败的桩，避免 FramePipeline 解引用空指针。
-    class NullCamera final : public ICameraSource {
-    public:
-        CameraOpenResult open(const std::wstring&, int, int, int) override {
-            return {false, ErrorCategory::BackendFailure, "no_camera_backend", "本次构建未启用 OpenCV 视频后端"};
-        }
-        void close() override {}
-        CameraOpenResult readFrameBgr(cv::Mat&, std::uint64_t&) override {
-            return {false, ErrorCategory::BackendFailure, "no_camera_backend", "本次构建未启用 OpenCV 视频后端"};
-        }
-        bool isOpen() const override { return false; }
-        CameraDevice currentDevice() const override { return {}; }
-        CameraFormat currentFormat() const override { return {}; }
-    };
+    return std::make_unique<NullCamera>();
+#endif
+}
+
+std::unique_ptr<ICameraEnumerator> createCameraEnumerator() {
+#if VF_SERVICE_HAS_OPENCV
+    return std::make_unique<OpenCvV4l2Camera>();
+#else
     return std::make_unique<NullCamera>();
 #endif
 }
 
 std::vector<CameraDevice> enumerateCameraDevices() {
-    std::vector<CameraDevice> devices;
-    for (int i = 0; i < 64; ++i) {
-        const std::filesystem::path path = "/dev/video" + std::to_string(i);
-        // 采集驱动多数要求 O_RDWR；仅枚举时若权限不足再回退 O_RDONLY。
-        // ScopedFd 保证每个节点在继续前关闭。
-        vf_core::ScopedFd fd = vf_core::ScopedFd::open(
-            path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
-        if (!fd) {
-            fd = vf_core::ScopedFd::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        }
-        if (!fd) {
-            const int savedErrno = errno;
-            // /dev/video0..63 中不存在的节点是常态，不打印告警避免刷屏。
-            if (savedErrno != ENOENT) {
-                vflog::logWarn("CameraSource", __func__,
-                               "skip " + path.string() + " open failed errno=" + std::to_string(savedErrno));
-            }
-            continue;
-        }
-
-        v4l2_capability capability{};
-        if (xioctl(fd.get(), VIDIOC_QUERYCAP, &capability) != 0) {
-            const int savedErrno = errno;
-            if (savedErrno != ENOENT) {
-                vflog::logWarn("CameraSource", __func__,
-                               "skip " + path.string() + " QUERYCAP failed errno=" + std::to_string(savedErrno));
-            }
-            continue;
-        }
-        // 声明了 DEVICE_CAPS 时以 device_caps 为准（顶层 capabilities 可能是全能力合集）；
-        // 纯元数据节点只声明 META_CAPTURE、不含 VIDEO_CAPTURE，随此判据一并排除。
-        const std::uint32_t caps =
-            (capability.capabilities & V4L2_CAP_DEVICE_CAPS) ? capability.device_caps : capability.capabilities;
-        if ((caps & V4L2_CAP_VIDEO_CAPTURE) == 0) continue;
-
-        CameraDevice device;
-        device.deviceId = platform::wideFromUtf8(path.string());
-        const char* card = reinterpret_cast<const char*>(capability.card);
-        std::size_t cardLen = 0;
-        while (cardLen < sizeof(capability.card) && card[cardLen] != '\0') ++cardLen;
-        const std::string display = cardLen > 0 ? std::string(card, cardLen) : path.string();
-        device.name = platform::wideFromUtf8(display);
-        appendFormats(fd.get(), device.formats);
-        // 无法枚举出任何“尺寸+fps”的节点不加入列表：宁可少列，也不伪造 0x0 或 30fps。
-        if (device.formats.empty()) {
-            vflog::logWarn("CameraSource", __func__,
-                           "skip " + path.string() + " no enumerable size/fps");
-            continue;
-        }
-        devices.push_back(std::move(device));
-    }
-    return devices;
+    return createCameraEnumerator()->enumerateDevices();
 }
 
 #endif  // _WIN32

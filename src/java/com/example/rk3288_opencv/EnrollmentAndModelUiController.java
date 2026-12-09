@@ -1216,6 +1216,9 @@ final class EnrollmentAndModelUiController {
                         // A15：孤儿模板旁置入口（逐个二次确认；只旁置、不删除）。
                         .setNeutralButton(getString(R.string.ui_orphan_templates_entry),
                                 (d, w) -> showOrphanTemplateRecovery(repo))
+                        // M4-3b：人员重命名入口（模板与显示名按新 AAD 重加密迁移）。
+                        .setPositiveButton("重命名人员…",
+                                (d, w) -> showRenamePersonPicker(entries, repo, names))
                         .setNegativeButton("关闭", null);
                 if (skipped > 0) {
                     TextView warning = new TextView(activity());
@@ -1401,6 +1404,99 @@ final class EnrollmentAndModelUiController {
                     Toast.makeText(activity(), "已删除本地模板，但运行中图库未更新", Toast.LENGTH_LONG).show();
                 } else {
                     Toast.makeText(activity(), "已删除：" + userId, Toast.LENGTH_SHORT).show();
+                }
+                refreshModelManagementStatus();
+            });
+        });
+    }
+
+    /**
+     * 人员重命名入口（M4-3b）：先选择目标人员，再输入新 userId。
+     *
+     * <p>加密模板与显示名的 AAD 都绑定 userId，故真正的迁移由仓库层
+     * {@link AndroidEnrollmentRepository#renameUserId} 与 {@link PersonDisplayNameStore#rename}
+     * 完成（解密后按新 AAD 重加密、校验、回滚）；UI 只做输入校验与结果上报。
+     */
+    private void showRenamePersonPicker(@NonNull final List<AndroidEnrollmentRepository.Entry> entries,
+            final AndroidEnrollmentRepository repo, final PersonDisplayNameStore names) {
+        if (entries.isEmpty()) {
+            Toast.makeText(activity(), "没有可重命名的人员", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            AndroidEnrollmentRepository.Entry e = entries.get(i);
+            String name = names.get(e.userId);
+            items[i] = name.equals(e.userId) ? e.userId : (name + "（" + e.userId + "）");
+        }
+        new AlertDialog.Builder(activity())
+                .setTitle("选择要重命名的人员")
+                .setItems(items, (d, which) -> promptRenamePerson(entries.get(which), repo, names))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 重命名输入校验：非空、不得与旧 id 相同；其余交由仓库层判定（目标冲突等）。 */
+    private void promptRenamePerson(@NonNull final AndroidEnrollmentRepository.Entry entry,
+            final AndroidEnrollmentRepository repo, final PersonDisplayNameStore names) {
+        final EditText input = new EditText(activity());
+        input.setHint("新的 userId");
+        input.setText(entry.userId);
+        input.setSelection(input.getText().length());
+        new AlertDialog.Builder(activity())
+                .setTitle("重命名人员")
+                .setMessage("将把「" + names.get(entry.userId) + "」的加密模板与显示名迁移到新 userId。\n"
+                        + "加密模板会按新身份重新加密并回读校验，任一步失败都会完整回滚；"
+                        + "这不是文件改名。")
+                .setView(input)
+                .setPositiveButton("确认重命名", (d, w) -> {
+                    final String newId = input.getText().toString().trim();
+                    if (newId.isEmpty()) {
+                        Toast.makeText(activity(), "新 userId 不能为空", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (newId.equals(entry.userId)) {
+                        Toast.makeText(activity(), "新旧 userId 相同", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    renamePerson(entry.userId, newId, repo, names);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 后台执行重命名：模板 AAD 迁移 → 显示名 AAD 迁移 → 原子重建运行中图库；失败如实上报。 */
+    private void renamePerson(@NonNull final String oldUserId, @NonNull final String newUserId,
+            AndroidEnrollmentRepository repo, PersonDisplayNameStore names) {
+        submitIo("FacePersonRename", () -> {
+            AndroidEnrollmentRepository.Result result = repo.renameUserId(oldUserId, newUserId);
+            boolean nameMigrated = false;
+            boolean galleryOk = false;
+            if (result.isOk()) {
+                try {
+                    nameMigrated = names.rename(oldUserId, newUserId);
+                } catch (Exception t) {
+                    // 显示名迁移失败不改变模板重命名结果（模板已重加密提交），仅记录并降级显示。
+                    AppLog.w("MainActivity", "renamePerson", "显示名迁移异常（模板已迁移）: " + t);
+                }
+                galleryOk = refreshGalleryFromRepository();
+            }
+            final AndroidEnrollmentRepository.Result r = result;
+            final boolean nameOk = nameMigrated;
+            final boolean gOk = galleryOk;
+            runOnUiThread(() -> {
+                if (!r.isOk()) {
+                    Toast.makeText(activity(), "重命名失败（" + r.status + "）：" + r.message,
+                            Toast.LENGTH_LONG).show();
+                } else if (!gOk) {
+                    Toast.makeText(activity(), "已重命名，但运行中图库未更新", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(activity(), "已重命名：" + oldUserId + " → " + newUserId,
+                            Toast.LENGTH_SHORT).show();
+                }
+                if (r.isOk() && !nameOk) {
+                    AppLog.w("MainActivity", "renamePerson",
+                            "显示名迁移未确认成功（可降级为 personId）");
                 }
                 refreshModelManagementStatus();
             });

@@ -20,6 +20,7 @@ export type ServerFormModel = Omit<ServerSettingsDoc, 'schemaVersion' | '_error'
 // 用途：文档健全性判据（见 isSettingsDocComplete）。
 export const SETTINGS_SECTIONS = [
   'camera',
+  'source',
   'recognition',
   'inference',
   'dnn',
@@ -82,6 +83,17 @@ export function buildServerFormModelFromDoc(doc: ServerSettingsDoc): {
         width: Number(doc.camera?.width ?? 640),
         height: Number(doc.camera?.height ?? 480),
         fps: Number(doc.camera?.fps ?? 30),
+        // M4-2a：翻转状态随文档往返（缺键兜底 false，与后端默认同值）。
+        flipX: !!doc.camera?.flipX,
+        flipY: !!doc.camera?.flipY,
+      },
+      source: {
+        // 后端对未知 type 归一为 camera；前端兜底同为 camera，保持「未配置 = 相机」兼容语义。
+        type: (doc.source?.type ?? 'camera') as ServerFormModel['source']['type'],
+        uri: String(doc.source?.uri ?? ''),
+        loop: !!doc.source?.loop,
+        readTimeoutMs: Number(doc.source?.readTimeoutMs ?? 3000),
+        reconnectMs: Number(doc.source?.reconnectMs ?? 1000),
       },
       recognition: {
         cascadePath: String(doc.recognition?.cascadePath ?? ''),

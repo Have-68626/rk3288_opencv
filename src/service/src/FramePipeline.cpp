@@ -3,7 +3,11 @@
 #include "vf_service/RuntimeSnapshotInternal.h"
 
 #include "vf_service/DnnSsdFaceDetector.h"
+#include "vf_service/ICameraEnumerator.h"
+#include "vf_service/ImageSequenceSource.h"
 #include "vf_service/OverlayRenderer.h"
+#include "vf_service/RtspStreamSource.h"
+#include "vf_service/VideoFileSource.h"
 #include "vf_service/EventLogger.h"
 #include "vf_service/FrameProcessor.h"
 #include "vf_service/SideEffectSink.h"
@@ -34,6 +38,48 @@ struct PublicationScope {
 long long steadyNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// M4-1b：SourceConfig → 帧源类型 / 规格 / 实例。type 已在配置解析层归一，这里再兜底一次。
+FrameSourceType frameSourceTypeFromConfig(const std::string& raw) {
+    const std::string type = asciiLower(raw);
+    if (type == "video") return FrameSourceType::VideoFile;
+    if (type == "images") return FrameSourceType::ImageSequence;
+    if (type == "rtsp") return FrameSourceType::RtspStream;
+    return FrameSourceType::Camera;
+}
+
+FrameSourceSpec frameSourceSpecFromConfig(const SourceConfig& sc, const CameraConfig& cam) {
+    FrameSourceSpec spec;
+    spec.type = frameSourceTypeFromConfig(sc.type);
+    spec.uri = sc.uri;
+    spec.width = cam.width;
+    spec.height = cam.height;
+    spec.fps = cam.fps;
+    spec.loop = sc.loop;
+    return spec;
+}
+
+std::unique_ptr<IFrameSource> createFrameSourceFromConfig(const SourceConfig& sc, const CameraConfig& cam) {
+    switch (frameSourceTypeFromConfig(sc.type)) {
+    case FrameSourceType::VideoFile:
+        return std::make_unique<VideoFileSource>();
+    case FrameSourceType::ImageSequence:
+        return std::make_unique<ImageSequenceSource>();
+    case FrameSourceType::RtspStream: {
+        RtspStreamSettings settings;
+        settings.readTimeoutMs = sc.readTimeoutMs;
+        settings.reconnectMinMs = sc.reconnectMs;
+        // 配置只暴露基准间隔：上限按 16 倍收敛，并夹在 [基准, 60s]。
+        const long long maxMs = std::min<long long>(
+            std::max<long long>(static_cast<long long>(sc.reconnectMs) * 16, sc.reconnectMs), 60000);
+        settings.reconnectMaxMs = static_cast<int>(maxMs);
+        return std::make_unique<RtspStreamSource>(settings);
+    }
+    case FrameSourceType::Camera:
+    default:
+        return createCameraSource();
+    }
 }
 }
 
@@ -79,9 +125,23 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
     {
         std::lock_guard<std::mutex> lock(mu_);
         cfg_ = cfg;
+        sourceSpec_ = frameSourceSpecFromConfig(cfg.source, cfg.camera);
+        // M4-2a：启动即应用持久化翻转初值（旧配置缺键为 false，零行为变化）。
+        flipX_ = cfg.camera.flipX;
+        flipY_ = cfg.camera.flipY;
     }
-    camera_ = createCameraSource();
-    devices_ = enumerateCameraDevices();
+    // M4-1b：非 camera 源启动时跳过物理设备枚举/打开；由 initialize 末尾直接拉起采集线程。
+    const bool cameraSource = sourceSpec_.type == FrameSourceType::Camera;
+    if (cameraSource) {
+        camera_ = createCameraSource();
+        devices_ = createCameraEnumerator()->enumerateDevices();
+    } else {
+        camera_ = createFrameSourceFromConfig(cfg.source, cfg.camera);
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            devices_.clear();
+        }
+    }
 
     // 日志初始化（保留）
     if (!logger_.open(cfg.log.logDir, cfg.log.maxFileBytes, cfg.log.maxRollFiles)) {
@@ -140,6 +200,14 @@ bool FramePipeline::initialize(const AppConfig& cfg) {
 
     running_ = true;
     processThread_ = std::thread(&FramePipeline::processLoop, this);
+    if (!cameraSource) {
+        {
+            std::lock_guard<std::mutex> lock(cameraSignalMu_);
+            cameraSignal_ = 0;
+        }
+        cameraRunning_ = true;
+        captureThread_ = std::thread(&FramePipeline::captureLoop, this);
+    }
     return true;
 }
 
@@ -149,7 +217,18 @@ void FramePipeline::shutdown() {
     requestStopCamera();
     frameCv_.notify_all();
 
-    if (captureThread_.joinable()) captureThread_.join();
+    if (captureThread_.joinable()) {
+        bool rtspSource = false;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            rtspSource = sourceSpec_.type == FrameSourceType::RtspStream;
+        }
+        // RTSP 源可能阻塞在读帧等待里（最长 readTimeoutMs）；先 close 唤醒再 join，避免关停被拖住。
+        // 视频/图片序列的读取有界且 close 与并发 read 存在后端限制，仍保持先 join 再 close。
+        if (rtspSource && camera_) camera_->close();
+        captureThread_.join();
+        if (!rtspSource && camera_) camera_->close();
+    }
     if (processThread_.joinable()) processThread_.join();
     logger_.close();
 }
@@ -166,8 +245,14 @@ std::vector<CameraFormat> FramePipeline::formatsForDeviceIndex(int index) const 
 
 bool FramePipeline::startCameraByIndex(int deviceIndex, int formatIndex) {
     std::lock_guard<std::mutex> lifecycleLock(lifecycleMu_);
-    if (deviceIndex < 0) return false;
+    bool cameraSource = true;
     {
+        std::lock_guard<std::mutex> lock(mu_);
+        cameraSource = sourceSpec_.type == FrameSourceType::Camera;
+    }
+    // 物理相机需要设备索引与格式；图片序列/视频文件等通用源不依赖设备枚举。
+    if (cameraSource) {
+        if (deviceIndex < 0) return false;
         std::lock_guard<std::mutex> lock(mu_);
         if (deviceIndex >= static_cast<int>(devices_.size())) return false;
         activeDeviceIndex_ = deviceIndex;
@@ -181,11 +266,25 @@ bool FramePipeline::startCameraByIndex(int deviceIndex, int formatIndex) {
         }
         activeCameraNameUtf8_ = utf8FromWide(devices_[static_cast<size_t>(deviceIndex)].name);
         activeCameraIdUtf8_ = utf8FromWide(devices_[static_cast<size_t>(deviceIndex)].deviceId);
+    } else {
+        // 非相机源：清空物理设备索引，避免后续相机路径误用陈旧设备。
+        std::lock_guard<std::mutex> lock(mu_);
+        activeDeviceIndex_ = -1;
+        activeFormatIndex_ = -1;
+        activeCameraNameUtf8_ = utf8FromWide(sourceSpec_.uri);
+        activeCameraIdUtf8_ = activeCameraNameUtf8_;
     }
 
     requestStopCamera();
+    // RTSP 源先 close 唤醒可能阻塞的读帧等待；相机/视频/图片序列仍先 join 再 close。
+    bool rtspSource = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        rtspSource = sourceSpec_.type == FrameSourceType::RtspStream;
+    }
+    if (rtspSource && camera_) camera_->close();
     if (captureThread_.joinable()) captureThread_.join();
-    camera_->close();
+    if (!rtspSource && camera_) camera_->close();
 
     {
         std::lock_guard<std::mutex> lock(cameraSignalMu_);
@@ -218,22 +317,29 @@ void FramePipeline::stopCameraLocked() {
 }
 
 CameraOpenResult FramePipeline::openOnce() {
-    CameraDevice dev;
-    CameraFormat fmt;
+    FrameSourceSpec spec;
     {
         std::lock_guard<std::mutex> lock(mu_);
-        if (activeDeviceIndex_ < 0 || static_cast<std::size_t>(activeDeviceIndex_) >= devices_.size()) {
-            CameraOpenResult r;
-            r.ok = false;
-            r.category = ErrorCategory::BackendFailure;
-            r.code = "no_device";
-            r.message = "没有活动摄像头设备";
-            return r;
+        spec = sourceSpec_;
+        if (spec.type == FrameSourceType::Camera) {
+            if (activeDeviceIndex_ < 0 || static_cast<std::size_t>(activeDeviceIndex_) >= devices_.size()) {
+                CameraOpenResult r;
+                r.ok = false;
+                r.category = ErrorCategory::BackendFailure;
+                r.code = "no_device";
+                r.message = "没有活动摄像头设备";
+                return r;
+            }
+            spec.uri = devices_[static_cast<std::size_t>(activeDeviceIndex_)].deviceId;
+            spec.width = desiredFormat_.width;
+            spec.height = desiredFormat_.height;
+            spec.fps = desiredFormat_.fps;
         }
-        dev = devices_[static_cast<std::size_t>(activeDeviceIndex_)];
-        fmt = desiredFormat_;
     }
-    return camera_->open(dev.deviceId, fmt.width, fmt.height, fmt.fps);
+    if (!camera_) return CameraOpenResult{false, ErrorCategory::BackendFailure, "no_source", "帧源未装配"};
+    SourceOpenResult r;
+    camera_->open(spec, r);
+    return r;
 }
 
 void FramePipeline::setFlip(bool flipX, bool flipY) {
@@ -315,13 +421,78 @@ void FramePipeline::switchCamera(const AppConfig& cfg) {
     }
 }
 
-void FramePipeline::setCameraForTest(std::unique_ptr<ICameraSource> cam) {
+void FramePipeline::switchFrameSource(const SourceConfig& source) {
+    std::lock_guard<std::mutex> lifecycleLock(lifecycleMu_);
+    if (!running_) return;  // 未装配的管线没有采集线程可切换
+
+    bool oldRtsp = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        oldRtsp = sourceSpec_.type == FrameSourceType::RtspStream;
+    }
+    requestStopCamera();
+    // RTSP 读帧可能阻塞在 readTimeoutMs 内：先 close 唤醒再 join；其余源先 join 再 close。
+    if (oldRtsp && camera_) camera_->close();
+    if (captureThread_.joinable()) captureThread_.join();
+    if (!oldRtsp && camera_) camera_->close();
+
+    CameraConfig cameraCfg;
+    FrameSourceSpec newSpec;
+    bool cameraSource = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        cfg_.source = source;
+        cameraCfg = cfg_.camera;
+        sourceSpec_ = frameSourceSpecFromConfig(source, cameraCfg);
+        newSpec = sourceSpec_;
+        cameraSource = newSpec.type == FrameSourceType::Camera;
+        activeDeviceIndex_ = -1;
+        activeFormatIndex_ = -1;
+        desiredFormat_ = CameraFormat{};
+        if (cameraSource) {
+            activeCameraNameUtf8_.clear();
+            activeCameraIdUtf8_.clear();
+        } else {
+            devices_.clear();
+            activeCameraNameUtf8_ = utf8FromWide(newSpec.uri);
+            activeCameraIdUtf8_ = activeCameraNameUtf8_;
+        }
+    }
+
+    if (cameraSource) {
+        camera_ = createCameraSource();
+        devices_ = createCameraEnumerator()->enumerateDevices();
+        // 相机采集由调用方 ensureCameraRunning → applyCameraSettings 启动（保留失败回滚语义）。
+        std::lock_guard<std::mutex> lock(renderMu_);
+        render_.status = "帧源已切换为 camera，等待相机应用";
+        return;
+    }
+
+    camera_ = createFrameSourceFromConfig(source, cameraCfg);
+    {
+        std::lock_guard<std::mutex> lock(cameraSignalMu_);
+        cameraSignal_ = 0;
+    }
+    cameraRunning_ = true;
+    captureThread_ = std::thread(&FramePipeline::captureLoop, this);
+    {
+        std::lock_guard<std::mutex> lock(renderMu_);
+        render_.status = "帧源已切换";
+    }
+}
+
+void FramePipeline::setCameraForTest(std::unique_ptr<IFrameSource> cam) {
     camera_ = std::move(cam);
 }
 
 void FramePipeline::setDevicesForTest(std::vector<CameraDevice> devs) {
     std::lock_guard<std::mutex> lock(mu_);
     devices_ = std::move(devs);
+}
+
+void FramePipeline::setFrameSourceSpecForTest(const FrameSourceSpec& spec) {
+    std::lock_guard<std::mutex> lock(mu_);
+    sourceSpec_ = spec;
 }
 
 void FramePipeline::setRecognizerForTest(std::shared_ptr<IRecognizer> rec) {
@@ -406,6 +577,50 @@ void FramePipeline::requestClearDb() {
     // 与运行时提交排序，不能在切换的作废窗口中把旧清库请求带给新库。
     std::lock_guard<std::mutex> lock(mu_);
     clearDbRequested_ = true;
+}
+
+PersonMutationResult FramePipeline::removePerson(const std::string& personId) {
+    std::lock_guard<std::mutex> dbLock(databaseMutationMu_);
+    const auto rt = runtimeSnapshot();
+    if (!rt || !rt->recognizer) return PersonMutationResult::Failed;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        // 命中在途注册：取消并递增代次，防止旧命令回写已删除人员。
+        if (enrollRequested_ && enrollPersonId_ == personId) {
+            enrollRequested_ = false;
+            ++enrollEpoch_;
+        }
+    }
+    const auto result = rt->recognizer->removePerson(personId);
+    if (result == PersonMutationResult::Ok && !rt->recognizer->saveDb()) {
+        return PersonMutationResult::Failed;
+    }
+    return result;
+}
+
+PersonMutationResult FramePipeline::renamePerson(const std::string& oldPersonId, const std::string& newPersonId) {
+    std::lock_guard<std::mutex> dbLock(databaseMutationMu_);
+    const auto rt = runtimeSnapshot();
+    if (!rt || !rt->recognizer) return PersonMutationResult::Failed;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (enrollRequested_ && enrollPersonId_ == oldPersonId) {
+            enrollRequested_ = false;
+            ++enrollEpoch_;
+        }
+    }
+    const auto result = rt->recognizer->renamePerson(oldPersonId, newPersonId);
+    if (result == PersonMutationResult::Ok && !rt->recognizer->saveDb()) {
+        return PersonMutationResult::Failed;
+    }
+    return result;
+}
+
+std::vector<PersonSummary> FramePipeline::listPersons() const {
+    std::lock_guard<std::mutex> dbLock(databaseMutationMu_);
+    const auto rt = runtimeSnapshot();
+    if (!rt || !rt->recognizer) return {};
+    return rt->recognizer->listPersonSummaries();
 }
 
 void FramePipeline::injectFrameForTest(const cv::Mat& bgr) {
@@ -511,19 +726,15 @@ void FramePipeline::openPrivacySettings() const {
 }
 
 void FramePipeline::captureLoop() {
-    int deviceIndex = -1;
     bool flipX = false;
     bool flipY = false;
-    CameraDevice d;
-    CameraFormat f;
+    bool cameraSource = true;
 
     {
         std::lock_guard<std::mutex> lock(mu_);
-        deviceIndex = activeDeviceIndex_;
         flipX = flipX_;
         flipY = flipY_;
-        d = devices_[static_cast<size_t>(deviceIndex)];
-        f = desiredFormat_;
+        cameraSource = sourceSpec_.type == FrameSourceType::Camera;
     }
 
     lastPrivacyDenied_ = false;
@@ -554,7 +765,8 @@ void FramePipeline::captureLoop() {
         logger_.append(le);
         {
             std::lock_guard<std::mutex> lock(renderMu_);
-            render_.status = "摄像头打开失败: " + openRes.code + " " + openRes.message;
+            render_.status = std::string(cameraSource ? "摄像头打开失败: " : "帧源打开失败: ") +
+                             openRes.code + " " + openRes.message;
         }
         cameraRunning_ = false;
         return;
@@ -562,7 +774,7 @@ void FramePipeline::captureLoop() {
 
     {
         std::lock_guard<std::mutex> lock(renderMu_);
-        render_.status = "摄像头已打开";
+        render_.status = cameraSource ? "摄像头已打开" : "帧源已打开";
     }
     {
         std::lock_guard<std::mutex> lock(cameraSignalMu_);
@@ -575,12 +787,41 @@ void FramePipeline::captureLoop() {
     while (running_ && cameraRunning_) {
         cv::Mat bgr;
         std::uint64_t ts = 0;
-        const auto rr = camera_->readFrameBgr(bgr, ts);
-        if (!rr.ok) {
-            lastPrivacyDenied_ = (rr.category == ErrorCategory::PrivacyDenied);
+        FrameReadStatus st;
+        bool got = false;
+        if (camera_) {
+            got = camera_->readFrameBgr(bgr, ts, st);
+        } else {
+            st.kind = FrameReadStatusKind::Error;
+            st.category = ErrorCategory::BackendFailure;
+            st.code = "no_source";
+            st.message = "帧源未装配";
+        }
+        if (!got) {
+            // 非循环视频/图片序列的正常终点：停止采集而不是按后端故障重试。
+            if (st.kind == FrameReadStatusKind::EndOfStream) {
+                {
+                    std::lock_guard<std::mutex> lock(renderMu_);
+                    render_.status = "帧源已播放完毕";
+                }
+                cameraRunning_ = false;
+                break;
+            }
+            // M4-1b：RTSP 读帧超时由源内部看门狗产生，不累计失败、不触发外层重连；
+            // 源自身在后台按指数退避重连，恢复后下一轮读取即可拿到新帧。
+            if (st.kind == FrameReadStatusKind::Timeout) {
+                {
+                    std::lock_guard<std::mutex> lock(renderMu_);
+                    render_.status = st.message.empty() ? "帧源读取超时，等待重连"
+                                                        : st.message;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
+            lastPrivacyDenied_ = (st.category == ErrorCategory::PrivacyDenied);
             {
                 std::lock_guard<std::mutex> lock(renderMu_);
-                render_.status = "采集失败: " + rr.code + " " + rr.message;
+                render_.status = "采集失败: " + st.code + " " + st.message;
             }
             consecutiveFail++;
             if (consecutiveFail == 1) {
@@ -591,24 +832,24 @@ void FramePipeline::captureLoop() {
                     le.cameraName = activeCameraNameUtf8_;
                     le.cameraId = activeCameraIdUtf8_;
                 }
-                le.errorCategory = rr.category;
-                le.errorCode = rr.code;
-                le.errorMessage = rr.message;
+                le.errorCategory = st.category;
+                le.errorCode = st.code;
+                le.errorMessage = st.message;
                 logger_.append(le);
             }
-            if (consecutiveFail >= 10 && rr.category == ErrorCategory::BackendFailure) {
+            if (consecutiveFail >= 10 && st.category == ErrorCategory::BackendFailure) {
+                if (!cameraSource) {
+                    // 文件/图片序列无设备可重连：连续失败即受控停止。
+                    {
+                        std::lock_guard<std::mutex> lock(renderMu_);
+                        render_.status = "帧源连续读取失败，停止采集";
+                    }
+                    cameraRunning_ = false;
+                    break;
+                }
                 camera_->close();
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                CameraDevice dev;
-                CameraFormat fmt;
-                {
-                    std::lock_guard<std::mutex> lock(mu_);
-                    if (activeDeviceIndex_ >= 0 && static_cast<size_t>(activeDeviceIndex_) < devices_.size()) {
-                        dev = devices_[static_cast<size_t>(activeDeviceIndex_)];
-                    }
-                    fmt = desiredFormat_;
-                }
-                const auto re = camera_->open(dev.deviceId, fmt.width, fmt.height, fmt.fps);
+                const auto re = openOnce();
                 if (!re.ok) {
                     FrameLogEntry le;
                     le.tsIso8601 = nowIso8601Local();
@@ -654,7 +895,7 @@ void FramePipeline::captureLoop() {
         frameCv_.notify_one();
     }
 
-    camera_->close();
+    if (camera_) camera_->close();
 }
 
 void FramePipeline::processLoop() {

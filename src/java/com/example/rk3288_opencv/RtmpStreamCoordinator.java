@@ -139,4 +139,12 @@ final class RtmpStreamCoordinator {
     }
 
     // ==================== 推流（RTMP）结束 ====================
+
+    /**
+     * M4-5：相机 RTMP 输入活跃即视为「带框叠加帧消费端」活跃。
+     * 隐藏预览只停本机 Surface/Bitmap 渲染，不影响 nativeGetRtmpFrame 的独立消费。
+     */
+    boolean isRtmpOverlayConsumerActive() {
+        return rtmpCameraInput != null;
+    }
 }

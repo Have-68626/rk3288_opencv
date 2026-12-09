@@ -1,6 +1,18 @@
 #include "vf_service/HttpFacesServerPath.h"
 #include "vf_service/HttpFacesServer.h"
+#include "vf_service/WinConfig.h"
 #include "vf_service/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
+
+#if defined(RK_SKIP_OPENCV) && RK_SKIP_OPENCV
+// core_unit_tests 以 RK_SKIP_OPENCV=1 构建且不提供 opencv2/objdetect.hpp。
+// persons CRUD 用例依赖的 FramePipeline.h → FaceRecognizer.h → FaceDetector.h →
+// internal/CascadeDetectorCore.h 会拉入该头，故这些用例只在非 skip-OpenCV 构建
+// （win_unit_tests）编译；本文件的其余用例保持原有零 OpenCV 依赖。
+#else
+#include "vf_service/FaceRecognizer.h"
+#include "vf_service/FramePipeline.h"
+#endif
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -12,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -530,6 +543,294 @@ std::unique_ptr<vf_service::WinJsonConfigStore> makeDegradedConfigStore(const st
 }
 
 }  // namespace
+
+// ── M4-2b：非回环绑定与强制 Bearer Token（规格见 docs/security/auth-model.md §3.6）──
+namespace {
+
+// 指定目标 IPv4 的原始 HTTP 交换（回环 helper 只连 127.0.0.1，绑定具体局域网 IP 时需要）。
+RawHttpResult rawHttpExchangeTo(int port, const std::string& targetIp, const std::string& request) {
+    RawHttpResult out;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return out;
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u_short>(port));
+    if (inet_pton(AF_INET, targetIp.c_str(), &a.sin_addr) != 1) {
+        closesocket(s);
+        return out;
+    }
+    if (connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+        closesocket(s);
+        return out;
+    }
+    out.connected = true;
+    (void)send(s, request.data(), static_cast<int>(request.size()), 0);
+    char buf[4096];
+    int n;
+    while ((n = recv(s, buf, static_cast<int>(sizeof(buf)), 0)) > 0) {
+        out.response.append(buf, buf + n);
+    }
+    closesocket(s);
+    const auto sp = out.response.find(' ');
+    if (sp != std::string::npos) {
+        out.status = std::atoi(out.response.c_str() + static_cast<long>(sp) + 1);
+    }
+    return out;
+}
+
+// 找本机一个非回环 IPv4（无可用网卡时返回空串，用例 GTEST_SKIP）。
+std::string findLocalNonLoopbackIpv4() {
+    char host[256] = {};
+    if (gethostname(host, static_cast<int>(sizeof(host))) != 0) return {};
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &res) != 0) return {};
+    std::string out;
+    for (addrinfo* p = res; p != nullptr; p = p->ai_next) {
+        char buf[INET_ADDRSTRLEN] = {};
+        const auto* sin = reinterpret_cast<const sockaddr_in*>(p->ai_addr);
+        if (!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf))) continue;
+        std::string ip(buf);
+        if (ip.rfind("127.", 0) == 0) continue;
+        out = ip;
+        break;
+    }
+    freeaddrinfo(res);
+    return out;
+}
+
+}  // namespace
+
+// 1) 非回环绑定且未配置 token：start() 必须拒绝，不创建监听 socket。
+TEST(HttpFacesBindSecurity, NonLoopbackWithoutTokenRefusesStart) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    EXPECT_FALSE(server.start(nullptr, nullptr, port, nullptr, "0.0.0.0"));
+    EXPECT_EQ(server.lastStartErrorCode(), "insecure_non_loopback_without_token");
+    server.stop();
+}
+
+// 2) 非回环 + token：启动成功；敏感端点无 token 仍 401，health 白名单匿名 200。
+TEST(HttpFacesBindSecurity, NonLoopbackWithTokenStillRequiresBearer) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"test-secret-token");
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(nullptr, nullptr, port, nullptr, "0.0.0.0"));
+
+    const auto settings = rawHttpExchange(port,
+        "GET /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    EXPECT_EQ(settings.status, 401) << settings.response;
+
+    const auto health = rawHttpExchange(port,
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    EXPECT_EQ(health.status, 200) << health.response;
+    server.stop();
+}
+
+// 3) 绑定具体非回环 IP：只放行回环 + 该 IP 的 Host；伪造第三方 Host → 403。
+TEST(HttpFacesBindSecurity, BoundIpRejectsUnrelatedHostHeader) {
+    const std::string bindIp = findLocalNonLoopbackIpv4();
+    if (bindIp.empty()) GTEST_SKIP() << "本机无可用非回环 IPv4";
+
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"test-secret-token");
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(nullptr, nullptr, port, nullptr, bindIp))
+        << "bindIp=" << bindIp << " lastStartError=" << server.lastStartErrorCode();
+
+    const auto forged = rawHttpExchangeTo(port, bindIp,
+        "GET /api/v1/health HTTP/1.1\r\nHost: evil.example\r\n\r\n");
+    EXPECT_EQ(forged.status, 403) << forged.response;
+
+    const auto allowed = rawHttpExchangeTo(port, bindIp,
+        "GET /api/v1/health HTTP/1.1\r\nHost: " + bindIp + ":" + std::to_string(port) + "\r\n\r\n");
+    EXPECT_EQ(allowed.status, 200) << allowed.response;
+    server.stop();
+}
+
+// 4) 默认回环绑定在无 token 时保持既有兼容行为（PUT settings 仍 200）。
+TEST(HttpFacesBindSecurity, LoopbackDefaultWithoutTokenUnchanged) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    const auto store = makeAuthConfigStore(L"bind_loopback_default");
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(nullptr, nullptr, port, store.get(), "127.0.0.1"));
+
+    const auto r = rawHttpExchange(port,
+        "PUT /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}");
+    EXPECT_EQ(r.status, 200) << r.response;
+    server.stop();
+}
+
+#if !(defined(RK_SKIP_OPENCV) && RK_SKIP_OPENCV)
+// ── M4-3a：人员图库 REST CRUD ─────────────────────────────────
+namespace {
+
+class CrudFakeRecognizer final : public vf_service::IRecognizer {
+public:
+    void add(const std::string& id, int count) {
+        std::lock_guard<std::mutex> lock(mu_);
+        persons_[id] = count;
+    }
+    std::vector<vf_service::FaceMatch> identify(const cv::Mat&) override { return {}; }
+    bool enrollFromFrame(const std::string&, const cv::Mat&, int, int&) override { return false; }
+    bool saveDb() const override { return true; }
+    void clearDb() override {
+        std::lock_guard<std::mutex> lock(mu_);
+        persons_.clear();
+    }
+    double threshold() const override { return 0.5; }
+    void setThreshold(double) override {}
+    std::vector<std::string> personIds() const override {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::vector<std::string> ids;
+        for (const auto& kv : persons_) ids.push_back(kv.first);
+        return ids;
+    }
+    vf_service::PersonMutationResult removePerson(const std::string& id) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto it = persons_.find(id);
+        if (it == persons_.end()) return vf_service::PersonMutationResult::NotFound;
+        persons_.erase(it);
+        return vf_service::PersonMutationResult::Ok;
+    }
+    vf_service::PersonMutationResult renamePerson(const std::string& oldId, const std::string& newId) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto it = persons_.find(oldId);
+        if (it == persons_.end()) return vf_service::PersonMutationResult::NotFound;
+        if (persons_.find(newId) != persons_.end()) return vf_service::PersonMutationResult::Conflict;
+        const int count = it->second;
+        persons_.erase(it);
+        persons_[newId] = count;
+        return vf_service::PersonMutationResult::Ok;
+    }
+    std::vector<vf_service::PersonSummary> listPersonSummaries() const override {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::vector<vf_service::PersonSummary> out;
+        for (const auto& kv : persons_) out.push_back({kv.first, kv.second, 1234});
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+        return out;
+    }
+
+private:
+    mutable std::mutex mu_;
+    std::map<std::string, int> persons_;
+};
+
+// 装配真实 FramePipeline（识别器用确定性桩）+ 真实 HttpFacesServer。
+struct PersonsHttpFixture {
+    vf_service::FramePipeline pipe;
+    std::shared_ptr<CrudFakeRecognizer> fake = std::make_shared<CrudFakeRecognizer>();
+    vf_service::HttpFacesServer server;
+    int port = 0;
+    bool ok = false;
+
+    PersonsHttpFixture() {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+        vf_service::AppConfig cfg;
+        cfg.model.recognition = "lbph";
+        cfg.recognition.cascadePath = "assets/lbpcascade_frontalface.xml";
+        cfg.recognition.databasePath = ".";
+        cfg.dnn.enable = false;
+        if (!pipe.initialize(cfg)) return;
+        pipe.setRecognizerForTest(fake);
+        port = findFreePort();
+        if (port == 0) return;
+        ok = server.start(&pipe, nullptr, port, nullptr);
+    }
+    ~PersonsHttpFixture() {
+        server.stop();
+        pipe.shutdown();
+    }
+};
+
+}  // namespace
+
+TEST(HttpFacesPersons, ListDeleteRenameAndConflicts) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    PersonsHttpFixture f;
+    ASSERT_TRUE(f.ok);
+    f.fake->add("alice", 2);
+    f.fake->add("bob", 1);
+
+    auto list = rawHttpExchange(f.port, "GET /api/v1/persons HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    ASSERT_EQ(list.status, 200) << list.response;
+    EXPECT_NE(list.response.find("\"personId\":\"alice\""), std::string::npos) << list.response;
+    EXPECT_NE(list.response.find("\"sampleCount\":2"), std::string::npos) << list.response;
+
+    EXPECT_EQ(rawHttpExchange(f.port, "DELETE /api/v1/persons/alice HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").status, 200);
+    EXPECT_EQ(rawHttpExchange(f.port, "DELETE /api/v1/persons/alice HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").status, 404);
+
+    const std::string renameBody = "{\"newPersonId\":\"carol\"}";
+    const std::string patchBob =
+        "PATCH /api/v1/persons/bob HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+        std::to_string(renameBody.size()) + "\r\n\r\n" + renameBody;
+    EXPECT_EQ(rawHttpExchange(f.port, patchBob).status, 200);
+
+    list = rawHttpExchange(f.port, "GET /api/v1/persons HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    EXPECT_NE(list.response.find("\"personId\":\"carol\""), std::string::npos) << list.response;
+    EXPECT_EQ(list.response.find("\"personId\":\"bob\""), std::string::npos) << list.response;
+
+    f.fake->add("alice", 1);
+    const std::string conflictBody = "{\"newPersonId\":\"alice\"}";
+    const std::string patchConflict =
+        "PATCH /api/v1/persons/carol HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+        std::to_string(conflictBody.size()) + "\r\n\r\n" + conflictBody;
+    EXPECT_EQ(rawHttpExchange(f.port, patchConflict).status, 409);
+
+    const std::string invalidBody = "{\"newPersonId\":\"bad/id\"}";
+    const std::string patchInvalid =
+        "PATCH /api/v1/persons/carol HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+        std::to_string(invalidBody.size()) + "\r\n\r\n" + invalidBody;
+    EXPECT_EQ(rawHttpExchange(f.port, patchInvalid).status, 400);
+    EXPECT_EQ(rawHttpExchange(f.port, "DELETE /api/v1/persons/a%2Fb HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").status, 400);
+}
+
+TEST(HttpFacesPersons, PatchRequiresBearerAndCsrf) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", L"test-secret-token");
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+    PersonsHttpFixture f;
+    ASSERT_TRUE(f.ok);
+    f.fake->add("bob", 1);
+    const std::string body = "{\"newPersonId\":\"carol\"}";
+    const std::string headers = "PATCH /api/v1/persons/bob HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+                                std::to_string(body.size()) + "\r\n";
+
+    EXPECT_EQ(rawHttpExchange(f.port, headers + "\r\n" + body).status, 401);
+    EXPECT_EQ(rawHttpExchange(f.port,
+        headers + "Authorization: Bearer test-secret-token\r\nOrigin: https://evil.example\r\n\r\n" + body).status,
+        403);
+    EXPECT_EQ(rawHttpExchange(f.port,
+        headers + "Authorization: Bearer test-secret-token\r\nOrigin: http://127.0.0.1:8080\r\n\r\n" + body).status,
+        200);
+}
+
+#endif  // !(RK_SKIP_OPENCV)：persons CRUD 用例需要完整 FramePipeline/OpenCV 头
 
 // exploit 证据（兼容模式）：未配置 token 时，无 Authorization 头的管理写请求先成功。
 // 修复前后均返回 200 —— 证明"未认证写可达"是真实存在的状态，并记录 auth-model.md §3.3

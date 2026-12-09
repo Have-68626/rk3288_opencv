@@ -263,6 +263,10 @@ public class RecoveryDialogBoundaryTest {
             selectedPerson = entry.userId;
             selectedRepository = selected;
         }
+        /** M4-3b：人员列表新增重命名入口；本探针的人员用例只断言列表/删除语义，故提供 no-op 桩。 */
+        protected void showRenamePersonPicker(List<AndroidEnrollmentRepository.Entry> entries,
+                AndroidEnrollmentRepository selected, PersonDisplayNameStore names) {
+        }
         protected void confirmQuarantineOrphan(String file, AndroidEnrollmentRepository selected) {
             selectedOrphan = file;
             selectedRepository = selected;

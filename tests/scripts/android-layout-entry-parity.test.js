@@ -74,6 +74,9 @@ const REQUIRED_IN_BOTH = [
   'btn_switch_model',
   'btn_manage_persons',
   'btn_resolve_swap',
+  // M4-5：后台运行/隐藏预览是跨朝向都必须可用的运行策略入口（缺失会静默跳过绑定）。
+  'switch_background_run',
+  'switch_hidden_preview',
 ]
 
 // 必须在两份布局里都存在的**状态展示面**（不是功能入口）。

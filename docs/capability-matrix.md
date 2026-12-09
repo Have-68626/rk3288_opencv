@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-07
+as_of=2026-12-09
 -->
 
 # 终端能力矩阵（Android / Windows / Linux / Web / CLI）
@@ -29,7 +29,7 @@ as_of=2026-12-07
 
 - 目标 5–7 仅在 `NOT RK_SKIP_OPENCV` 时创建（`CMakeLists.txt`）；`vf_cli` 需要 OpenCV，`--yolo-ncnn-*` / ncnn 后端需 `RK_HAVE_NCNN`，libyuv 需 `RK_HAVE_LIBYUV`。
 - 目标 2、8、9 位于 `cmake/windows.cmake`，仅当 `WIN32 AND NOT RK_SKIP_OPENCV AND RK_BUILD_WINDOWS_CAMERA_FACE_RECOGNITION`（默认 **ON**）时纳入构建。
-- 目标 3 位于 `cmake/linux.cmake`，条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND NOT CMAKE_CROSSCOMPILING`：需要宿主 OpenSSL 与 libcurl，因此 ARM 交叉构建不包含该目标。
+- 目标 3 位于 `cmake/linux.cmake`，由 `CMakeLists.txt` 以 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV` 且 `RK_BUILD_LINUX_SERVICE` 为真时纳入：原生构建需要宿主 OpenSSL 与 libcurl；ARM 交叉构建默认仍不包含，仅在显式 `-DRK_ENABLE_LINUX_SERVICE_CROSS=ON` 且工具链 sysroot 能 `find_package(OpenSSL/CURL)` 时启用（M4-2a）。
 - `core_unit_tests` 可用 `-DRK_SKIP_OPENCV=ON` 在无 OpenCV 环境构建，用于 CI；模型缺失的 INT8 结构测试走 `fileExists()` 跳过。
 
 ## 2. 交付终端
@@ -37,9 +37,10 @@ as_of=2026-12-07
 ### 2.1 Android App（现场端）
 
 - **产物 / 构建**：`app/build/outputs/apk/debug/app-debug.apk`；`gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`。默认只打 `armeabi-v7a` + `arm64-v8a`，`x86_64` 需 `-PRK_ENABLE_X86_64=true`；`splits.abi.enable=false`、`universalApk=false`。
-- **入口**：`src/cpp/native-lib.cpp` 与拆分后的 `src/cpp/jni/{engine,camera,config,preview,registry,native_face_bridge}.cpp`（`System.loadLibrary("native-lib")`，`JNINativeMethod` 注册）；Java 入口 `src/java/com/example/rk3288_opencv/MainActivity.java`，前台服务 `StatusService.java`，相机 CameraX 1.3.4。
+- **入口**：`src/cpp/native-lib.cpp` 与拆分后的 `src/cpp/jni/{engine,camera,config,preview,registry,native_face_bridge}.cpp`（`System.loadLibrary("native-lib")`，`JNINativeMethod` 注册）；Java 入口 `src/java/com/example/rk3288_opencv/MainActivity.java`，后台采集前台服务 `CameraForegroundService.java`，状态悬浮窗服务 `StatusService.java`，相机 CameraX 1.3.4。
 - **能力**：相机预览、人脸检测/识别、八样本注册会话与加密模板仓库、外部/模拟输入（`nativeConfigureExternalInput`）、运行时加速能力文本（`buildRuntimeCapabilityText`）、可选 RTMP 推流（仅当 `app/libs/ffmpeg-kit.aar` 存在）。
-- **限制**：目标机 RK3288 为 32 位 `armeabi-v7a`、Cortex-A17、2GB RAM、Android 7.1.2，**无 NPU/NNAPI**；内存峰值预算 ≤512MB；Gradle 显式传 `-DRK_ENABLE_LIBYUV=OFF`，故不启用 libyuv；**APK 默认不内置模型**（`checkApkFaceModels` 会在 APK 中出现 `assets/face_models/` 时让构建失败）；`ncnn_precision_test` 不在 Android 构建；Java source/target 11。
+- **后台与隐藏预览（M4-5，2026-12-09）**：开启「后台持续运行」后以 `camera|dataSync` 前台服务保活，Activity 退后台/熄屏不停止采集、Engine 与 RTMP；「隐藏预览」隐藏 SurfaceView/ImageView 两条预览路径、清空并遮蔽识别文字（仅保留「后台隐身运行中」），可选 `FLAG_SECURE`；RTMP 推流活跃时仍持续消费带框叠加帧。
+- **限制**：目标机 RK3288 为 32 位 `armeabi-v7a`、Cortex-A17、2GB RAM、Android 7.1.2，**无 NPU/NNAPI**；内存峰值预算 ≤512MB；Gradle 显式传 `-DRK_ENABLE_LIBYUV=OFF`，故不启用 libyuv；**APK 默认不内置模型**（`checkApkFaceModels` 会在 APK 中出现 `assets/face_models/` 时让构建失败）；`ncnn_precision_test` 不在 Android 构建；Java source/target 11。**真机退后台/熄屏持续采流与防画面泄露尚未上机复验**；服务端 `--headless` 未实现。
 - **"CPU-only" 的口径（2026-09-18 实测）**：**无 NPU/NNAPI，CPU-only 仅指推理路径**。设备另有两类可用通路（结论，不重述实测细节，见 `docs/RK3288_CONSTRAINTS.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`）：
   - **VPU 硬解码**：设备节点 `/dev/vpu-service`、`/dev/hevc-service` 均存在且权限 `crw-rw-rw-`（**免 root**，设备节点路径）；实测 1080p 约 31fps / 720p 约 55fps，解码时 `media.codec` 仅约 1% CPU。
   - **Mali GPU**：驱动自报名 `Mali-T760`（芯片实际型号 `Mali-T764 MP4`），报告 `OpenGL ES 3.2`；**OpenCL 是否存在未验证**，不得作强依赖。
@@ -50,7 +51,7 @@ as_of=2026-12-07
 - **产物 / 构建**：`build_win\Release\win_local_service.exe`（target `win_local_service`，入口 `src/service/app/win_local_service_main.cpp`）；由 `RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE`（默认 ON）门控。
 - **能力**：自有 Winsock 的 `HttpFacesServer` 提供 `/api/v1/*` REST 与 `src/service/app/webroot/` 静态托管、MJPEG/SSE 预览、相机采集与人脸识别管线（`FramePipeline`）、结果推送（`HttpFacesPoster`）、JSON 配置热重载与回滚（`WinJsonConfigStore`，按变更分类 Camera/Model/Preview/FullRestart）。
 - **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/windows-web-spa/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
-- **限制**：仅监听 `127.0.0.1`（不暴露局域网/公网）；需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
+- **限制**：默认仅监听 `127.0.0.1`（不暴露局域网/公网）；M4-2b 起 `--host` 可显式绑定非回环地址，但**必须**同时配置 `VF_SERVICE_HTTP_AUTH_TOKEN`，否则拒绝启动。需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
 - **变体**：`win_unit_tests`（+ `win_face_database_perf`）、`win_face_eval_cli`、`win_face_bench_cli`。
 
 ### 2.3 Web SPA
@@ -74,11 +75,11 @@ as_of=2026-12-07
 
 ### 2.5 Linux 本地服务（初版，2026-11-05 落地）
 
-- **产物 / 构建**：`cache/builds/linux-gcc13/bin/linux_local_service`；`cmake --preset linux` → `cmake --build --preset linux --target linux_local_service`；由 `cmake/linux.cmake` 装配，条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV AND NOT CMAKE_CROSSCOMPILING`。
+- **产物 / 构建**：`cache/builds/linux-gcc13/bin/linux_local_service`；`cmake --preset linux` → `cmake --build --preset linux --target linux_local_service`；由 `cmake/linux.cmake` 装配，原生构建条件为 `UNIX AND NOT ANDROID AND NOT APPLE AND NOT RK_SKIP_OPENCV`；交叉构建需显式 `-DRK_ENABLE_LINUX_SERVICE_CROSS=ON` 且 sysroot 探测到 OpenSSL/libcurl（M4-2a，默认关闭）。
 - **能力**：复用 Windows 服务的同一份 `HttpFacesServer` / `FramePipeline` / `FaceDatabase` 源码——REST `/api/v1/*`、MJPEG/SSE 预览、静态托管、V4L2 相机采集（`VideoCapture(CAP_V4L2)`，无设备时回退 `NullCamera`）、结果上报、配置读写与热重载。
 - **配置与密钥**：配置走 XDG（`$XDG_CONFIG_HOME/rk_wcfr/config.json`，未设置时回落 `~/.config`），沿用同一份 JSON Schema；`config.key` 与人脸库 `.key` 均以 0600 落盘，威胁模型与 AAD 语义见 `docs/security/face-db-encryption.md` §2.3。
 - **依赖**：宿主 OpenSSL（libcrypto）与 libcurl；不使用系统 `libopencv-dev`，仍按源码构建 OpenCV。
-- **限制**：只在 x86_64 原生构建并验收；ARM 交叉构建不包含该目标。真实 V4L2 摄像头、ARM 上运行与 systemd 实机部署**未验收**；冒烟只覆盖「启动 → `/api/v1/health` 200 → SIGTERM 退出码 0」，缺模型资产时健康接口报 `degraded` 属预期。
+- **限制**：x86_64 原生构建已做本地验证；ARM 交叉构建自 M4-2a 起可由 `-DRK_ENABLE_LINUX_SERVICE_CROSS=ON` 按 sysroot 依赖探测开启，但**未在 ARM 上运行验收**。真实 V4L2 摄像头、ARM 上运行与 systemd 实机部署**未验收**；冒烟只覆盖「启动 → `/api/v1/health` 200 → SIGTERM 退出码 0」，缺模型资产时健康接口报 `degraded` 属预期。
 
 ## 3. 命令行工具
 

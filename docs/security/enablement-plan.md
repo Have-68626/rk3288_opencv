@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-07
+as_of=2026-12-09
 -->
 
 # 最小启用方案（Security Enablement Plan）
@@ -32,7 +32,10 @@ as_of=2026-12-07
 ## 2. 启用建议（生产部署最小清单）
 
 1. **启用认证（唯一手动步骤）**：
-   - 在服务启动环境设置强随机值 `RK_WCFR_HTTP_AUTH_TOKEN`（建议 ≥32 字符）。
+   - 在服务启动环境设置强随机值 `VF_SERVICE_HTTP_AUTH_TOKEN`（旧名
+     `RK_WCFR_HTTP_AUTH_TOKEN` 仍可回退；建议 ≥32 字符）。
+   - **使用 `--host` 绑定非回环地址时该变量为强制前提**：为空则 `HttpFacesServer::start`
+     拒绝启动，进程非零退出（M4-2b，见 `docs/security/auth-model.md` §3.6）。
    - 说明：配置字段 `http.authToken` 未实现（已登记待 CONFIG 任务，见
      `auth-model.md` §2），token 只从环境变量读取。
 2. **验证加密与 CSRF 已生效**（无需配置）：

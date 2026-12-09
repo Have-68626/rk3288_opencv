@@ -29,8 +29,14 @@ public:
     HttpFacesServer();
     ~HttpFacesServer();
 
-    bool start(FramePipeline* pipe, EventLogger* events, int port, WinJsonConfigStore* settings);
+    // M4-2b：bindHost 默认回环；非回环（含 0.0.0.0 / ::）时必须有非空 Bearer token，
+    // 否则 start 直接返回 false（lastStartErrorCode()=="insecure_non_loopback_without_token"）。
+    bool start(FramePipeline* pipe, EventLogger* events, int port, WinJsonConfigStore* settings,
+               const std::string& bindHost = "127.0.0.1");
     void stop();
+
+    // 最近一次 start 失败原因码（空 = 无失败）；供入口决定是否非零退出与落事件。
+    std::string lastStartErrorCode() const { return lastStartErrorCode_; }
 
     // ──── 公共类型（端点注册表等外部组件可引用） ──────────────
 public:
@@ -164,6 +170,9 @@ private:
     EventLogger* events_ = nullptr;
     WinJsonConfigStore* settings_ = nullptr;
     int port_ = 0;
+    // M4-2b：监听绑定地址（小写；默认 127.0.0.1）。Host/CSRF 判定按绑定模式分派（auth-model §3.6）。
+    std::string bindHost_ = "127.0.0.1";
+    std::string lastStartErrorCode_;
 
     // Bearer token：start() 从环境变量 RK_WCFR_HTTP_AUTH_TOKEN 读取一次；空=认证未启用。
     // 不落日志/响应体（脱敏纪律，规格 §6）。

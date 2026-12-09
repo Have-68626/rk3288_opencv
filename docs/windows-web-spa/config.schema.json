@@ -25,7 +25,22 @@
         "preferredDeviceId": { "type": "string" },
         "width": { "type": "number", "minimum": 1, "maximum": 8192 },
         "height": { "type": "number", "minimum": 1, "maximum": 8192 },
-        "fps": { "type": "number", "minimum": 1, "maximum": 240 }
+        "fps": { "type": "number", "minimum": 1, "maximum": 240 },
+        "flipX": { "type": "boolean", "description": "M4-2a：水平翻转（默认 false；旧配置缺键兼容）" },
+        "flipY": { "type": "boolean", "description": "M4-2a：垂直翻转（默认 false；旧配置缺键兼容）" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "通用帧源（M4-1b）。整段可选：缺省或 type=camera 时沿用 camera 段与物理摄像头逻辑；切至 video/images/rtsp 时服务启动跳过物理设备枚举。",
+      "required": ["type", "uri", "loop", "readTimeoutMs", "reconnectMs"],
+      "properties": {
+        "type": { "type": "string", "description": "帧源类型：camera | video | rtsp | images（未知值按 camera 归一）" },
+        "uri": { "type": "string", "description": "video/images 为本地路径；rtsp 为 rtsp://、rtsps://、http:// 或 https:// 地址；可含凭据但不会写入日志" },
+        "loop": { "type": "boolean" },
+        "readTimeoutMs": { "type": "number", "minimum": 100, "maximum": 60000, "description": "rtsp 读帧等待上限；readFrameBgr 超时返回 Timeout 而不阻塞采集主循环" },
+        "reconnectMs": { "type": "number", "minimum": 50, "maximum": 60000, "description": "rtsp 断线重连基准间隔（指数退避起点，上限由实现按倍数收敛）" }
       }
     },
     "recognition": {

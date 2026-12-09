@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-07
+as_of=2026-12-09
 -->
 
 # HTTP 认证授权模型（S-SEC-B09-001）
@@ -70,7 +70,7 @@ Windows 本地服务（`win_local_service`，HttpFacesServer，Winsock）提供�
 
 边界（据此仍维持 §3.1 的最小权限口径）：
 
-- 端点仍**仅监听 127.0.0.1**，仍**只读**、无写能力、不含密钥/凭据；
+- 默认仍**仅监听 `127.0.0.1`**；显式 `--host` 非回环绑定见 §3.6（强制 Bearer Token 硬前提），
 - 新增字段**不回读被拒的那份配置**——只读 `initialize` 写入的三个内存标志，故配置不可信时它依然有效
   （这正是「独立可见通道」的含义）；
 - ⚠️ `configWarning` 是服务端原文，**可能含文件系统路径**，故本端点内容应按**本机可见**对待；
@@ -93,6 +93,9 @@ Windows 本地服务（`win_local_service`，HttpFacesServer，Winsock）提供�
 - **管理类读操作**：`GET /api/v1/models`、`GET /api/v1/settings`（含路径/配置，
   虽脱敏仍属内部信息）、`GET /api/v1/cameras`、`GET /api/faces`、
   `GET /api/v1/faces`（**当前帧**人脸快照；不含 personId 等身份字段，但暴露在场人员人脸，仍属隐私敏感）、`GET /api/v1/preview.jpg`（相机画面）。
+- **人员图库 CRUD（M4-3a）**：`GET /api/v1/persons`、`DELETE /api/v1/persons/{id}`、
+  `PATCH /api/v1/persons/{id}` —— 人员身份与图库变更，必须认证；`PATCH` 与其它写方法
+  同等经过 CSRF 校验。
 - **流式端点**（SSE / MJPEG）：`/api/faces/stream`、`/api/v1/faces/stream`、
   `/api/v1/preview.mjpeg` —— 流暴露相机画面与人脸结果，必须认证。
 - **OpenAPI 文档**：`/api/v1/openapi`、`/openapi.json` —— 管理面文档，一并纳入认证
@@ -128,10 +131,10 @@ Windows 本地服务（`win_local_service`，HttpFacesServer，Winsock）提供�
 Bearer token 只阻止"无凭据"请求，无法阻止"浏览器自动携带凭据+发起的跨站写"——
 故对写方法须独立校验请求来源。
 
-**Host 前置门禁**：认证通过后，对所有方法验证唯一的 Host 头，仅接受
-`127.0.0.1`、`localhost`、`[::1]`（大小写不敏感，可带 1–65535 的数字端口）。
-缺失、重复、非回环名称或格式非法均返回 403，不分发静态资源、API 或流。
-DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过这道门禁。
+**Host 前置门禁**：认证通过后，对所有方法验证唯一的 Host 头。默认回环绑定仅接受
+`127.0.0.1`、`localhost`、`[::1]`（大小写不敏感，可带 1–65535 的数字端口）；非回环绑定按
+§3.6 的绑定感知规则判定。缺失、重复、非法端口或不在允许集合内均返回 403，不分发静态资源、
+API 或流。DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过这道门禁。
 
 **来源判定函数**：`HttpFacesServer::csrfCheckPasses`（`src/service/src/HttpFacesServer.cpp`），
 在 Host 门禁通过后，仅对**写方法（POST/PUT/DELETE）**生效；读方法与 GET 放行。
@@ -162,6 +165,47 @@ DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过
   Origin/token（脱敏纪律 §6）。
 - 校验顺序：位于认证收口**之后**（§4 注入点同一处），先 401 后 403；未配置 token
   的兼容模式下 CSRF 校验**仍然生效**（认证与 CSRF 正交，纵深不因兼容模式而关闭）。
+
+## 3.6 非回环绑定与强制认证（M4-2b，2026-12-09 规格变更）
+
+> 本节为**已冻结条款的显式扩展**：默认回环行为（§2–§5）不变；只有显式非回环绑定才进入本规则。
+
+**默认与开关**：默认 `bindHost=127.0.0.1`，与既有回环行为逐条一致。`win_local_service --host <addr>`
+显式绑定非回环地址（含通配 `0.0.0.0` / `::`）。绑定地址只来自 CLI（配置文件 `http` 段无 host 字段），
+进程期内固定；热重载仅改端口，沿用同一 `bindHost`。
+
+**强制认证硬前提**：`bindHost` 非回环（非 `127.0.0.1` / `localhost` / `::1`）时，
+`VF_SERVICE_HTTP_AUTH_TOKEN`（回退 `RK_WCFR_HTTP_AUTH_TOKEN`）必须非空。
+
+- 为空时 `HttpFacesServer::start` **直接返回 `false`**，不创建/绑定监听 socket；
+- 写一条脱敏事件 `http_start_refused`（含 bind 地址与原因码，**绝不包含 token**）；
+- 入口进程以非零退出码结束；
+- 未配置 token 的回环兼容模式（§3.3）不受影响。
+
+**Host 权威校验（`isAllowedAuthority`）**：认证之后、CSRF 之前，覆盖所有方法，仍要求唯一 Host 头：
+
+| `bindHost` | 允许的请求 Host（大小写不敏感，可带 1–65535 数字端口） |
+|---|---|
+| 回环 `127.0.0.1` / `localhost` / `::1` | 仅回环名称（与 §3.5 现行一致） |
+| 具体非回环 IP（如 `192.168.1.5` / `2001:db8::1`） | 回环名称 + **精确等于该 bind IP** |
+| 通配 `0.0.0.0` / `::` | 任一**语法合法**的 hostname / IPv4 / `[IPv6]`；仍拒绝缺失、重复、畸形或非法端口 |
+
+**CSRF Origin 绑定感知**：写方法仍先拒绝 `Sec-Fetch-Site: cross-site`。无该头时，Origin 判定在 §3.5
+决策树上扩展：
+
+- 回环 Origin（`127.0.0.1` / `localhost` / `::1`，任意端口）恒放行（本机页面）；
+- Origin host 精确等于 `bindHost` 放行（指定 IP 下的同源页面）；
+- 通配绑定时，仅 Origin host 与本次请求 Host 相同（同源）才放行；
+- 其余 Origin 一律 403；Origin 缺失仍按 §3.5 放行（curl/API 客户端）。
+
+**残余风险（如实登记）**：非回环绑定必须有 token，故未认证的局域网访问不可达；有 token 时，
+DNS rebinding 仍可能让浏览器报告同站来源，但无 token 无法访问敏感 API/流，匿名面仅静态资源与
+`/api/v1/health`、`/api/v1/acceleration` 两个只读状态端点。通配绑定的 Host 集合因此放宽为
+「语法合法即可」，该放宽不适用于默认回环绑定。
+
+**测试契约（`tests/win/test_http_faces_server.cpp`，§5 同步登记）**：无 token 非回环启动拒绝；
+有 token 非回环启动后敏感端点仍 401、health 匿名 200；指定 IP 绑定伪造 Host 403、绑定 IP Host 通过；
+默认回环无 token 兼容行为不变。
 
 ## 4. 实现要求（最小实现）
 
@@ -204,6 +248,10 @@ DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过
 | DNS rebinding 拒绝 | 未启用认证 | 非回环 Host，即便带 same-site/same-origin 来源信号 | 所有路由 **403**，写操作无副作用 |
 | 本机 Host 保持兼容 | 未启用认证 | 回环名称、可选合法端口 | health **200** |
 | Host 非法或歧义 | 未启用认证 | 缺失、重复、非数字/越界端口、欺骗性后缀 | **403** |
+| 非回环无 token 拒绝启动（M4-2b） | 未配置 token | `start(..., bindHost="0.0.0.0")` | **false**；不创建监听 socket；事件 `http_start_refused` 不含 token |
+| 非回环有 token 强制认证（M4-2b） | token=test 值 | bind `0.0.0.0`：无 token 请求 settings / health | settings **401**；health **200** |
+| 指定 IP Host 白名单（M4-2b） | token=test 值 | bind 本机非回环 IP：Host `evil.example` / Host 绑定 IP | **403** / **200** |
+| 默认回环兼容不变（M4-2b） | 无 token | bind `127.0.0.1`：`PUT /api/v1/settings` | **200**（§3.3 残余风险不变） |
 
 ## 6. 脱敏纪律
 
@@ -219,6 +267,9 @@ DNS rebinding 可让浏览器仍报告同站来源，因此读取也必须经过
 - 验收（CSRF，SEC-07）：跨站 Origin / `Sec-Fetch-Site: cross-site` 的**已认证写请求**拒绝
   （403）；合法同源写、curl/API 客户端（无 Origin/Sec-Fetch-Site）写通过（200）；认证与
   CSRF 判定顺序为 401 先于 403，兼容模式（无 token）下 CSRF 仍生效。
+- 验收（非回环绑定，M4-2b）：无 token 非回环启动拒绝且进程非零退出；有 token 时敏感端点仍 401、
+  白名单仍匿名；指定 IP 绑定只放行回环与该 IP 的 Host；通配绑定要求唯一合法 Host；默认回环
+  无 token 兼容行为不变。
 - 回退：仅撤回本项认证 patch 即恢复原行为；**认证模型冻结后不得在不重冻结的前提下
   继续扩展**（如加角色/加配置字段）。CSRF 为独立补丁（SEC-07），可单独回退而不影响 §2-§4。
 

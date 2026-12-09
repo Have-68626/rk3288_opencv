@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-05
+as_of=2026-12-09
 -->
 
 # Android 端人员注册设计（目标 vs 已落地）
@@ -60,6 +60,7 @@ as_of=2026-12-05
 - **userId 用 hex 可逆编码而非哈希（明文档化取舍）**：为在低版本展示人员标识；若后续要求不可逆，需放弃 `list` 展示或改为单向派生，不能只改编码一处。**该取舍仍然成立**——见下一条的保护边界。
 - **显示名加密（任务 B，2026-09-16）**：显示名**不再**以明文存于 SharedPreferences，改由 `PersonDisplayNameStore` 加密存于所选显示名目录下的 `n_<sha256(personId)>.enc`（空ID默认根与非空空间目录见上表）（KeyStore AES-GCM，**独立密钥** `person_name_aes_gcm_v1` + **独立 AAD 域**，与模板文件互不可换用）。**三者各自的边界**：注册表 `face_registry_v1.dat` 只存 userId 等元数据、**不含显示名**；显示名加密存于上述目录；模板向量加密存于上表所选模板目录。⚠️ `userId` 仍是可逆编码，故**不得**宣称「人员 PII 全部加密」。
 - **显示名生命周期（任务 B）**：采集期**仅存内存**；**注册提交（`add` 落盘）成功后即加密写入**，与图库替换结果**解耦**——图库替换失败**不回滚**显示名，否则「模板已落盘但图库替换失败」的人会永久丢失显示名（A1 审计 P3-3 修正）。因此取消/失败**不会留下残留**（此前是先写 SharedPreferences 再采集，取消/失败都不清理）。旧明文键经一次性迁移清除，顺序为「加密 → **验证密文可读** → 删原值」，失败保留原值待重试。API<23 或密钥不可用时返回 `UNSUPPORTED_PLATFORM` / `KEYSTORE_ERROR`，**绝不回落明文**，UI 降级显示 personId。密钥刻意**不设** `setUserAuthenticationRequired(true)`：设了则只能在「已设置安全锁屏」的设备上生成，且锁屏变更会令其不可逆失效。
+- **人员重命名（M4-3b）**：`AndroidEnrollmentRepository.renameUserId(oldUserId, newUserId)` 在目录锁内先校验注册表枚举完整性（与 `add` 同口径）与目标不冲突，模板以旧 AAD（`sha256(oldUserId)||mv||sv`）解密后按新 AAD 重加密写入 `u_<sha256(newUserId)>.bin` 并**回读校验**，随后原子持久化更新后的 FREG2 条目，成功后才删除旧模板；任一步失败回滚新写入的孤儿密文并保留原条目/原模板，明文缓冲在 `finally` 清零。`PersonDisplayNameStore.rename` 同理按 `NAM0||sha256(personId)` 重加密显示名、回读校验后清理旧 `.enc` 与 `.bak`。**严禁对 `.bin`/`.enc` 做文件系统裸改名**——AAD 绑定旧 id，裸改名会使新身份永久无法解密。UI 入口在人员管理弹窗「重命名人员…」，成功后调用 `refreshGalleryFromRepository` 重建运行中图库。
 - **显示名文件的摘要暴露（如实记录，不做安全表演）**：显示名文件的**文件名与 AAD 都明文含 `sha256(personId)`**，理论上可对低熵 personId（姓名/工号）做字典反查。但**真正的短板是注册表本身**——`face_registry_v1.dat` 用**可逆 hex** 存 userId，能读到显示名文件的攻击者必然也能读到注册表，从中直接还原 personId。故给文件名加盐**不构成实质改进**（盐只能与数据同处一地）。**真正的修复路径**是让注册表不再存可逆 userId，改存不可逆随机 id——而任务 B 引入的加密显示名存储恰好使这条路可行（人可读标签已不再依赖 userId）。属**独立设计变更**，未在本批实施。
 - **降级与旧数据（API<23）**：AndroidKeyStore 的 **AES/HMAC 支持自 API 23 起**（更早版本只提供 RSA/EC），故本项目在 API 21–22 上**无法直接复用现有 AES-GCM 方案**。
   ⚠️ **但不得据此断言「这些设备没有密钥保护、且没有替代方案」**：Android Keystore provider **自 API 18 即存在**，硬件保护程度取决于设备与算法；`androidx.security:security-crypto` 的 `MasterKey` 被弃用**本身**也不能证明所有替代路径都不安全——例如「用 Keystore 中的 RSA 密钥包裹随机 AES 密钥」在 API 18+ 即具备可行性。

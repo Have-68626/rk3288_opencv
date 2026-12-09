@@ -35,7 +35,8 @@ type OkEnv = { ok: true; data: ServerSettingsDoc }
 // 完整文档骨架：结构对齐后端 schema；仅用 log.logDir 作可判别标记
 const BASE: ServerSettingsDoc = {
   schemaVersion: 1,
-  camera: { preferredDeviceId: '', width: 640, height: 480, fps: 30 },
+  camera: { preferredDeviceId: '', width: 640, height: 480, fps: 30, flipX: false, flipY: false },
+  source: { type: 'camera', uri: '', loop: false, readTimeoutMs: 3000, reconnectMs: 1000 },
   recognition: { cascadePath: '', databasePath: '', minFaceSizePx: 100, identifyThreshold: 0.6, identifyThresholdArcFace: 0.45, enrollSamples: 5, arcFaceModelPath: '', arcFaceInputName: '', arcFaceOutputName: '' },
   inference: { throttleMode: 'interval', intervalMs: 100 },
   dnn: { enable: false, modelPath: '', configPath: '', inputWidth: 640, inputHeight: 640, scale: 1, meanB: 0, meanG: 0, meanR: 0, swapRB: false, confThreshold: 0.5, backend: 0, target: 0 },

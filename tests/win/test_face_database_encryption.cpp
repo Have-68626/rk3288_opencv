@@ -530,3 +530,123 @@ bool test_face_db_malformed_legacy_is_controlled_failure() {
     }
     return true;
 }
+
+// ── M4-3a：RKFDBSER2 时间戳、CRUD 与 RKFDBSER1 兼容 ──
+namespace {
+
+std::string hexOfBytes(const std::string& s) {
+    static const char* kHex = "0123456789abcdef";
+    std::string out;
+    for (const unsigned char c : s) {
+        out.push_back(kHex[(c >> 4) & 0xF]);
+        out.push_back(kHex[c & 0xF]);
+    }
+    return out;
+}
+
+std::string floatHex(float f) {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &f, sizeof(bits));
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%08x", static_cast<unsigned int>(bits));
+    return buf;
+}
+
+// 构造 RKFDBSER1（无 updatedAtMs）载荷并写入加密容器，用于旧库兼容读取。
+std::string makeSer1Payload(const std::string& id, int count, const std::vector<float>& mean) {
+    std::ostringstream ss;
+    ss << "RKFDBSER1\n1\n" << hexOfBytes(id) << ' ' << count << ' ' << mean.size();
+    for (const float f : mean) ss << ' ' << floatHex(f);
+    ss << '\n';
+    return ss.str();
+}
+
+bool writeEncryptedPayload(const std::filesystem::path& dbPath, const std::vector<std::uint8_t>& key,
+                           const std::string& payload) {
+    std::string header;
+    header.append("RKFDBCRY", 8);
+    header.push_back(static_cast<char>(1));
+    header.push_back(static_cast<char>(12));
+    header.push_back(static_cast<char>(16));
+    std::vector<std::uint8_t> plain(payload.begin(), payload.end());
+    vf_service::AesGcmCiphertext ct;
+    std::string err;
+    if (!vf_service::aes256gcmEncrypt(key, plain, ct, err, header)) return false;
+    std::ofstream ofs(dbPath, std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(header.data(), static_cast<std::streamsize>(header.size()));
+    ofs.write(reinterpret_cast<const char*>(ct.nonce.data()), static_cast<std::streamsize>(ct.nonce.size()));
+    ofs.write(reinterpret_cast<const char*>(ct.tag.data()), static_cast<std::streamsize>(ct.tag.size()));
+    ofs.write(reinterpret_cast<const char*>(ct.ciphertext.data()), static_cast<std::streamsize>(ct.ciphertext.size()));
+    return ofs.good();
+}
+
+}  // namespace
+
+bool test_face_db_ser2_crud_and_v1_compat() {
+    const auto dir = makeTempDir("ser2_crud");
+
+    // RKFDBSER2：save→load 保留 updatedAtMs；summaries 给出样本数并按 id 排序。
+    const auto dbPath = dir / "db.yml";
+    {
+        vf_service::FaceDatabase db;
+        if (db.updateMean("alice", {0.1f, 0.2f, 0.3f}) != true) return false;
+        if (db.updateMean("bob", {0.4f, 0.5f, 0.6f}) != true) return false;
+        if (db.updateMean("alice", {0.2f, 0.2f, 0.2f}) != true) return false;  // count=2
+        const auto persons = db.persons();
+        if (persons.at("alice").updatedAtMs <= 0) return false;
+        if (!db.save(dbPath)) return false;
+    }
+    {
+        vf_service::FaceDatabase db;
+        if (!db.load(dbPath)) return false;
+        const auto summaries = db.listPersonSummaries();
+        if (summaries.size() != 2) return false;
+        if (summaries[0].id != "alice" || summaries[0].sampleCount != 2 || summaries[0].updatedAtMs <= 0) return false;
+        if (summaries[1].id != "bob" || summaries[1].sampleCount != 1 || summaries[1].updatedAtMs <= 0) return false;
+
+        if (db.removePerson("alice") != vf_service::PersonMutationResult::Ok) return false;
+        if (db.hasPerson("alice")) return false;
+        if (db.removePerson("alice") != vf_service::PersonMutationResult::NotFound) return false;
+
+        if (db.renamePerson("bob", "carol") != vf_service::PersonMutationResult::Ok) return false;
+        if (db.hasPerson("bob") || !db.hasPerson("carol")) return false;
+        if (db.renamePerson("nobody", "x") != vf_service::PersonMutationResult::NotFound) return false;
+        if (db.updateMean("dave", {0.7f, 0.8f, 0.9f}) != true) return false;
+        if (db.renamePerson("carol", "dave") != vf_service::PersonMutationResult::Conflict) return false;
+        // 重命名保留原向量/样本数。
+        const auto afterRename = db.persons();
+        if (afterRename.at("carol").mean.size() != 3 || afterRename.at("carol").count != 1) return false;
+        if (!db.save(dbPath)) return false;
+    }
+    {
+        vf_service::FaceDatabase db;
+        if (!db.load(dbPath)) return false;
+        if (db.hasPerson("bob") || !db.hasPerson("carol") || !db.hasPerson("dave")) return false;
+    }
+
+    // RKFDBSER1 兼容：旧载荷无 updatedAtMs ⇒ 读取为 0，重新落盘后升为 SER2。
+    const auto v1Path = dir / "db_v1.yml";
+    std::vector<std::uint8_t> key(32);
+    for (std::size_t i = 0; i < key.size(); ++i) key[i] = static_cast<std::uint8_t>(i + 1);
+    if (!writeKeyFile(vf_service::FaceDatabase::keyPathFor(v1Path), key)) return false;
+    const std::vector<float> legacyMean = {0.25f, -0.5f, 1.5f};
+    if (!writeEncryptedPayload(v1Path, key, makeSer1Payload("legacy_id", 7, legacyMean))) return false;
+    {
+        vf_service::FaceDatabase db;
+        if (!db.load(v1Path)) return false;
+        if (!db.hasPerson("legacy_id")) return false;
+        const auto persons = db.persons();
+        if (persons.at("legacy_id").updatedAtMs != 0) return false;
+        const auto summaries = db.listPersonSummaries();
+        if (summaries.size() != 1 || summaries[0].updatedAtMs != 0 || summaries[0].sampleCount != 7) return false;
+        if (!db.save(v1Path)) return false;  // 以 SER2 重写
+    }
+    {
+        vf_service::FaceDatabase db;
+        if (!db.load(v1Path)) return false;
+        const auto persons = db.persons();
+        if (!db.hasPerson("legacy_id") || persons.at("legacy_id").mean.size() != legacyMean.size()) return false;
+    }
+    return true;
+}

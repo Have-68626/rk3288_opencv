@@ -48,14 +48,22 @@ public class StatusService extends Service {
     public void onCreate() {
         AppLog.enter("StatusService", "onCreate");
         super.onCreate();
-        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            AppLog.w("StatusService", "onCreate", "无悬浮窗权限，停止服务");
-            stopSelf();
+        // M4-5：无悬浮窗权限不再是致命条件。本服务同时承担「后台保活前台通知」职责，
+        // 缺权限时只跳过悬浮窗绘制，绝不能 stopSelf（否则后台采集失去保活通道）。
+        final boolean overlayPermitted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        if (!shouldDrawOverlay(overlayPermitted)) {
+            AppLog.w("StatusService", "onCreate", "无悬浮窗权限，仅保留前台通知（跳过悬浮窗绘制）");
+            setOverlayRunning(false);
             return;
         }
         setOverlayRunning(true);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         createStatusView();
+    }
+
+    /** 纯判据：权限缺失时返回 false（跳过绘制），不表达「停止服务」。 */
+    static boolean shouldDrawOverlay(boolean canDrawOverlays) {
+        return canDrawOverlays;
     }
 
     @Override
@@ -176,6 +184,11 @@ public class StatusService extends Service {
 
     private void updateStats() {
         if (!isRunning) return;
+        if (tvInfo == null) {
+            // 无悬浮窗权限时不会创建视图；通知保活路径不需要刷新循环。
+            isRunning = false;
+            return;
+        }
 
         StatsSnapshot s = StatsRepository.getInstance().getSnapshot();
         String fps = s.fps == null ? "--" : String.format(Locale.US, "%.1f", s.fps);

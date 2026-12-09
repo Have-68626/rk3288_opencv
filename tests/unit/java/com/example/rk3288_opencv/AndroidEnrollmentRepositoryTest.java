@@ -1324,6 +1324,198 @@ public class AndroidEnrollmentRepositoryTest {
                 repo.add("bob", templateBytes(16, 117), MV, TSV).status);
     }
 
+    // ---------- M4-3b：renameUserId（模板 AAD 重加密迁移） ----------
+
+    /**
+     * 重命名的核心判别：不是文件系统裸改名，而是「旧 AAD 解密 → 新 AAD 重加密」。
+     *
+     * <p>裸改名会把含 {@code sha256(oldUserId)} 的 AAD 原样带到新文件名下，新 userId 解密必然
+     * GCM 校验失败（BAD_AUTH）。本用例要求新 userId 可经 {@code readTemplate} 解出原模板字节，
+     * 且旧模板文件已删除、注册表摘要/长度指向新 envelope。
+     */
+    @Test
+    public void renameUserIdReencryptsTemplateAndPreservesLookup() throws Exception {
+        AndroidEnrollmentRepository repo = newRepo();
+        byte[] template = templateBytes(64, 41);
+        assertEquals(AndroidEnrollmentRepository.Status.OK,
+                repo.add("alice", template, MV, TSV).status);
+
+        AndroidEnrollmentRepository.Result rename = repo.renameUserId("alice", "alice-renamed");
+        assertEquals(AndroidEnrollmentRepository.Status.OK, rename.status);
+        assertNotNull(rename.entry);
+        assertEquals("alice-renamed", rename.entry.userId);
+        assertEquals(MV, rename.entry.modelVersion);
+        assertEquals(TSV, rename.entry.templateSchemaVersion);
+
+        assertEquals("旧 userId 应查无此人",
+                AndroidEnrollmentRepository.Status.NOT_FOUND, repo.get("alice").status);
+        assertEquals(AndroidEnrollmentRepository.Status.OK, repo.get("alice-renamed").status);
+        assertFalse("旧模板文件应被删除", repo.templateFileFor("alice").exists());
+        assertTrue("新模板文件应存在", repo.templateFileFor("alice-renamed").isFile());
+
+        final byte[][] seen = new byte[1][];
+        AndroidEnrollmentRepository.Result read = repo.readTemplate("alice-renamed",
+                pt -> seen[0] = pt.clone());
+        assertEquals("新 AAD 必须能解出原模板（裸改名会 BAD_AUTH）",
+                AndroidEnrollmentRepository.Status.OK, read.status);
+        assertArrayEquals(template, seen[0]);
+
+        AndroidEnrollmentRepository.Entry entry = repo.get("alice-renamed").entry;
+        assertNotNull(entry);
+        byte[] raw = Files.readAllBytes(repo.templateFileFor("alice-renamed").toPath());
+        assertEquals("注册表长度须指向新 envelope 全量", raw.length, entry.templateFileSize);
+        assertEquals(FeatureTemplateEncryptedStore.sha256Hex(raw), entry.templateFileSha256Hex);
+    }
+
+    /** 目标已存在（注册表条目或同名模板文件）时拒绝，且双边数据一字不差。 */
+    @Test
+    public void renameUserIdRejectsDuplicateTargetWithoutDataLoss() throws Exception {
+        AndroidEnrollmentRepository repo = newRepo();
+        assertEquals(AndroidEnrollmentRepository.Status.OK,
+                repo.add("alice", templateBytes(32, 42), MV, TSV).status);
+        assertEquals(AndroidEnrollmentRepository.Status.OK,
+                repo.add("bob", templateBytes(32, 43), MV, TSV).status);
+
+        File aliceTpl = repo.templateFileFor("alice");
+        File bobTpl = repo.templateFileFor("bob");
+        byte[] aliceBefore = Files.readAllBytes(aliceTpl.toPath());
+        byte[] bobBefore = Files.readAllBytes(bobTpl.toPath());
+
+        AndroidEnrollmentRepository.Result rename = repo.renameUserId("alice", "bob");
+        assertEquals(AndroidEnrollmentRepository.Status.DUPLICATE_USER, rename.status);
+        assertArrayEquals("拒绝时旧密文不得被改动", aliceBefore, Files.readAllBytes(aliceTpl.toPath()));
+        assertArrayEquals("拒绝时目标密文不得被改动", bobBefore, Files.readAllBytes(bobTpl.toPath()));
+        assertEquals(AndroidEnrollmentRepository.Status.OK, repo.get("alice").status);
+        assertEquals(AndroidEnrollmentRepository.Status.OK, repo.get("bob").status);
+        assertEquals(2, repo.list().entries.size());
+    }
+
+    /**
+     * 注册表提交失败时：新写入的孤儿密文必须回滚删除，旧条目与旧密文保持可读。
+     *
+     * <p>用非空目录堵住注册表临时文件路径强制 {@code persistRegistry} 失败（与 remove 的既有
+     * 同类用例同法）。
+     */
+    @Test
+    public void renameUserIdRollbackOnRegistryFailureLeavesOldDataIntact() throws Exception {
+        AndroidEnrollmentRepository repo = newRepo();
+        byte[] template = templateBytes(32, 44);
+        assertEquals(AndroidEnrollmentRepository.Status.OK,
+                repo.add("alice", template, MV, TSV).status);
+        byte[] oldCipher = Files.readAllBytes(repo.templateFileFor("alice").toPath());
+
+        File tmpPath = new File(repo.scopeDir(),
+                AndroidEnrollmentRepository.REGISTRY_FILE_NAME + ".tmp");
+        assertTrue(tmpPath.mkdirs());
+        assertTrue(new File(tmpPath, "block").createNewFile());
+
+        AndroidEnrollmentRepository.Result rename;
+        try {
+            rename = repo.renameUserId("alice", "bob");
+        } finally {
+            new File(tmpPath, "block").delete();
+            tmpPath.delete();
+        }
+
+        assertFalse("注册表写入失败应返回错误", rename.isOk());
+        assertEquals("旧条目必须保留",
+                AndroidEnrollmentRepository.Status.OK, repo.get("alice").status);
+        assertEquals("新条目不得出现",
+                AndroidEnrollmentRepository.Status.NOT_FOUND, repo.get("bob").status);
+        assertArrayEquals("旧密文必须原样保留", oldCipher,
+                Files.readAllBytes(repo.templateFileFor("alice").toPath()));
+        assertFalse("新写入的孤儿密文必须被回滚删除", repo.templateFileFor("bob").exists());
+
+        final byte[][] seen = new byte[1][];
+        assertEquals("旧条目仍应可解密", AndroidEnrollmentRepository.Status.OK,
+                repo.readTemplate("alice", pt -> seen[0] = pt.clone()).status);
+        assertArrayEquals(template, seen[0]);
+    }
+
+    /**
+     * 事务最后一步（删旧模板）失败时：回滚注册表到旧条目，并删除新写入的密文，旧数据保持可读。
+     *
+     * <p>注入「只对旧模板文件名返回 false」的删除替身：旧文件删不掉，回滚时新文件仍可正常删除。
+     * 与 {@link #removeRollsBackRegistryWhenTemplateRemovalFails} 同法覆盖「delete 返回 false」
+     * 分支；这条路径的中间状态（新条目已提交、旧文件仍在）最容易留下不一致。
+     */
+    @Test
+    public void renameUserIdRollsBackWhenOldTemplateRemovalFails() throws Exception {
+        AndroidEnrollmentRepository repo = newRepo();
+        assertEquals(AndroidEnrollmentRepository.Status.OK,
+                repo.add("alice", templateBytes(32, 46), MV, TSV).status);
+        File oldTpl = repo.templateFileFor("alice");
+        byte[] oldCipher = Files.readAllBytes(oldTpl.toPath());
+        final String blockedBase = oldTpl.getName();
+
+        repo.setFileOpsForTesting(new FileStoreUtils.FileOps() {
+            @Override
+            public boolean delete(File f) {
+                String n = f.getName();
+                String base = n.endsWith(".bak") ? n.substring(0, n.length() - 4) : n;
+                if (base.equals(blockedBase)) {
+                    return false;
+                }
+                return f.delete();
+            }
+
+            @Override
+            public boolean exists(File f) {
+                return f.exists();
+            }
+        });
+        AndroidEnrollmentRepository.Result rename;
+        try {
+            rename = repo.renameUserId("alice", "bob");
+        } finally {
+            repo.setFileOpsForTesting(null);
+        }
+
+        assertEquals(AndroidEnrollmentRepository.Status.IO_ERROR, rename.status);
+        assertTrue("文案须如实说明已回滚注册表并删除新模板",
+                rename.message.contains("已回滚注册表并删除新模板"));
+        assertEquals("旧条目必须恢复", AndroidEnrollmentRepository.Status.OK,
+                repo.get("alice").status);
+        assertEquals("新条目必须撤销", AndroidEnrollmentRepository.Status.NOT_FOUND,
+                repo.get("bob").status);
+        assertArrayEquals("旧密文必须原样保留", oldCipher, Files.readAllBytes(oldTpl.toPath()));
+        assertFalse("新密文必须被回滚删除", repo.templateFileFor("bob").exists());
+    }
+
+    /** 注册表枚举不完整时拒绝（与 add 的完整性门同口径），且不写任何模板字节。 */
+    @Test
+    public void renameUserIdRefusesIncompleteRegistry() throws Exception {
+        AndroidEnrollmentRepository repo = newRepo();
+        assertEquals(AndroidEnrollmentRepository.Status.OK,
+                repo.add("alice", templateBytes(16, 45), MV, TSV).status);
+
+        List<String> lines = Files.readAllLines(repo.registryFile().toPath(), StandardCharsets.UTF_8);
+        String truncated = lines.get(0) + "\nCOUNT 2\n" + lines.get(2) + "\n";
+        Files.write(repo.registryFile().toPath(), truncated.getBytes(StandardCharsets.UTF_8));
+        AndroidEnrollmentRepository.ListResult list = repo.list();
+        assertEquals(AndroidEnrollmentRepository.Status.OK, list.status);
+        assertFalse("前置：截断 FREG2 应判枚举不完整", list.isEnumerationComplete());
+
+        AndroidEnrollmentRepository.Result rename = repo.renameUserId("alice", "bob");
+        assertEquals(AndroidEnrollmentRepository.Status.CORRUPTED, rename.status);
+        assertTrue("拒绝时不得写新模板", repo.templateFileFor("alice").isFile());
+        assertFalse("拒绝时不得产生目标模板", repo.templateFileFor("bob").exists());
+    }
+
+    /** 参数与来源校验：空 ID、新旧相同、源不存在。 */
+    @Test
+    public void renameUserIdRejectsInvalidArgumentsAndMissingSource() throws Exception {
+        AndroidEnrollmentRepository repo = newRepo();
+        assertEquals(AndroidEnrollmentRepository.Status.INVALID_ARGUMENT,
+                repo.renameUserId("", "bob").status);
+        assertEquals(AndroidEnrollmentRepository.Status.INVALID_ARGUMENT,
+                repo.renameUserId("alice", "").status);
+        assertEquals(AndroidEnrollmentRepository.Status.INVALID_ARGUMENT,
+                repo.renameUserId("alice", "alice").status);
+        assertEquals(AndroidEnrollmentRepository.Status.NOT_FOUND,
+                repo.renameUserId("ghost", "bob").status);
+    }
+
     // ---------- 工具 ----------
 
     /**

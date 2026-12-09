@@ -4,7 +4,8 @@ info:
   version: "1.0"
   description: |
     通用本地视觉服务（人脸检测 / 识别 / 流式预览）REST API。
-    服务以 Windows 本地服务形式运行，默认监听 http://127.0.0.1:8080。
+    服务以 Windows 本地服务形式运行，默认监听 http://127.0.0.1:8080；
+    M4-2b 起可用 `--host` 绑定非回环地址，但必须配置 Bearer Token（见 auth-model §3.6）。
     绝大多数响应包装在统一 Envelope 中，通过 `ok` 字段表示业务成功与否；
     例外（不套 Envelope）为二进制 / 流式端点（`/api/v1/preview.jpg`、`/api/v1/preview.mjpeg`、
     `/api/v1/faces/stream`）与 `/api/v1/openapi`、`/openapi.json`，
@@ -78,13 +79,14 @@ paths:
         ⚠️ `status` / `availableFeatures` 等字段是**只读可观测性**：`degraded` **不映射为任何非 2xx**，
         也不阻断任何端点或操作。（`warning` 与 `configWarning` 同类，均可能含文件系统路径。）
 
-        该端点仅监听 127.0.0.1，且位于匿名白名单（无需 Bearer token）。可达性前提：`http.enable`
+        该端点位于匿名白名单（无需 Bearer token）；默认仅回环可达，`--host` 绑定非回环时仍保持匿名，
+        但绑定本身要求已配置 Token。可达性前提：`http.enable`
         为真且监听端口未被占用。⚠️ 「配置被拒 ⇒ 端口回落 8080」只在**无旧 INI、无
         `RK_WCFR_HTTP_PORT`、且 8080 未被占用**时成立；沿用旧 INI 时端口可能被 INI 改写，
         `http.enable=false` 时该端点根本不存在 ⇒ **不能假定「监控始终可连」**。
 
         ⚠️ `configWarning` 是服务端告警原文，**可能包含文件系统路径**（例如 `%APPDATA%` 下的配置
-        路径）。故本端点虽仅回环可达，其内容仍应按**本机可见**对待。
+        路径）。故本端点内容应按**本机可见**对待，非回环绑定时不得视为可公开披露的远端信息。
       responses:
         "200":
           description: |
@@ -362,12 +364,125 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/persons:
+    get:
+      summary: 人员库列表（含样本数与更新时间）
+      description: |
+        M4-3a：返回人员库摘要（`personId` / `sampleCount` / `updatedAtMs`）。
+        需要认证（不在匿名白名单）；`updatedAtMs` 为 0 表示来自旧 `RKFDBSER1` 库。
+      responses:
+        "200":
+          description: 人员摘要列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          description: 需要有效 Bearer token（启用认证时）
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/persons/{id}:
+    delete:
+      summary: 删除指定人员
+      description: |
+        M4-3a：删除指定 `personId` 并同步加密落盘；不存在 → 404，ID 非法（URL 解码后含
+        `/`、`\\`、`..`、控制字符或超过 128 字节）→ 400。命中在途注册时同步取消该注册。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "400":
+          description: 人员 ID 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          description: 需要有效 Bearer token（启用认证时）
+        "404":
+          description: 人员不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      summary: 重命名指定人员
+      description: |
+        M4-3a：请求体 `{"newPersonId": "..."}`。新 ID 非法或与旧值相同 → 400；旧人员不存在
+        → 404；新 ID 已存在 → 409。成功后同步更新加密库；Profile 后端立即原子重建检索索引。
+        写方法经 CSRF 校验（与 POST/PUT/DELETE 同等）。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ["newPersonId"]
+              properties:
+                newPersonId:
+                  type: string
+      responses:
+        "200":
+          description: 重命名成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "400":
+          description: 人员 ID 非法或与旧值相同
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          description: 需要有效 Bearer token（启用认证时）
+        "403":
+          description: 跨站请求被拒绝
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "404":
+          description: 旧人员不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "409":
+          description: 新人员 ID 已存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/camera/flip:
     put:
-      summary: 设置画面翻转（运行时即时生效）
+      summary: 设置画面翻转（运行时即时生效并写回 config.json）
       description: |
         `flipX` / `flipY` 省略或类型不是 boolean 时按 `false` 处理（不报错）。
-        请求体非 JSON object → 400；Pipeline 不可用 → 503。
+        M4-2a 起翻转状态同步写回 config.json（`camera.flipX/flipY`），重启后保持；
+        CLI 覆盖的 source/port 不参与该落盘路径。
+        请求体非 JSON object → 400；配置存储不可用 → 503；落盘失败按存储返回码报错。
       requestBody:
         required: true
         content:
@@ -509,10 +624,12 @@ components:
       scheme: bearer
       description: |
         可选 Bearer token 认证：`Authorization: Bearer <token>`（RFC 6750）。
-        token 来源为环境变量 `RK_WCFR_HTTP_AUTH_TOKEN`（配置字段 `http.authToken` 未实现），
+        token 来源为环境变量 `VF_SERVICE_HTTP_AUTH_TOKEN`（旧名
+        `RK_WCFR_HTTP_AUTH_TOKEN` 回退；配置字段 `http.authToken` 未实现），
         服务启动时读取一次并缓存；比较为**恒定时间比较**。
 
-        - token 未配置（空）→ **兼容模式**：认证未启用，全部端点匿名可达（记录在案的残余风险）。
+        - token 未配置（空）→ **兼容模式**：认证未启用，全部端点匿名可达（记录在案的残余风险）；
+          但使用 `--host` 绑定非回环地址时该模式不可用——服务会拒绝启动并非零退出。
         - token 已配置 → 除匿名白名单外的一切 `/api` 请求（含 SSE / MJPEG 流）必须携带有效
           token，否则 **401** `{"ok":false,"error":{"code":"unauthorized",...}}`
           （不发送 `WWW-Authenticate`）。
@@ -528,7 +645,8 @@ components:
       name: X-Loopback-Only
       description: |
         占位项：该头部**未强制执行**，保留以便前端/工具标记回环部署约束。
-        真实的网络级约束是服务仅 bind 127.0.0.1，网络级安全依赖 Windows 防火墙。
+        真实的网络级约束是默认仅 bind 127.0.0.1；M4-2b 起 `--host` 可显式放开非回环绑定，
+        此时强制 Bearer Token，且 Host 头必须属于绑定地址/回环（通配绑定要求合法唯一 Host）。
 
   schemas:
     Envelope:
@@ -584,6 +702,8 @@ components:
           example: 1
         camera:
           $ref: "#/components/schemas/CameraSettings"
+        source:
+          $ref: "#/components/schemas/SourceSettings"
         recognition:
           $ref: "#/components/schemas/RecognitionSettings"
         inference:
@@ -637,6 +757,50 @@ components:
           minimum: 1
           maximum: 240
           example: 30
+        flipX:
+          type: boolean
+          description: M4-2a 水平翻转（默认 false；旧配置缺键兼容）
+          example: false
+        flipY:
+          type: boolean
+          description: M4-2a 垂直翻转（默认 false；旧配置缺键兼容）
+          example: false
+
+    SourceSettings:
+      type: object
+      additionalProperties: false
+      description: 通用帧源（M4-1b）。整段可选；缺省或 type=camera 时沿用 camera 段与物理摄像头逻辑，切至 video/images/rtsp 时服务启动跳过物理设备枚举。
+      required:
+        - type
+        - uri
+        - loop
+        - readTimeoutMs
+        - reconnectMs
+      properties:
+        type:
+          type: string
+          description: 帧源类型：camera | video | rtsp | images（未知值按 camera 归一）
+          example: "camera"
+        uri:
+          type: string
+          description: video/images 为本地路径；rtsp 为 rtsp://、rtsps://、http:// 或 https:// 地址；可含凭据但不会写入日志
+          example: "rtsp://camera.local/stream"
+        loop:
+          type: boolean
+          description: video/images 是否循环播放
+          example: false
+        readTimeoutMs:
+          type: number
+          description: rtsp 读帧等待上限；readFrameBgr 超时返回 Timeout 而不阻塞采集主循环
+          minimum: 100
+          maximum: 60000
+          example: 3000
+        reconnectMs:
+          type: number
+          description: rtsp 断线重连基准间隔（指数退避起点，上限由实现按倍数收敛）
+          minimum: 50
+          maximum: 60000
+          example: 1000
 
     RecognitionSettings:
       type: object

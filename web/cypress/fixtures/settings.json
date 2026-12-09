@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
-  "camera": { "preferredDeviceId": "camera-fixture", "width": 640, "height": 480, "fps": 30 },
+  "camera": { "preferredDeviceId": "camera-fixture", "width": 640, "height": 480, "fps": 30, "flipX": false, "flipY": false },
+  "source": { "type": "camera", "uri": "", "loop": false, "readTimeoutMs": 3000, "reconnectMs": 1000 },
   "recognition": { "cascadePath": "fixtures/cascade.xml", "databasePath": "fixtures/database", "minFaceSizePx": 60, "identifyThreshold": 55, "identifyThresholdArcFace": 0.45, "enrollSamples": 12, "arcFaceModelPath": "fixtures/recognizer.onnx", "arcFaceInputName": "", "arcFaceOutputName": "" },
   "inference": { "throttleMode": "auto", "intervalMs": 150 },
   "dnn": { "enable": true, "modelPath": "fixtures/detector.pb", "configPath": "fixtures/detector.pbtxt", "inputWidth": 300, "inputHeight": 300, "scale": 1, "meanB": 104, "meanG": 177, "meanR": 123, "swapRB": false, "confThreshold": 0.5, "backend": 0, "target": 0 },

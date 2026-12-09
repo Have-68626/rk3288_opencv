@@ -22,6 +22,10 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         "src/service/src/StructuredLogger.cpp"
         "src/service/src/MfCamera.cpp"
         "src/service/src/CameraSource.cpp"
+        "src/service/src/ImageSequenceSource.cpp"
+        "src/service/src/VideoFileSource.cpp"
+        "src/service/src/ServiceCliArgs.cpp"
+        "src/service/src/RtspStreamSource.cpp"
         "src/cpp/src/internal/CascadeDetectorCore.cpp"
         "src/cpp/src/internal/LbphEmbedderCore.cpp"
         "src/service/src/FaceDatabase.cpp"
@@ -252,6 +256,8 @@ add_executable(win_unit_tests
     "tests/win/test_log_rotation.cpp"
     "tests/win/test_endpoint_registry.cpp"
     "tests/win/test_frame_pipeline_reload.cpp"
+    "tests/win/test_frame_sources.cpp"
+    "tests/win/test_service_cli_args.cpp"
     "tests/win/test_win_json_config.cpp"
     "tests/win/test_win_json_config_validate.cpp"
     "tests/win/test_win_json_config_recovery.cpp"
@@ -263,6 +269,10 @@ add_executable(win_unit_tests
     "src/service/src/CameraSwitchCoordinator.cpp"
     "src/service/src/RuntimeReloadCoordinator.cpp"
         "src/service/src/CameraSource.cpp"
+    "src/service/src/ImageSequenceSource.cpp"
+    "src/service/src/VideoFileSource.cpp"
+    "src/service/src/RtspStreamSource.cpp"
+    "src/service/src/ServiceCliArgs.cpp"
     "src/service/src/MfCamera.cpp"
     "src/service/src/EndpointRegistry.cpp"
     "src/service/src/HttpFacesServer.cpp"
@@ -343,6 +353,7 @@ target_link_libraries(win_unit_tests
     bcrypt
     crypt32
     ws2_32
+    shell32
 )
 add_test(NAME win_unit_tests COMMAND win_unit_tests)
 # 超时保护：win_unit_tests 内的多线程 / 真实 socket 用例若阻塞，会**无限挂起** ctest，

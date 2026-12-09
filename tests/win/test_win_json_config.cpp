@@ -1136,3 +1136,24 @@ bool test_config_default_dir_creates_vf_service() {
     if (!std::filesystem::exists(expected)) return false;  // 首装写盘至新路径
     return !std::filesystem::exists(dir / "rk_wcfr");
 }
+
+// M4-2a：camera.flipX/flipY 纳入配置契约后，PUT 写盘并在新 store 重新装载时保持。
+bool test_config_camera_flip_roundtrip() {
+    const auto dir = makeTempDir("camera_flip_roundtrip");
+    ConfigEnvGuard env(dir / "config.json");
+
+    vf_service::WinJsonConfigStore store;
+    std::string warn;
+    if (!store.initialize(warn)) return false;
+
+    const auto defaults = store.current();
+    if (defaults.camera.flipX || defaults.camera.flipY) return false;
+
+    const auto res = store.updateFromJsonBody("{\"camera\":{\"flipX\":true,\"flipY\":true}}");
+    if (!res.ok) return false;
+
+    vf_service::WinJsonConfigStore reloaded;
+    if (!reloaded.initialize(warn)) return false;
+    const auto cur = reloaded.current();
+    return cur.camera.flipX && cur.camera.flipY;
+}

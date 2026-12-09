@@ -521,6 +521,37 @@
                 android:trackTint="#444444"
                 android:layout_marginBottom="16dp" />
 
+            <!-- M4-5：真后台运行与隐藏预览（竖屏/横屏必须同步存在，见 android-layout-entry-parity）。 -->
+            <Switch
+                android:id="@+id/switch_background_run"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ui_settings_background_run"
+                android:textColor="#FFFFFF"
+                android:thumbTint="#00FF00"
+                android:trackTint="#444444"
+                android:layout_marginBottom="8dp" />
+
+            <Switch
+                android:id="@+id/switch_hidden_preview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ui_settings_hidden_preview"
+                android:textColor="#FFFFFF"
+                android:thumbTint="#00FF00"
+                android:trackTint="#444444"
+                android:layout_marginBottom="8dp" />
+
+            <Switch
+                android:id="@+id/switch_hidden_preview_flag_secure"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ui_settings_hidden_preview_flag_secure"
+                android:textColor="#FFFFFF"
+                android:thumbTint="#00FF00"
+                android:trackTint="#444444"
+                android:layout_marginBottom="16dp" />
+
             <RadioGroup
                 android:id="@+id/rg_mode"
                 android:layout_width="match_parent"

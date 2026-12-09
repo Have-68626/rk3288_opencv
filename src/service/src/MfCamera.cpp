@@ -104,7 +104,9 @@ MfCamera::~MfCamera() {
     }
 }
 
-std::vector<CameraDevice> MfCamera::enumerateDevices() {
+std::vector<CameraDevice> MfCamera::enumerateDevices() const { return enumerateDevicesStatic(); }
+
+std::vector<CameraDevice> MfCamera::enumerateDevicesStatic() {
     std::vector<CameraDevice> out;
 
     ComPtr<IMFAttributes> attrs;

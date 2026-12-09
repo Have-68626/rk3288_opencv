@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-07
+as_of=2026-12-09
 -->
 
 # 实机推流测试隐藏本机预览
@@ -44,3 +44,11 @@ as_of=2026-12-07
 - 两台分别留存匿名聚合结果；失败时保证本项目应用退出、机器回桌面，再报告原因。
 
 用户已批准本次采用临时测试控制器；正式后台运行与隐藏预览功能已列入后续待办，本次不实现。控制器遮挡整个应用内容区，包含预览容器与设置区，避免两条显示路径或布局变化漏显；主APK不变。接下来按[局域网验收计划](../plans/archive/2026-10-17-rtmp-lan-validation.md)实施与逐台验证，不提交、不推送。
+
+## 正式功能落地（M4-5，2026-12-09）
+
+正式版能力已在应用内实现（不再是临时控制器）：
+
+- **真后台运行**：新增 `CameraForegroundService`（`camera|dataSync` 前台服务，通知栏「恢复显示 / 停止运行」），CameraX `bindToLifecycle` 的宿主从 Activity 迁到服务级常驻 `LifecycleOwner`；开启后台运行开关后，`MainActivity.onStop()` 不再停止监控、`onPause()` 不再释放采集，仅剪枝 UI 预览帧循环，回到前台自动恢复。`StatusService` 无悬浮窗权限时只跳过悬浮窗绘制，不再 `stopSelf`。
+- **隐藏预览**：设置面板新增「后台持续运行 / 隐藏预览并遮蔽识别文字 / 隐藏预览时禁止截屏」三个开关（竖屏与横屏布局同步）。开启隐藏预览后：SurfaceView 与 ImageView 两条预览路径均 `GONE`，识别事件面板清空并隐藏，状态栏只显示通用「后台隐身运行中」，按偏好设置 `FLAG_SECURE`；RTMP 推流活跃时 `preview_nativeGetRtmpFrame` 仍按独立序号消费带框叠加帧。
+- **限制（如实）**：真机退后台/熄屏持续采流、`FLAG_SECURE` 实际防截屏效果与界面文字泄露守卫**尚未上机复验**；服务端 `--headless` 属另一任务卡（前置未合入），不在本次落地范围。自动化侧由 `CameraForegroundServiceTest`、`HiddenPreviewPrivacyTest`、`android-boundary-contract.test.js` 与 `android-layout-entry-parity.test.js` 钉住形态与策略。

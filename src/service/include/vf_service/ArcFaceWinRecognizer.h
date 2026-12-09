@@ -38,6 +38,10 @@ public:
     double threshold() const override;
     void setThreshold(double t) override;
     std::vector<std::string> personIds() const override;
+    // M4-3a：人员 CRUD（FaceDatabase 直通）。
+    PersonMutationResult removePerson(const std::string& personId) override;
+    PersonMutationResult renamePerson(const std::string& oldId, const std::string& newId) override;
+    std::vector<PersonSummary> listPersonSummaries() const override;
 
 private:
     static cv::Rect pickLargest(const std::vector<cv::Rect>& faces);

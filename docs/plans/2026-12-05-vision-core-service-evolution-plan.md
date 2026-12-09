@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-08
+as_of=2026-12-09
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -120,7 +120,7 @@ flowchart TD
 | **M1（解耦与契约）** | `M1-0` → `M1-1` → (`M1-2`..`M1-5`) | `M1-0` 按 2026-12-04 手册执行；`M1-1` 收口后 `M1-2`～`M1-5` 零文件交集可并行（单模型建议 `M1-2→M1-3→M1-4→M1-5`） | 基线 `40b7c2fe` + `E2-2` | `M1-1` 改 `CMakeLists.txt`/`cmake/`，必等 `E2-2` 收尾后开 |
 | **M2（去硬件命名与后端）** | `M2-1 → M2-2a → M2-2b → M2-2c → M2-3a → M2-3b → M2-4` | **全阶段绝对串行，单卡一 PR，严禁与任何其它 C++/CMake PR 并发** | `M1-1`～`M1-5` 全部合入 | 每步跨全仓多处头文件与构建文件，只允许串行合入 |
 | **M3（速度优化波）** | Track P1: `M3-1 → M3-4`；Track P2: `M3-2 → M3-3` | Track P1（核心检索/推理缓冲）与 Track P2（服务 JPEG 缓存/渲染）文件零交集可并行 | `M2-4` 合入 `master` | `M3-3` 亦触及 `Engine.cpp`，勿与 `M3-4` 同改 `Engine.cpp` |
-| **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
+| **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）`、`M4-9（M4-5 后续退出语义与真机复验）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
 ---
@@ -633,22 +633,24 @@ flowchart TD
     - `class ICameraEnumerator { virtual std::vector<CameraDevice> enumerateDevices() const = 0; };`
     - `VideoFileSource`（本地 MP4/AVI 读取、支持 `loop` 循环与 FPS 节流）与 `ImageSequenceSource`（目录按自然序读取 PNG/JPG/BMP 序列，支持循环/单遍结束标志）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `test_frame_sources.cpp` 用程序合成内存编码序列图片及临时合成 MJPG AVI 验证：
     1. `ImageSequenceSource` 按文件名顺序准确读出全部合成帧，非循环模式末帧后返回 `EndOfStream`、循环模式回到第 1 帧；不存在目录返回受控失败而非崩溃；
     2. `VideoFileSource` 打开合成 AVI 成功读出指定帧数与宽高；损坏/空文件受控返回明确错误码；
     3. `FramePipeline` 通过抽象 `IFrameSource` 工厂注入 `ImageSequenceSource` 时无需任何物理摄像头即可跑完识别与快照输出。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests` / WSL `ctest --preset linux`
   - Expected: FAIL，尚无 `IFrameSource`、`VideoFileSource`、`ImageSequenceSource`。
-- [ ] **Step 3: 最小实现接口拆分与两类通用帧源（GREEN）**
+- [x] **Step 3: 最小实现接口拆分与两类通用帧源（GREEN）**
   - 拆分 `IFrameSource` 与 `ICameraEnumerator`（令原有 Windows MF 与 Linux V4L2 物理采集器实现两者）；
   - 实现 `ImageSequenceSource` 与 `VideoFileSource`；更新 `FramePipeline` 依赖 `IFrameSource` 而不强制假设物理相机枚举非空。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests` + WSL `linux_local_service` + `linux_service_smoke`（需同步注册 `test_frame_sources.cpp` 用例进 `win_unit_tests_main.cpp` 的 `TestCase` 表）。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 拆分 IFrameSource 抽象并实现视频文件与图片序列源`
+
+> **2026-12-09 完成记录**：接口拆分落地——`IFrameSource`（`FrameSourceSpec` / `SourceOpenResult` / `FrameReadStatus` / `SourceInfo`）与 `ICameraEnumerator` 独立成头；`CameraOpenResult` 保留为 `SourceOpenResult` 别名，`ICameraSource` 变为 `IFrameSource` 的兼容子接口（通用三方法由桥接默认实现，旧设备 ID + 宽高帧率语义不变）；`MfCamera` 与原静态枚举改为 `enumerateDevicesStatic()` + 实例 `enumerateDevices()`，同时实现 `IFrameSource` 与 `ICameraEnumerator`，Linux `OpenCvV4l2Camera` / 无 OpenCV 的 `NullCamera` 同样双实现，新增 `createCameraEnumerator()` 工厂。新增 `ImageSequenceSource`（PNG/JPG/JPEG/BMP 自然序、循环/单遍 `EndOfStream`、`dir_not_found` / `dir_unreadable` / `no_images` / `decode_failed` 受控错误）与 `VideoFileSource`（OpenCV VideoCapture、loop 回绕、`spec.fps` 优先否则文件帧率节流、`file_not_found` / `open_failed` / `rewind_failed` / `end_of_stream`）。`FramePipeline` 成员改为 `std::unique_ptr<IFrameSource>`，`initialize` 经 `createCameraEnumerator()` 枚举，`openOnce`/`captureLoop` 按 `FrameSourceSpec` 打开且非相机源不依赖 `devices_`；`EndOfStream` 受控停采，非相机源连续 10 次读取失败即停止（不做设备重连）。测试：6 条新用例注册进 `win_unit_tests_main.cpp`（自然序/循环与受控失败、合成 AVI 帧数与宽高/循环回绕、损坏与空文件、接口拆分编译期断言与枚举器工厂、FramePipeline 注入图片序列端到端），Windows `win_unit_tests` 自定义 150 项全过、gtest 58 通过 + 7 跳过（symlink 等环境跳过）/ 0 失败；**变异验证**：把自然序排序临时替换为字典序后仅 `image_sequence_source_reads_natural_order` 转红，恢复后全绿。WSL：`linux_local_service` 全量重配 + 增量编译链接通过，`linux_service_smoke` Passed（2.19s）。**限制与过程说明**：① 本卡实现与测试同批落地，未按 Step 2 先保留独立 RED 运行记录（实现前用例因引用尚不存在的类型而无法编译，属结构性 RED），以上述变异测试补证判别力；② 两次 `ctest` 分别偶发既有负载敏感用例 `pipeline_concurrent_reload_no_uaf` / `pipeline_stale_command_does_not_run_after_reload_wait` 失败，直接复跑全绿且与本卡改动无可达路径，最终 `ctest` 100%；③ 生产配置 `source` 段接入、`RtspStreamSource` 与 Web 源联动属 M4-1b，未在本卡实现；非相机源目前经 `setFrameSourceSpecForTest` 测试接缝驱动。
 
 ---
 
@@ -664,20 +666,22 @@ flowchart TD
     - `RtspStreamSource`：独立后台读帧线程 + 条件变量超时看门狗（`readTimeoutMs`，不强依赖 OpenCV 后端 `CAP_PROP_READ_TIMEOUT_MSEC`）+ 指数退避断线重连（`reconnectMinMs`～`reconnectMaxMs`）；CI 拆分为「mock/卡死读帧状态机必跑超时与退避测试」+「缺 FFmpeg/RTSP 运行时显式跳过实流测试」；
     - Schema `source` 段：`{ type: "camera"|"video"|"rtsp"|"images", uri: string, loop: boolean, readTimeoutMs: integer, reconnectMs: integer }`；**兼容旧配置**：未填 `source` 时默认 `type="camera"`；切至非相机源时服务启动跳过打开物理设备，Web `PreviewPage` 禁用物理设备/分辨率下拉并在切回 `camera` 时恢复。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `tests/scripts/config-contract.test.js` 先写校验预期（因 `M1` 已扩展四端 100% 对齐校验，只更新一端必 RED）；
   - 在 `test_frame_sources.cpp` 注入可控假抓取器模拟“读帧阻塞超 `readTimeoutMs`”与“连续 3 次断流后重连成功”，断言 `RtspStreamSource` 在超时窗口内受控返回 `Timeout`（不阻塞主消费线程）且重连间隔满足指数退避、析构时安全回收读帧线程无死锁。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `win_unit_tests`、`node --test tests/scripts/config-contract.test.js`
   - Expected: FAIL。
-- [ ] **Step 3: 最小实现 `RtspStreamSource` 与四端 `source` 契约同步（GREEN）**
+- [x] **Step 3: 最小实现 `RtspStreamSource` 与四端 `source` 契约同步（GREEN）**
   - 实现 `RtspStreamSource`（服务侧独立线程+看门狗+退避重连，安全校验仅允许 `rtsp://`/`rtsps://`/`http://`/`https://` 协议头且禁止将含凭据的 RTSP URI 明文打入日志）；
   - 四端同步新增 `source` 段（`WinConfig` / `JsonSchemaValidator` / `config.schema.json` / `openapi.yaml` / `types.ts`）并更新 `PreviewPage.tsx` 与设置页控件联动（在 Windows PowerShell 重建 `webroot`）。
-- [ ] **Step 4: 全端验证通过（GREEN）**
+- [x] **Step 4: 全端验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service`；Windows PowerShell `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`；`node --test tests/scripts/config-contract.test.js tests/scripts/openapi-mirror.test.js tests/scripts/web-contract.test.js`。
   - Expected: 全数 PASS，四端契约 100% 对齐。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service,web): 支持 RTSP 超时重连帧源与 source 配置四端契约`
+
+> **2026-12-09 完成记录**：`RtspStreamSource` 落地——独立读帧线程 + `readFrameBgr` 条件变量超时（`readTimeoutMs`，不依赖后端读超时属性）+ 指数退避重连（`reconnectMs` 为起点、16 倍封顶且夹在 60s 内）+ scheme 白名单（rtsp/rtsps/http/https，其余 `unsupported_scheme` 受控拒绝）；对外 `info()`/状态文本统一脱敏（去除 `user:pass@`），原始凭据只留在内部抓取器；抓取器经 `IRtspGrabber` 可注入，生产实现为 OpenCV VideoCapture。四端 `source` 契约：`WinConfig` 新增 `SourceConfig`（type/uri/loop/readTimeoutMs/reconnectMs，默认 camera），`WinJsonConfig` 读写并归一未知 type 为 camera（只钳不拒，旧配置缺段零行为变化），运行时 schema/`config.schema.json`/`openapi.yaml`/`types.ts` 同步（段顶层可选、段内五字段必填，值域 readTimeoutMs [100,60000]、reconnectMs [50,60000]）；`FramePipeline::initialize` 按 `cfg.source` 直接装配 video/images/rtsp 源并跳过物理设备枚举（启动即生效，采集线程由 initialize 拉起）；`PreviewPage` 在非 camera 源时禁用设备/分辨率控件，设置页新增 source 控件。测试：`test_frame_sources.cpp` 新增 4 条 gtest（阻塞读帧超时不拖主循环且 close 可回收、退避间隔递增且恢复后取帧、非法 scheme 拒绝、FramePipeline 从 AppConfig 直接装配图片序列），`test_win_json_config_validate.cpp` 新增 gtest（默认序列化含 source、PUT 持久化、未知 type 归一、越界拒绝），`config-contract.test.js` 新增 source 专项四端断言。验证：Windows `win_unit_tests` 自定义 150/150、gtest 62 项全过（新增 5 条）/ 0 失败；WSL `linux_local_service` 重配+增量编译链接通过、`linux_service_smoke` Passed（2.54s）；Web `pnpm lint` 0 error、Vitest 167/167、`pnpm build` 成功、`bundle:check` PASS（628.1 KB ≤ 700 KB）；`node --test` 三套契约 21/21。**变异验证**：停用退避翻倍后 `ReconnectUsesExponentialBackoffAndRecovers` 恰好转红（gap2/gap3 断言失败），恢复后全绿。**范围说明**：① 按用户授权扩展了 4 个 Allowlist 外文件（`cmake/windows.cmake`、`cmake/linux.cmake`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`）；实际还因 TS 字面量夹具与测试自动注册需要，同步改了 `web/src/app/state/__tests__/AppStore.race.test.tsx`（补 source 字段），且新 gtest 用例在测试文件内自动注册、未改 `win_unit_tests_main.cpp`；② `source` 变更本卡仅在服务启动时生效；运行时热切换（`classifyChange` 新增 `ChangeKind::Source`、`FramePipeline::switchFrameSource`、`ensureCameraRunning` 跳过非相机源）与 CLI `--source` 类型推断/锁定已**并入 M4-2a 任务卡**（见该卡 Interfaces 与 Step 1/3）；③ 本卡实现与测试同批落地，未保留独立 RED 运行记录，以变异测试补证判别力；④ RTSP 凭据仅在日志/info 脱敏，`GET/PUT /api/v1/settings` 仍返回 uri 原值（本地/已鉴权通道），未做设置接口脱敏。
 
 ---
 
@@ -686,34 +690,43 @@ flowchart TD
 - **前置依赖**：`M4-1b` 已合入。
 - **Files / Allowlist:**
   - Create: 在服务公共头目录新建 `ServiceCliArgs.h`、服务源码目录新建 `ServiceCliArgs.cpp`；在服务测试目录下新建 `test_service_cli_args.cpp`
-  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`tests/win/win_unit_tests_main.cpp`
-  - Test: `test_service_cli_args.cpp`、`tests/win/test_win_json_config.cpp`、`tests/scripts/config-contract.test.js`
+  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`cmake/windows.cmake`、`CMakeLists.txt`、`docs/capability-matrix.md`、`tests/win/win_unit_tests_main.cpp`
+  - Test: `test_service_cli_args.cpp`、`tests/win/test_win_json_config.cpp`、`tests/win/test_frame_sources.cpp`、`tests/scripts/config-contract.test.js`
 - **Interfaces:**
-  - Consumes: `WinJsonConfigStore`（`FACE-CONFIG-017` `envFreeCfg_` 机制）。
+  - Consumes: `WinJsonConfigStore`（`FACE-CONFIG-017` `envFreeCfg_` 机制）、M4-1b 的 `SourceConfig` / `IFrameSource` 工厂。
   - Produces:
     - CLI 解析支持 `--config <path>`、`--port <1-65535>`、`--host <addr>`、`--webroot <dir>`、`--source <uri>`、`--headless`、`--version`、`--help`（未知参数或非法端口直接打印 usage 并以退出码 2 退出，不启动服务）；
+    - **CLI 参数消费边界（本卡如实约定）**：`--config` / `--port` / `--source` 在本卡生效；`--host` 仅解析与校验，非回环绑定鉴权语义归 `M4-2b`；`--webroot` 仅解析（`HttpFacesServer` 不在本卡 Allowlist，静态根接线另行授权）；`--headless` 仅解析并记录，预览合成跳过已由 `M3-3` 活跃消费端门控承担，服务端无桌面模式消费随 `M4-5` 服务端子项。`--help` 必须如实标注前三项的生效卡，禁止解析后静默不生效而不提示；
+    - **`source` 运行时热切换（承 M4-1b 遗留）**：`classifyChange` 新增 `ChangeKind::Source`（`source.type` / `uri` / `loop` / `readTimeoutMs` / `reconnectMs` 任一变化）；`FramePipeline::switchFrameSource(const SourceConfig&)` 停旧采集（RTSP 先 `close` 唤醒再 `join`）→ 重建 `IFrameSource` → 切回 `camera` 时重新枚举设备并清空活动设备索引 → 启动采集；`ensureCameraRunning` 对非相机源直接返回，消除启动/整重启时误报 `camera_no_device`；切回 camera 后 Web 恢复的设备/分辨率控件须在**不重启进程**的前提下可用。
     - `WinJsonConfigStore` 内存覆盖优先级 **`CLI 参数 > 环境变量 > config.json > 默认值`**，CLI 覆盖值**只驻留内存不写回磁盘**，进程期免疫 `PUT /api/v1/settings` 与文件热重载覆盖；
-    - `camera.flipX` / `camera.flipY` 纳入 Schema，`PUT /api/v1/camera/flip` 调用后同步写回 `config.json`，热重载仅翻转变化走 `ChangeKind::Preview` 直接调 `pipe.setFlip(...)` 不重开相机；
-    - `cmake/linux.cmake` 移除一刀切 `NOT CMAKE_CROSSCOMPILING`，改为按可选开关与 `find_package(OpenSSL)` + `find_package(CURL)` 探测允许 ARM 交叉构建 `linux_local_service`。
+    - **CLI `--source <uri>` 语义**：按 URI 形态推断帧源类型（`rtsp://`/`rtsps://`/`http://`/`https://` → `rtsp`，目录 → `images`，其余本地文件 → `video`），写入 `SourceConfig.uri` 并在进程期**锁定** source 段；锁定期间 PUT/热重载对 `source` 的修改只落盘、不生效（与端口等 CLI 覆盖同语义），`GET /api/v1/settings` 仍回显磁盘/生效文档；
+    - `camera.flipX` / `camera.flipY` 纳入 Schema，`PUT /api/v1/camera/flip` 调用后同步写回 `config.json`，热重载仅翻转变化走 `ChangeKind::Preview` 直接调 `pipe.setFlip(...)` 不重开相机；`FramePipeline::initialize` 同时应用配置初值；
+    - `ChangeKind` / `classifyChange` 由 `win_local_service_main.cpp` 匿名命名空间迁入 `WinConfig.h` / `WinConfig.cpp`（配置域判定，main 与测试共用），新增 `Source` 取值；预览判定纳入 `camera.flipX` / `flipY`；
+    - `cmake/linux.cmake` 的 ARM 交叉构建：实际包含条件是根 `CMakeLists.txt` 的 `NOT CMAKE_CROSSCOMPILING`，且 `cmake/linux.cmake` 内为无条件 `find_package(OpenSSL/CURL REQUIRED)`。本卡在 `CMakeLists.txt` 增加 `RK_ENABLE_LINUX_SERVICE_CROSS` 选项，交叉模式下以 `find_package(... QUIET)` 探测 sysroot 依赖，命中且启用才包含 `linux.cmake`；默认关闭保持 `linux-arm-cross` 现状；`docs/capability-matrix.md` 同步条件说明。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `test_service_cli_args.cpp` 编写：
     1. `--port 0` / `--port 70000` / `--unknown-flag` 返回错误退出语义；
     2. CLI `--port 19090` 覆盖 `VF_SERVICE_HTTP_PORT=18080` 与磁盘 `8080`，且后续模拟 `PUT /api/v1/settings` 修改 `http.port=18888` 后磁盘按 `envFreeCfg_` 记录或明确响应，内存生效端口仍保持 CLI 锁定的 `19090`；
-    3. `PUT /api/v1/camera/flip`（`{flipX:true, flipY:false}`）后重建 `WinJsonConfigStore` 重新从磁盘读取仍为 `flipX=true`，且 `classifyChange` 返回 `ChangeKind::Preview`。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+    3. `--source rtsp://example.invalid/live`（或 `--source <本地视频/图片目录>`）推断类型并锁定 source：随后 PUT 修改 `source.uri` 只落盘，`current().source.uri` 仍为 CLI 值；
+    4. `PUT /api/v1/camera/flip`（`{flipX:true, flipY:false}`）后重建 `WinJsonConfigStore` 重新从磁盘读取仍为 `flipX=true`，且 `classifyChange` 返回 `ChangeKind::Preview`。
+  - 在 `test_frame_sources.cpp` 新增 gtest：`FramePipeline::switchFrameSource` 从图片序列目录 A 切到目录 B 后，新渲染帧来自 B（尺寸或标记色不同、无进程重启）；`source` 段任一字段变化被 `classifyChange` 判为 `ChangeKind::Source`（可用与 main 共享的判定函数或复制断言）。
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests` / WSL `ctest --preset linux`
-  - Expected: FAIL，尚未存在 CLI 解析器与 `camera.flipX`/`flipY` 字段。
-- [ ] **Step 3: 最小实现 CLI 覆盖、翻转持久化与 ARM 服务编译开关（GREEN）**
+  - Expected: FAIL，尚未存在 CLI 解析器、`camera.flipX`/`flipY` 字段、`ChangeKind::Source` 与 `switchFrameSource`。
+- [x] **Step 3: 最小实现 CLI 覆盖、翻转持久化、source 热切换与 ARM 服务编译开关（GREEN）**
   - 实现 `ServiceCliArgs` 并接入 `win_local_service_main.cpp`（Windows 与 Linux 共用）；
-  - 扩展 `WinJsonConfigStore` 持有不可变 `CliOverrides` 叠加层；
+  - 扩展 `WinJsonConfigStore` 持有不可变 `CliOverrides` 叠加层，并按上述规则实现 `--source` 的类型推断与锁定；
+  - `FramePipeline` 新增 `switchFrameSource(const SourceConfig&)`（复用 M4-1b 的工厂与关停顺序），`classifyChange` 增加 `ChangeKind::Source` 分支，`ensureCameraRunning` 对非相机源跳过；
   - 同步四端 Schema 添加 `camera.flipX`/`camera.flipY`（默认 `false`）、更新 `handleFlipCamera` 落盘与 `classifyChange`；
   - 更新 `docs/windows-web-spa/feature_parity.md` 备注与 `cmake/linux.cmake` 交叉编译探测逻辑（需验证 `linux-arm-cross` 环境缺失时不破坏默认交叉 job）。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；Windows PowerShell Web 构建与契约测试 `config-contract.test.js`、`openapi-mirror.test.js`、`web-contract.test.js`。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
-  - 建议信息：`feat(service): 支持服务 CLI 参数覆盖、相机翻转持久化与 ARM 可选构建`
+  - 建议信息：`feat(service): 支持 CLI 覆盖、source 热切换、翻转持久化与 ARM 构建`
+
+> **2026-12-09 完成记录**：`ServiceCliArgs` 落地——支持 `--config/--port/--host/--webroot/--source/--headless/--version/--help`，未知参数/缺值/非法端口打印 usage 并以退出码 2 结束；Windows 经 `GetCommandLineW` + `CommandLineToArgvW` 保真采集 UTF-8 参数（加 `shell32` 链接），Linux 直接用 argv；`--source` 按 URI 形态推断 rtsp/images/video。`WinJsonConfigStore` 新增不可变 `CliOverrides`（HTTP 端口、source 段）与 `setConfigPathOverride`，`current()` 叠加 CLI 覆盖；PUT 合并基底仍为 env-free `lastGoodJsonPretty_` ⇒ CLI 值不落盘、进程期免疫 PUT 与热重载；`--config` 优先于 `VF_SERVICE_CONFIG/RK_WCFR_CONFIG`。`CameraConfig` 新增 `flipX/flipY`（默认 false、旧配置缺键兼容）；`handleFlipCamera` 经 `updateFromJsonBody` 写回 config.json；`ChangeKind`/`classifyChange` 迁入 `WinConfig.h/.cpp` 并新增 `Source`（优先级 FullRestart → Source → Camera → Model → Preview），翻转归 `Preview`。`FramePipeline::switchFrameSource` 停旧采集（RTSP 先 close 再 join）→ 重建源 → 切回 camera 重新枚举并清空活动索引，非相机源直接重启采集线程；`initialize` 应用翻转初值；`ensureCameraRunning` 对非相机源直接返回，消除 `camera_no_device` 误报。ARM：根 `CMakeLists.txt` 增加 `RK_ENABLE_LINUX_SERVICE_CROSS`（默认 OFF）并在交叉模式以 `find_package(OpenSSL/CURL QUIET)` 探测 sysroot，命中才包含 `linux.cmake`；`docs/capability-matrix.md` 同步。四端契约：`config.schema.json`/`openapi.yaml`/运行时 schema/`types.ts` 增加可选布尔 `camera.flipX/flipY`，webroot 已重建。测试：新增 4 条 bool 用例（CLI 解析/覆盖优先级与 source 锁定/翻转持久化与 Preview 判定/`test_win_json_config` 翻转往返）与 2 条 gtest（图片序列 A→B 热切换、`classifyChange` 全 source 字段）；RED 已实测（契约测试因缺 flip 键失败、构建因缺 `ServiceCliArgs.cpp` 失败）。验证：Windows `win_unit_tests` 自定义 **154/154**、gtest **65 通过 + 7 跳过**（symlink 等环境跳过）/ 0 失败；WSL `linux_local_service` 增量构建 + `linux_service_smoke` Passed（2.03s）；Web `pnpm lint` **0 error**（3 条来自 `coverage/` 产物的既有 warning）、Vitest **167/167**、`pnpm build` 成功、`bundle:check` **PASS（628.1 KB ≤ 700 KB）**；`node --test` 三套契约 **22/22**；docs 审计 **0/0/0**；日志旁路扫描 0、RAII 扫描 0（桥接调用改 `this->open` 以区分成员虚调用）。CLI 运行冒烟：`--help`/`--version` 退出 0，`--port 0`/未知参数退出 2。**范围与限制**：① 按用户授权把 `cmake/windows.cmake`、`CMakeLists.txt`、`docs/capability-matrix.md` 扩入 Allowlist；另因 `types.ts` 字段不可选（序列化恒输出），同步修改 3 个原 Allowlist 外 Web 文件（`serverFormModel.ts` 及两个测试夹具）以通过 `tsc -b`，`PreviewPage.tsx` 无需改动（M4-1b 已按 source 禁用控件，热切换后随配置轮询恢复）；② `GET /api/v1/settings` 仍回显 `cfg_`（含环境变量、不含 CLI 覆盖），CLI 生效值以 `current()` 为准；③ `--host`/`--webroot` 仅解析并在事件日志标注生效卡，`--headless` 仅作为启动标记（预览跳过由 M3-3 门控承担）；④ ARM 交叉构建未实际执行（仅保持默认关闭路径不变，需工具链与 sysroot 才可验证）；⑤ 负载下既有 `pipeline_stale_command_does_not_run_after_reload_wait` 偶发一次，单独复跑全绿，与本卡改动无可达路径。
 
 ---
 
@@ -729,24 +742,26 @@ flowchart TD
     - 安全硬规：当 `bindHost` 不是回环地址（非 `127.0.0.1`/`::1`/`localhost`）时，若 `authToken_` 为空则 **`HttpFacesServer::start` 直接拒绝启动并返回 `false`**（记录脱敏启动失败事件，进程非零退出）；
     - `isAllowedAuthority(const HttpRequest& req, const std::string& bindHost)`：绑定 `127.0.0.1` 时仍严格只认回环 Host；绑定指定局域网 IP 时仅放行回环 + 该指定绑定 IP（绑定 `0.0.0.0` 时须要求非空合法 `Host` 头防重复 `Host` 头与畸形头）；`csrfCheckPasses` 对非回环绑定放行同 `Host` 同源请求但仍严拒 `Sec-Fetch-Site: cross-site` 与非绑定来源写请求。
 
-- [ ] **Step 1: 先更新安全规格并编写失败测试（RED）**
+- [x] **Step 1: 先更新安全规格并编写失败测试（RED）**
   - 先修订 `docs/security/auth-model.md` 增加局域网非回环监听安全条款（明确强制 Bearer Token 硬前提，维持回环模式向后兼容）。
   - 在 `tests/win/test_http_faces_server.cpp` 新增 4 条安全边界用例：
     1. `non_loopback_host_without_token_refuses_start`：传 `bindHost = "0.0.0.0"`（或局域网 IP）且未配置 Token，`start()` 返回 `false`；
     2. `non_loopback_host_with_token_starts_and_requires_bearer`：配置 Token 后启动成功，未带 Token 调 `/api/v1/settings` 仍返回 401，`/api/v1/health` 白名单仍匿名 200；
     3. `non_loopback_bound_ip_rejects_unrelated_host_header`：绑定具体局域网 IP 时带伪造第三方 `Host: evil.example` 返回 403；
     4. `loopback_default_unchanged`：默认 `127.0.0.1` 无 Token 兼容模式保持原状不破坏既有单测。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests`（筛选 `HttpFaces`） / WSL `ctest --preset linux`
   - Expected: FAIL，`start()` 当前无 `bindHost` 重载或未拦截空 Token 非回环启动。
-- [ ] **Step 3: 最小实现局域网强制鉴权监听（GREEN）**
+- [x] **Step 3: 最小实现局域网强制鉴权监听（GREEN）**
   - 为 `HttpFacesServer::start` 增加 `bindHost` 参数（支持 IPv4/IPv6 或点分地址绑定，保留原 4 参重载默认 `"127.0.0.1"`）；
   - 实现非回环绑定 + 空 Token 拒绝启动守卫、更新 `isAllowedAuthority` 与 `csrfCheckPasses`、接入 `win_local_service_main.cpp`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；`node scripts/security-policy-audit.js --ci && node --test tests/scripts/security-policy-audit.test.js`；`node scripts/docs-sync-audit.js --skip-links`（`high=0, medium=0`）。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service,security): 支持 --host 非回环绑定并强制 Bearer Token 鉴权`
+
+> **2026-12-09 完成记录**：**先更新安全规格再改代码**（本卡红线）：`docs/security/auth-model.md` 新增 §3.6「非回环绑定与强制认证」，同步修订 §3.1/§3.5/§5/§7，并把默认监听口径从「仅 127.0.0.1」改为「默认回环、显式 `--host` 非回环需 Token」。实现：`HttpFacesServer::start` 增加 `bindHost`（默认 `127.0.0.1`，旧 4 参调用兼容）；非回环且 `authToken_` 为空时直接返回 false、置 `lastStartErrorCode()=="insecure_non_loopback_without_token"`、写脱敏事件 `http_start_refused`（只含 bind 地址与原因码，绝不含 token）；支持 IPv4 / IPv6 / `localhost` / 通配 `0.0.0.0`、`::`（`SocketGuard` 工厂按地址族创建 socket，IPv6 置双栈）。Host 门禁改为绑定感知 `isAllowedAuthority(req, bindHost)`：回环绑定仅回环 Host；指定 IP 放行回环 + 该 IP；通配要求唯一语法合法 Host（拒绝缺失/重复/畸形/非法端口）。CSRF `csrfCheckPasses` 扩展为绑定感知：回环 Origin 恒放行；指定 IP 放行该 IP Origin；通配仅放行与请求 Host 同源的 Origin。`win_local_service_main.cpp` 把 `--host` 传入初始与热重载启动；非回环缺 token 首次启动记录事件、清理后以退出码 1 结束。文档同步 `SECURITY.md`、`docs/security/enablement-plan.md`、`docs/capability-matrix.md`、`docs/guides/linux-service-deploy.md`、`openapi.yaml`（token 主/旧变量名、非回环强制认证与 Host 规则）。测试：`test_http_faces_server.cpp` 新增 4 条 `HttpFacesBindSecurity.*`（无 token 拒启、非回环 + token 仍 401/health 200、指定 IP 伪造 Host 403 与绑定 IP Host 200、默认回环无 token 兼容 200），本机找到非回环 IPv4 实际执行（未跳过）；`--host` 的 `BoundIp` 用例经真实网卡地址收发。RED 已实测：`start` 5 参重载与 `lastStartErrorCode` 缺失导致编译失败。验证：Windows 自定义 **154/154**、gtest **69 通过 + 7 跳过** / 0 失败；WSL `linux_local_service` 增量构建 + `linux_service_smoke` Passed（1.90s）；`security-policy-audit` GREEN（5/5 单测通过）；三套 Node 契约 **22/22**；docs 审计 **0/0/0**；RAII 扫描 0、日志旁路扫描 0。**限制**：① 通配绑定为兼容任意网卡地址而接受「语法合法的任意 Host」，与 §3.6 的残余风险一致，不应据此放宽回环模式；② IPv6 绑定路径已编译但未在 IPv6 环境实跑；③ 真机/局域网防火墙策略与 TLS 未涉及，暴露公网仍不自证安全；④ 非回环 token 仍仅来自环境变量，配置字段 `http.authToken` 继续待 CONFIG 任务。
 
 ---
 
@@ -765,22 +780,24 @@ flowchart TD
     - `EndpointRegistry` 支持带参数路径模板 `/api/v1/persons/{id}`（URL 解码后禁止 `/`、`\`、`..`、控制字符及长度 > 128 字节，放行合法 UTF-8）；
     - 新增 REST 路由：`GET /api/v1/persons`、`DELETE /api/v1/persons/{id}`（不存在→404）、`PATCH /api/v1/persons/{id}`（body `{"newPersonId": "..."}`；新 ID 非法→400、旧 ID 不存在→404、新 ID 已存在→409）；`HttpFacesServer::csrfCheckPasses` 把 `PATCH` 与 `POST`/`PUT`/`DELETE` 同等校验。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `tests/win/test_face_database_encryption.cpp` 新增测试：`RKFDBSER1` 兼容加载（`updatedAtMs == 0`）、新写入为 `RKFDBSER2` 保留时间戳、删除与重命名后密文重读一致、旧 ID 查找失败；
   - 在 `tests/win/test_profile_runtime.cpp` 新增测试：`ProfileWinRecognizer` 调用 `removePerson` / `renamePerson` 后 `identify()` 立即使用新身份与刷新后的 `FaceSearchLinearIndex`，不再匹配旧 ID；
   - 在 `tests/win/test_http_faces_server.cpp` 与 `tests/win/test_endpoint_registry.cpp` 新增测试：`GET/DELETE/PATCH /api/v1/persons` 正常/400（含 `..` 或 `/` 越界）/404/409、`patch_method_requires_csrf_origin_and_token` 拦截跨站 `PATCH` 请求。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests`
   - Expected: FAIL。
-- [ ] **Step 3: 最小实现持久化、索引重建、同步锁与 REST CRUD（GREEN）**
+- [x] **Step 3: 最小实现持久化、索引重建、同步锁与 REST CRUD（GREEN）**
   - 实现 `FaceDatabase` `RKFDBSER2`、3 个识别器 CRUD 与 `ProfileWinRecognizer` 原子重建索引；
   - 在 `FramePipeline` 添加同步突变互斥与在途注册取消逻辑；
   - 升级 `EndpointRegistry` 参数化路径匹配与 ID 安全校验；实现 3 个 HTTP 端点、更新 `HttpFacesServer` `PATCH` CSRF 保护、更新 `openapi.yaml` 与 `JsonEndpointHandlers.cpp` 内嵌 OpenAPI 镜像（严守 `SEMANTIC_PINS`，不混入 `/api/v1/faces`）。
-- [ ] **Step 4: 全端验证通过（GREEN）**
+- [x] **Step 4: 全端验证通过（GREEN）**
   - Run: Windows `win_unit_tests` + `win_face_database_perf`；WSL `linux_local_service` + `linux_service_smoke`；`node --test tests/scripts/openapi-mirror.test.js`（更新 `embeddedOps.size` 最小数量断言或保持兼容 `>= 15`）。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 实现人脸图库 RKFDBSER2 CRUD、REST 端点与 PATCH CSRF 防护`
+
+> **2026-12-09 完成记录**：`FaceDatabase` 载荷升级为 `RKFDBSER2`（行尾 `updatedAtMs`，读取兼容 `RKFDBSER1` 缺省 `0`），新增 `removePerson` / `renamePerson`（保留时间戳）/ `listPersonSummaries`（按 id 排序），`updateMean` 写入时间戳。`IRecognizer` 三个 CRUD 方法带默认实现（`Failed` / 空列表，避免测试桩编译破坏），`FaceRecognizer`、`ArcFaceWinRecognizer`、`ProfileWinRecognizer` 全部覆盖；Profile 在删改成功后立即 `rebuildSearchIndex`，识别切换断言通过。`FramePipeline` 以 `databaseMutationMu_` 串行化删除/重命名/列举与 `processLoop` 的写路径，命中在途 `enrollPersonId_` 时同步取消并递增 `enrollEpoch_`，成功后 `saveDb`。`EndpointRegistry` 改为「精确路由优先 → `{id}` 单参数模板」两段匹配，参数经百分号解码与 UTF-8 校验，拒绝 `/`、`\`、`..`、控制字符及超 128 字节（400），方法不符统一 405。REST 新增 `GET /api/v1/persons`（`persons[]`：`personId` / `sampleCount` / `updatedAtMs`）、`DELETE /api/v1/persons/{id}`（404 不存在）、`PATCH /api/v1/persons/{id}`（`newPersonId`；非法 400 / 不存在 404 / 冲突 409）；`csrfCheckPasses` 将 `PATCH` 并入写方法；`openapi.yaml` 与内嵌 OpenAPI 镜像同步，`auth-model.md` §3.2 登记三条端点需认证。**验证**：Windows `win_unit_tests` 自定义 157/157、gtest 71 通过 + 7 跳过（新增 `face_db_ser2_crud_and_v1_compat`、`profile_crud_rebuilds_search_index`、`registry_param_route_captures_and_validates`、`HttpFacesPersons.ListDeleteRenameAndConflicts`、`HttpFacesPersons.PatchRequiresBearerAndCsrf` 全部 PASS）；`win_face_database_perf` 20.3s PASS；WSL `linux_local_service` 构建通过、`linux_service_smoke` 2.53s PASS；`node --test tests/scripts/` 237/237；`docs-sync-audit` high/medium/low 均 0；RAII 与日志旁路扫描 0 违规。Allowlist 偏差 1 个文件：`tests/win/win_unit_tests_main.cpp`——自定义 bool 测试需在该注册器登记（沿用既有惯例，非实现代码）。**过程说明**：`profile_crud_rebuilds_search_index` 初版 `templateSpaceId` 用非 hex 字符 `g`，manifest 校验拒绝导致初始化失败；改为 `a` 后通过（暴露的正是既有 manifest 校验，实现无缺陷）。**限制**：`HttpFacesServer.PathValidation` 在 Windows 上保持既有跳过（依赖 POSIX 语义），与本次改动无关；Web 人员库页面属后续 `M4-3c`。
 
 ---
 
@@ -797,25 +814,27 @@ flowchart TD
     - `PersonDisplayNameStore.rename(@NonNull String oldPersonId, @NonNull String newPersonId)`：若旧显示名 `.enc` 存在，同样按旧 `oldPersonId` AAD 解密再按新 `newPersonId` AAD 重加密落盘并更新缓存、擦除明文字节；
     - `EnrollmentAndModelUiController` 在人员管理弹窗补齐重命名按钮/输入校验，成功后同步调用 `refreshGalleryFromRepository`（`replaceGallery`）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `AndroidEnrollmentRepositoryTest.java` 新增：
     1. `renameUserIdReencryptsTemplateAndPreservesLookup`：用真实 AES-GCM test key provider 验证重命名后旧 `userId` 查无此人、新 `userId` 可正常通过 `readTemplate` 解密验证通过（证明新 AAD 与密文一致，而非裸改名导致 `BAD_AUTH`）；
     2. `renameUserIdRejectsDuplicateTargetWithoutDataLoss`：目标已存在时返回 `DUPLICATE_USER` 且双边数据不变；
     3. `renameUserIdRollbackOnRegistryFailureLeavesOldDataIntact`：注入 `persistRegistry` IO 失败，断言新文件回滚清理、旧条目与旧密文完好可读；
     4. `renameUserIdRefusesIncompleteRegistry`（沿用 A8 完整性门）。
   - 在 `PersonDisplayNameStoreTest.java` 新增 `renameReencryptsDisplayNameWithNewAad` 与旧显示名清理测试。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*AndroidEnrollmentRepositoryTest*" --tests "*PersonDisplayNameStoreTest*"`
   - Expected: FAIL，未定义 `renameUserId` 与 `PersonDisplayNameStore.rename`。
-- [ ] **Step 3: 最小实现安全重加密迁移与 UI 联动（GREEN）**
+- [x] **Step 3: 最小实现安全重加密迁移与 UI 联动（GREEN）**
   - 实现 `AndroidEnrollmentRepository.renameUserId`（严守先校验完整性、重加密校验、写注册表、清旧件、全程 `try/finally` 清零敏感缓冲）；
   - 实现 `PersonDisplayNameStore.rename`；
   - 在 `EnrollmentAndModelUiController` 添加“重命名”操作并同步刷新内存 `replaceGallery` 与缓存，注意符合 `FeaturePlaintextCopyZeroingStructureTest` 安全结构约束；同步更新 `docs/designs/android-enrollment-design.md`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:checkApkFaceModels :app:testDebugUnitTest :app:lintDebug`
   - Expected: 全部 PASS（含 `FeaturePlaintextCopyZeroingStructureTest`）。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(android): 补齐人员仓储 renameUserId 与模板/显示名重加密迁移`
+
+> **2026-12-09 完成记录**：`AndroidEnrollmentRepository.renameUserId` 在 `dirLockFor` 锁内按「完整性/冲突校验 → 旧 AAD 解密 → 新 AAD 重加密写入并回读校验 → FREG2 原子提交 → 删旧模板」执行；旧模板删除失败时回滚注册表并删除新密文，回滚本身失败则保留新密文并在文案中如实上报；明文模板缓冲在 `finally` 清零。`PersonDisplayNameStore.rename` 按 `NAM0||sha256(personId)` 重加密显示名、回读逐字节校验后清理旧 `.enc` 与 `.bak`，并迁移缓存；旧件只剩 `.bak` 时由读路径阶段 1 恢复基线接管后一并清理。UI 在人员管理弹窗新增「重命名人员…」入口（选择人员 → 输入新 id → 后台迁移 → `refreshGalleryFromRepository`），显示名迁移失败只降级显示、不回滚模板。**`MainActivity.java` 未改动**：人员管理/显示名 UI 已在 Task 2.1a 迁入控制器，且该文件由并行 M4-5 会话声明所有权。**Allowlist 偏差 1 个文件**：`RecoveryDialogBoundaryTest` 会抽取 `showPersonManagementDialog` 单独编译，故为其 HarnessUi 增加一个 no-op `showRenamePersonPicker` 桩（仅适配新入口，断言语义不变）。验证：RED 阶段 14 个「找不到符号」编译错误；`testDebugUnitTest` **425/425 通过、0 失败**（其中 `AndroidEnrollmentRepositoryTest` 52、`PersonDisplayNameStoreTest` 27、`RecoveryDialogBoundaryTest` 6、`FeaturePlaintextCopyZeroingStructureTest` 2）；`assembleDebug`、`checkApkFaceModels`（APK 内无 `assets/face_models`）、`lintDebug` 全部 BUILD SUCCESSFUL；`docs-sync-audit` high/medium/low 均为 0。**过程说明**：并行 M4-1b/M4-5 在同一 master 工作区构建，曾出现 `MainActivity` 半成品（`bindBackgroundPrivacyControls` 尚未落盘）与 `app/build` 中间产物被并发构建打坏（`NativeFaceBridge$EnrollmentFrameListener unavailable`）两次干扰；经跨会话协调、待 M4-5 空闲后重跑通过。**限制**：重命名 UI 仅有编译/结构级覆盖（`RecoveryDialogBoundaryTest` 不点击新入口），无 Robolectric 行为断言；RK3288 真机闭环仍未验收。UI 接线的结构守卫作为后续补齐并入 **M4-8**。
 
 ---
 
@@ -888,24 +907,26 @@ flowchart TD
     - `preview_nativeGetRtmpFrame` 在 RTMP 推流活跃期间继续按需合成带框叠加帧；
     - 本地服务 `--headless` 模式下禁用静态预览合成与 JPEG 编码缓存写入（无预览消费端 0 合成开销）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `CameraForegroundServiceTest.java`（纯 JVM / Android 单元测试）与 `tests/scripts/android-boundary-contract.test.js` 编写：
     1. Manifest 静态契约：声明 `android.permission.FOREGROUND_SERVICE_CAMERA` 且服务节点具备 `camera` foregroundServiceType；
     2. `MainActivity.onStop()` 在开启后台运行开关时不停止 CameraX 与引擎监控，关闭开关时仍按原策略停止；
     3. `StatusService` 在 `canDrawOverlays == false` 时仅跳过悬浮窗绘制而非自杀，保持前台通知存活。
   - 在 `HiddenPreviewPrivacyTest.java` 编写：开启隐藏预览后，UI 视图状态机进入遮蔽态（Surface/MonitorView 设为 `GONE` / 释放 `PreviewWindowHolder`、识别结果 TextView 文案强制不含人名/得分、而 `isRtmpOverlayConsumerActive()` 仍为 `true`）。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest`
   - Expected: FAIL，现有 `MainActivity.onStop()` 无条件停监控、Manifest 缺权限。
-- [ ] **Step 3: 最小实现真后台服务与隐藏预览遮蔽（GREEN）**
+- [x] **Step 3: 最小实现真后台服务与隐藏预览遮蔽（GREEN）**
   - 将 `CameraXCaptureController` 绑定宿主迁移为可在 `CameraForegroundService` 的 `LifecycleOwner` 下运行；
   - 在 `AndroidManifest.xml` 添加 `FOREGROUND_SERVICE_CAMERA` 与服务声明（**注意检查并同步 `android-boundary-contract.test.js` 权限校验**）；解除 `StatusService` 对悬浮窗的强终止逻辑；
   - 在 `MainActivity` 落盘持久化隐藏预览与后台运行偏好，开启隐藏预览时清空并遮蔽识别结果文字、释放预览 Surface 渲染、`FLAG_SECURE` 控制，并维持 `preview_nativeGetRtmpFrame` 活跃标志；同步确保竖屏/横屏双布局新增控件同步并通过 `android-layout-entry-parity.test.js`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Android `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:checkApkFaceModels :app:testDebugUnitTest :app:lintDebug`；WSL JNI 11 源语法检查；`node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js tests/scripts/android-rtmp-behavior.test.js`（注：`android-rtmp-behavior` 需有 `javac`/`java` 环境）。
   - Expected: 全部 PASS，无真机下诚实标注“真机熄屏/后台采流与防画面泄露待上机复验”。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(android,service): 落地前台真后台采集服务与同步遮蔽文字的隐藏预览`
+
+> **2026-12-09 完成记录（Android 轨；服务端 `--headless` 受前置缺失未做）**：新增 `CameraForegroundService`（前台服务类型 `camera|dataSync`，通知栏「恢复显示 / 停止运行」Action，自定义常驻 STARTED 的 `LifecycleOwner` 供 CameraX `bindToLifecycle`，停止运行经同进程静态委托回调 `stopMonitoring`）；`MainActivity` 的 `onStop`/`onPause` 改走 `BackgroundPolicy`（后台运行开启时不停止监控、不释放采集；仅剪枝 UI 预览帧循环，回前台恢复），CameraX 宿主从 Activity 迁到服务级 LifecycleOwner；`StatusService` 无悬浮窗权限时仅跳过悬浮窗绘制、不再 `stopSelf`。隐藏预览：`HiddenPreviewPolicy` 纯策略 + `HiddenPreviewPolicy.Ui` 接缝，开启时隐藏 Surface/MonitorView 两条预览路径、清空并隐藏识别事件面板、状态栏强制「后台隐身运行中」、按偏好设置/清除 `FLAG_SECURE`，`onNativeResult` 在隐藏期间不再写入识别文字；RTMP 叠加消费端由 `RtmpStreamCoordinator.isRtmpOverlayConsumerActive()`（相机输入活跃）判定，隐藏预览不影响 `preview_nativeGetRtmpFrame` 的独立取帧。竖屏/横屏布局同步新增 `switch_background_run` / `switch_hidden_preview` / `switch_hidden_preview_flag_secure` 并加入 parity 白名单；`build.gradle` 引入已缓存的 `androidx.lifecycle:lifecycle-runtime:2.6.1`（不使用未缓存的 lifecycle-service）。测试：新增 `CameraForegroundServiceTest`（6 项：策略真值表、Manifest camera 型契约、StatusService 无权限不自杀的源码结构锚、MainActivity 策略接线）与 `HiddenPreviewPrivacyTest`（3 项：遮蔽态、无防截屏偏好、恢复态），Android 单元测试全量 **424/424 通过**（基线 415 项 + 新增 9 项）；`assembleDebug`、`checkApkFaceModels`（APK 无模型权重）、`lintDebug` 通过；`node --test` 三个脚本 8/8 通过（含 `android-rtmp-behavior` 用 JDK 21 实跑）；`jni-sync-audit` 无差异。**未做与限制**：① 服务端 `--headless` 子项依赖的 `M4-2a` 尚未合入，本卡未触碰 `win_local_service_main.cpp`；② 真机退后台/熄屏采流、防画面泄露与 `FLAG_SECURE` 实际效果**待上机复验**；③ `src/cpp/jni/preview.cpp` / `engine.cpp` 未改（新增的 `isRtmpOverlayConsumerActive` 为 Java 侧状态，未新增 native 方法，`NativeLibStubCoverageTest` 不受影响）；④ 本卡与 M4-1b、M4-3b 并行于同一 `master` 工作区，提交时仅纳入本卡文件。退出语义硬化与真机复验已并入 **M4-9**。
 
 ---
 
@@ -940,6 +961,55 @@ flowchart TD
 - [ ] **Step 1**: 按 [Linux 服务部署指南](../guides/linux-service-deploy.md) 在目标机部署 `linux_local_service`（含新目录 `webroot`、XDG/0600 密钥、非回环 `--host` 搭配 `VF_SERVICE_HTTP_AUTH_TOKEN`、`systemd` 单元）。
 - [ ] **Step 2**: 实测 V4L2 设备枚举（无 `ENOENT` 刷屏）、MJPEG/SSE 预览、图库 CRUD、退后台/真机熄屏推流（若同时验收 Android 端）并脱敏留存日志。
 - [ ] **Step 3**: 仅针对真实通过的平台/条目，精确解除 `AGENTS.md` 与能力矩阵中的“未验收”声明（未实测项继续诚实留空），跑通 `node scripts/docs-sync-audit.js`。
+
+---
+
+### Task M4-8：Android 人员重命名 UI 结构守卫（M4-3b 后续补齐）
+
+- **前置依赖**：`M4-3b` 已合入。**范围限定**：仅补测试守卫，不触碰 `MainActivity`（归 M4-5）；无 Robolectric，沿用本仓「源码结构守卫」范式（参照 `RegistryRecoveryUiStructureTest`）。
+- **Background**：M4-3b 的重命名 UI 只有编译级覆盖（`RecoveryDialogBoundaryTest` 的抽方法探针不点击新入口），缺少对「入口接线 / 输入校验 / 调用顺序」的回归锚。安全关键的重加密与回滚已由仓库/存储层行为用例覆盖，本卡只补 UI 接线层。
+- **Files / Allowlist:**
+  - Create: 在现有 Android 单元测试目录下新建 `PersonRenameUiStructureTest.java`
+  - Modify: `src/java/com/example/rk3288_opencv/EnrollmentAndModelUiController.java`（**仅当守卫暴露真实接线缺陷时**做最小修正）
+- **Interfaces:**
+  - Consumes: `EnrollmentAndModelUiController` 的 `showPersonManagementDialog` / `showRenamePersonPicker` / `promptRenamePerson` / `renamePerson` 源码文本（先剥离注释与字符串字面量再做结构匹配）。
+  - Produces: 三条判别性结构断言——① 人员列表弹窗存在「重命名人员…」正按钮，且回调指向 `showRenamePersonPicker(entries, repo, names)`；② `promptRenamePerson` 在调用 `renamePerson(...)` 之前拒绝空 id 与新旧相同；③ `renamePerson` 的调用顺序为 `repo.renameUserId` → `names.rename` → `refreshGalleryFromRepository`（防止未来重排导致显示名或图库漏更新）。
+
+- [ ] **Step 1: 编写结构守卫（RED）**
+  - 新建 `PersonRenameUiStructureTest`，按上述三条断言读取控制器源码；先断言当前接线存在（若不成立即说明 M4-3b 接线有缺陷）。
+- [ ] **Step 2: 运行并验证判别力**
+  - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*PersonRenameUiStructureTest*"`
+  - Expected: PASS；再做两个变异（删除正按钮回调 / 调换 `renamePerson` 中 `names.rename` 与 `refreshGalleryFromRepository` 的顺序），要求恰好对应断言转红，恢复后全绿。
+- [ ] **Step 3: 最小修正（仅当暴露真实缺陷）**
+  - 若 Step 1/2 暴露接线缺陷，在控制器内做最小修正；否则本卡不改生产代码。
+- [ ] **Step 4: 全量验证（GREEN）**
+  - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest` 与 `node scripts/docs-sync-audit.js --skip-links`。
+  - Expected: 全部 PASS；docs audit high/medium/low 均为 0。真机 UI 行为仍归属 M4-7/真机验收，不以结构守卫冒充。
+- [ ] **Step 5: 提交草案（待用户许可）**
+  - 建议信息：`test(android): 补齐人员重命名 UI 结构守卫`
+
+### Task M4-9：M4-5 前台服务退出语义硬化与真机后台/隐藏预览复验（M4-5 后续）
+
+- **前置依赖**：`M4-5` 已合入。**范围限定**：服务退出语义为纯代码小改；真机项须 RK3288 设备与用户真机验收授权，未授权时不得把本卡写成已完成。
+- **Background**：M4-5 评估结论——除服务端 `--headless`（依赖 `M4-2a`，不在本卡）外无需追加功能性改动；JNI `preview.cpp` / `engine.cpp` 经复核不需要改（RTMP 活跃时 `getRenderFrame` 自身维持 500ms 消费窗口，隐藏预览不影响带框帧合成；`RtmpCameraInput` 允许 5 秒无新帧后重复上一帧，首帧延迟不构成失败）。剩余两项：① `CameraForegroundService` 对 `ACTION_START` 返回 `START_STICKY`，进程被杀后系统会重启一个无 Activity/Engine/采集的「僵尸通知」服务；② 真机退后台/熄屏与隐藏预览防泄露只有结构与单测覆盖。
+- **Files / Allowlist:**
+  - Modify: `src/java/com/example/rk3288_opencv/CameraForegroundService.java`、`tests/unit/java/com/example/rk3288_opencv/CameraForegroundServiceTest.java`、`docs/capability-matrix.md`、`docs/specs/2026-10-17-rtmp-hidden-preview-design.md`
+  - Test: `CameraForegroundServiceTest.java`（结构守卫）、真机复验记录
+- **Interfaces:**
+  - Produces: `ACTION_START` 路径返回 `START_NOT_STICKY`（进程死亡后不再自动复活空服务）；`CameraForegroundServiceTest` 增加源码结构断言，防止退回 `START_STICKY`；真机复验结果按条目写入能力矩阵与隐藏预览设计文档（未通过项继续如实留空）。
+
+- [ ] **Step 1: 编写失败测试（RED）**
+  - 在 `CameraForegroundServiceTest` 增加结构断言：`onStartCommand` 的 `ACTION_STOP` 分支返回 `START_NOT_STICKY`，且默认（非停止）分支同样返回 `START_NOT_STICKY`；当前实现应为 FAIL。
+- [ ] **Step 2: 运行测试确认失败（RED）**
+  - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*CameraForegroundServiceTest*"`
+  - Expected: FAIL，默认分支仍为 `START_STICKY`。
+- [ ] **Step 3: 最小实现（GREEN）**
+  - 将默认分支改为 `START_NOT_STICKY`（服务只在监控运行期间有意义；进程死亡后由用户重新启动应用）。不改变通知、前台类型与停止委托语义。
+- [ ] **Step 4: 自动化与真机验证**
+  - Run: `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js`。
+  - 真机（获授权后，两台分别执行）：开启后台运行 → 退后台/熄屏 5 分钟以上 → 确认预览可恢复、RTMP 接收端帧数持续增长、无 `CAMERA_INPUT_FAILED`；开启隐藏预览 → 截图/录屏被 `FLAG_SECURE` 拦截、两条预览路径不可见、识别面板/状态栏/通知栏无人名与置信度、RTMP 端仍有带框叠加；强杀进程 → 确认无遗留「后台运行中」通知。结果脱敏记录；未通过项不得写成已通过。
+- [ ] **Step 5: 提交草案（待用户许可）**
+  - 建议信息：`fix(android): 前台服务退出不再自动复活并记录真机后台复验`
 
 ---
 

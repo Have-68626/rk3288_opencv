@@ -166,8 +166,34 @@ JsonValue JsonSchemaValidator::buildSettingsDocSchema() {
         camProps.o["width"] = objBoolInt(true, 1, 8192);
         camProps.o["height"] = objBoolInt(true, 1, 8192);
         camProps.o["fps"] = objBoolInt(true, 1, 240);
+        // M4-2a：翻转可选布尔（不进 required：旧 config.json 缺键必须仍可装载）。
+        camProps.o["flipX"] = objBool();
+        camProps.o["flipY"] = objBool();
         cam.o["properties"] = std::move(camProps);
         props.o["camera"] = std::move(cam);
+    }
+
+    // source（M4-1b：通用帧源）。顶层**可选**（旧 config.json 无此段时默认 camera），
+    // 段内五个字段必填；type 取值归一见 WinJsonConfig.cpp 的 normalizeSourceType。
+    {
+        JsonValue src = JsonValue::makeObject();
+        src.o["type"] = JsonValue::makeString("object");
+        src.o["additionalProperties"] = JsonValue::makeBool(false);
+        JsonValue srcReq = JsonValue::makeArray();
+        srcReq.a.push_back(JsonValue::makeString("type"));
+        srcReq.a.push_back(JsonValue::makeString("uri"));
+        srcReq.a.push_back(JsonValue::makeString("loop"));
+        srcReq.a.push_back(JsonValue::makeString("readTimeoutMs"));
+        srcReq.a.push_back(JsonValue::makeString("reconnectMs"));
+        src.o["required"] = std::move(srcReq);
+        JsonValue srcProps = JsonValue::makeObject();
+        srcProps.o["type"] = objStr();
+        srcProps.o["uri"] = objStr();
+        srcProps.o["loop"] = objBool();
+        srcProps.o["readTimeoutMs"] = objBoolInt(true, 100, 60000);
+        srcProps.o["reconnectMs"] = objBoolInt(true, 50, 60000);
+        src.o["properties"] = std::move(srcProps);
+        props.o["source"] = std::move(src);
     }
 
     // recognition

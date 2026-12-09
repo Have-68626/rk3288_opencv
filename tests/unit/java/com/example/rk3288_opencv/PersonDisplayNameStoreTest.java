@@ -659,8 +659,78 @@ public class PersonDisplayNameStoreTest {
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // 子代理 4 P4：实例级注入的结构守卫（替代此前的「进程级静态 + 各测试类自觉复位」约定）
+    // M4-3b：显示名随人员重命名按新 AAD 重加密迁移
     // ═══════════════════════════════════════════════════════════════════════════
+
+    /**
+     * 重命名必须按「旧 personId AAD 解密 → 新 personId AAD 重加密」迁移，而不是文件系统裸改名。
+     *
+     * <p>裸改名会把 {@code NAM0||sha256(oldId)} 的 AAD 原样带到新文件名下，新 id 永远解不开。
+     * 反证：把新密文**放回旧路径**后，旧 id 的 AAD 必须解不开（{@code readFromDisk} 返回 null）。
+     */
+    @Test
+    public void renameReencryptsDisplayNameWithNewAad() throws Exception {
+        File dir = tmp.newFolder();
+        PersonDisplayNameStore s = newStore(dir);
+        assertTrue(s.save("alice", "张三"));
+        File oldFile = FeatureTemplateEncryptedStore.nameFileForPersonInDir(dir, "alice");
+        File newFile = FeatureTemplateEncryptedStore.nameFileForPersonInDir(dir, "bob");
+
+        assertTrue("重命名应成功", s.rename("alice", "bob"));
+        assertFalse("旧显示名文件应清理", oldFile.exists());
+        assertTrue("新显示名文件应存在", newFile.isFile());
+        assertEquals("缓存应迁移到新 id", "张三", s.get("bob"));
+        assertEquals("旧 id 缓存应清空", "alice", s.get("alice"));
+
+        PersonDisplayNameStore reader = newStore(dir);
+        reader.prefetch(Collections.singletonList("bob"));
+        assertEquals("新 AAD 应能解出原显示名", "张三", reader.get("bob"));
+
+        // 反证：把新密文复制回旧路径 —— 旧 AAD 与信封内 AAD 不一致，必须解不开。
+        java.nio.file.Files.copy(newFile.toPath(), oldFile.toPath());
+        try {
+            assertNull("新密文以旧 personId 的 AAD 必须解密失败（证明不是裸改名）",
+                    newStore(dir).readFromDisk("alice"));
+        } finally {
+            oldFile.delete();
+        }
+    }
+
+    /**
+     * 旧显示名只剩 {@code .bak}（上次写入崩溃现场）时：读路径先恢复基线，迁移成功后
+     * **主文件与备份都必须清理**，不得留下可被下次读取复活的 PII 种子。
+     */
+    @Test
+    public void renameCleansOldDisplayNameBackup() throws Exception {
+        File dir = tmp.newFolder();
+        PersonDisplayNameStore s = newStore(dir);
+        assertTrue(s.save("alice", "张三"));
+        File oldFile = FeatureTemplateEncryptedStore.nameFileForPersonInDir(dir, "alice");
+        File oldBak = new File(dir, oldFile.getName() + ".bak");
+        assertTrue("前置：应能把主文件改名为 .bak", oldFile.renameTo(oldBak));
+        assertFalse("前置：主文件应已不在", oldFile.exists());
+
+        assertTrue(s.rename("alice", "bob"));
+        assertFalse("旧主文件（由读路径恢复基线产生）应清理", oldFile.exists());
+        assertFalse("旧 .bak 必须一并清理", oldBak.exists());
+        assertEquals("张三", s.get("bob"));
+    }
+
+    /** 没有旧显示名时重命名视为成功（无内容可迁移）；空 id 与同 id 的边界语义。 */
+    @Test
+    public void renameHandlesAbsentSourceAndInvalidArguments() throws Exception {
+        File dir = tmp.newFolder();
+        PersonDisplayNameStore s = newStore(dir);
+
+        assertTrue("无旧显示名 → 无事可做，视为成功", s.rename("ghost", "ghost2"));
+        assertFalse(FeatureTemplateEncryptedStore.nameFileForPersonInDir(dir, "ghost2").exists());
+
+        assertTrue("新旧相同 → no-op 成功", s.rename("alice", "alice"));
+        assertFalse("空旧 id 应拒绝", s.rename("", "bob"));
+        assertFalse("空新 id 应拒绝", s.rename("alice", ""));
+    }
+
+
 
     /**
      * 实例级注入**不跨实例泄漏**：两个实例各注入不同替身、互不影响。

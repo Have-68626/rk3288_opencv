@@ -191,6 +191,24 @@ double ProfileWinRecognizer::threshold() const { return threshold_; }
 void ProfileWinRecognizer::setThreshold(double t) { if (std::isfinite(t) && t > 0.0 && t <= 1.0) threshold_ = t; }
 std::vector<std::string> ProfileWinRecognizer::personIds() const { return db_.listPersonIds(); }
 
+PersonMutationResult ProfileWinRecognizer::removePerson(const std::string& personId) {
+    if (!ready_) return PersonMutationResult::Failed;
+    const auto result = db_.removePerson(personId);
+    if (result == PersonMutationResult::Ok) rebuildSearchIndex();
+    return result;
+}
+
+PersonMutationResult ProfileWinRecognizer::renamePerson(const std::string& oldId, const std::string& newId) {
+    if (!ready_) return PersonMutationResult::Failed;
+    const auto result = db_.renamePerson(oldId, newId);
+    if (result == PersonMutationResult::Ok) rebuildSearchIndex();
+    return result;
+}
+
+std::vector<PersonSummary> ProfileWinRecognizer::listPersonSummaries() const {
+    return db_.listPersonSummaries();
+}
+
 #if defined(RK_ENABLE_TEST_SEAMS)
 bool ProfileWinRecognizer::searchIndexReadyForTesting() const {
     return std::atomic_load(&index_) != nullptr;

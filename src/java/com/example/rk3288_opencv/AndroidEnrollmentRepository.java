@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -564,6 +565,175 @@ public final class AndroidEnrollmentRepository {
                 }
             }
             return new Result(Status.OK, e, "");
+        }
+    }
+
+    /**
+     * 重命名人员（M4-3b）：在目录锁内完成「旧 AAD 解密 → 新 AAD 重加密 → 回读校验 → FREG2 提交 →
+     * 清理旧模板」，全程拒绝文件系统裸改名。
+     *
+     * <h2>为什么不能裸改名</h2>
+     * 模板信封把 {@code sha256(userId)||mv||sv} 写入 AES-GCM 的 AAD；裸改名后新 userId 解密必然
+     * 标签校验失败（{@code BAD_AUTH}），显示名同理（{@code NAM0||sha256(personId)}）。故必须用旧
+     * userId 的 AAD 解密出明文，再以新 userId 的 AAD 重新加密落盘并回读验证。
+     *
+     * <h2>事务顺序（任一步失败都回滚）</h2>
+     * <ol>
+     *   <li>前置：平台支持、注册表 {@code status==OK} 且枚举完整（与 {@link #add} 同口径）、旧条目存在、
+     *       目标 userId 与目标模板文件均不冲突（{@link Status#DUPLICATE_USER}）；</li>
+     *   <li>读取并解密旧模板至内存 {@code byte[]}；</li>
+     *   <li>以新 userId + 原模型版本/schema 写入新 {@code u_<sha256(newId)>.bin}，并**回读校验**
+     *       可解密（不以「写返回 OK」代替）；</li>
+     *   <li>原子持久化更新后的 FREG2 注册表（替换条目，保留入册时间）；</li>
+     *   <li>成功后再删除旧模板（含 {@code .bak}）。若删除失败：回滚注册表回旧条目并删除新密文；
+     *       若回滚也失败，保留新密文以匹配已提交的新条目，并在 {@link Result#message} 如实说明。</li>
+     * </ol>
+     *
+     * <p>明文模板缓冲在 {@code finally} 中 {@code Arrays.fill} 清零（含异常/提前返回路径）；
+     * 所有失败分支都不会留下孤儿密文或悬空条目（除非回滚本身失败并在文案中如实上报）。
+     */
+    @NonNull
+    public Result renameUserId(@NonNull String oldUserId, @NonNull String newUserId) {
+        synchronized (dirLock()) {
+            if (oldUserId == null || oldUserId.isEmpty() || newUserId == null || newUserId.isEmpty()) {
+                return new Result(Status.INVALID_ARGUMENT, null, "userId 不能为空");
+            }
+            if (oldUserId.equals(newUserId)) {
+                return new Result(Status.INVALID_ARGUMENT, null, "新旧 userId 相同，无需重命名");
+            }
+            if (!isEnrollmentEnabled()) {
+                return new Result(Status.UNSUPPORTED_PLATFORM, null, unsupportedReason());
+            }
+            EnrollmentRegistryCodec.Snapshot snap = loadRegistry();
+            if (snap.status != Status.OK) {
+                return new Result(snap.status, null, snap.message);
+            }
+            // 与 add 相同：枚举不完整时「新 userId 是否已被占用」的判断不可靠，拒绝且不写任何字节。
+            if (!snap.complete) {
+                return new Result(Status.CORRUPTED, null,
+                        "注册表枚举不完整（" + snap.message + "），已拒绝重命名以免索引错乱；"
+                                + "请删除任一在册人员以重写注册表，或经「旁置损坏注册表」恢复");
+            }
+            final Entry oldEntry = find(snap.entries, oldUserId);
+            if (oldEntry == null) {
+                return new Result(Status.NOT_FOUND, null, "未找到该人员");
+            }
+            final Entry conflict = find(snap.entries, newUserId);
+            final File newTpl = templateFileFor(newUserId);
+            if (conflict != null || newTpl.exists()) {
+                return new Result(Status.DUPLICATE_USER, conflict,
+                        conflict != null ? "目标 userId 已被占用，仓库拒绝重命名"
+                                : "目标模板文件已存在，仓库拒绝重命名");
+            }
+            final File oldTpl = templateFileFor(oldUserId);
+            if (!oldTpl.isFile()) {
+                return new Result(Status.NOT_FOUND, oldEntry, "旧模板文件不存在，无法重命名");
+            }
+
+            byte[] plaintext = null;
+            boolean newWritten = false;
+            boolean registryCommitted = false;
+            try {
+                FeatureTemplateEncryptedStore.ReadResult rr = FeatureTemplateEncryptedStore.read(
+                        keyProvider, ctx, oldTpl, oldUserId,
+                        oldEntry.modelVersion, oldEntry.templateSchemaVersion, false);
+                if (rr.code != FeatureTemplateEncryptedStore.Code.OK || rr.plaintext == null) {
+                    return new Result(mapStoreCode(rr.code), oldEntry, describe(rr.code));
+                }
+                plaintext = rr.plaintext;
+
+                FeatureTemplateEncryptedStore.WriteResult wr = FeatureTemplateEncryptedStore.write(
+                        keyProvider, ctx, newTpl, newUserId, plaintext,
+                        oldEntry.modelVersion, oldEntry.templateSchemaVersion);
+                if (wr.code != FeatureTemplateEncryptedStore.Code.OK) {
+                    return new Result(mapStoreCode(wr.code), oldEntry, describe(wr.code));
+                }
+                newWritten = true;
+
+                // 回读校验：证明新密文与新 userId 的 AAD 一致（裸改名式迁移会在这里失败）。
+                FeatureTemplateEncryptedStore.ReadResult verify = FeatureTemplateEncryptedStore.read(
+                        keyProvider, ctx, newTpl, newUserId,
+                        oldEntry.modelVersion, oldEntry.templateSchemaVersion, false);
+                final boolean verifyOk = verify.code == FeatureTemplateEncryptedStore.Code.OK
+                        && verify.plaintext != null;
+                if (verify.plaintext != null) {
+                    Arrays.fill(verify.plaintext, (byte) 0);
+                }
+                if (!verifyOk) {
+                    deleteTemplateQuietly(newTpl);
+                    newWritten = false;
+                    return new Result(Status.DECRYPT_FAILED, oldEntry,
+                            "新模板回读校验失败，已撤销重命名");
+                }
+
+                byte[] raw = readFileQuietly(newTpl);
+                if (raw == null || raw.length == 0) {
+                    deleteTemplateQuietly(newTpl);
+                    newWritten = false;
+                    return new Result(Status.IO_ERROR, oldEntry, "重命名后无法回读新模板文件，已撤销");
+                }
+                final Entry newEntry = new Entry(newUserId, oldEntry.modelVersion,
+                        oldEntry.templateSchemaVersion, raw.length,
+                        FeatureTemplateEncryptedStore.sha256Hex(raw), oldEntry.createdAtMs);
+
+                List<Entry> next = new ArrayList<>(snap.entries);
+                for (int i = 0; i < next.size(); i++) {
+                    if (next.get(i).userId.equals(oldUserId)) {
+                        next.set(i, newEntry);
+                        break;
+                    }
+                }
+                Status persisted = persistRegistry(next);
+                if (persisted != Status.OK) {
+                    deleteTemplateQuietly(newTpl);
+                    newWritten = false;
+                    return new Result(persisted, oldEntry, "注册表写入失败，已撤销重命名");
+                }
+                registryCommitted = true;
+
+                // 注册表已提交新条目：最后清理旧模板。删不掉时回滚注册表（并删新密文），保持旧态。
+                boolean oldRemoved = deleteTemplateQuietly(oldTpl);
+                if (!oldRemoved) {
+                    Status rollback = persistRegistry(snap.entries);
+                    if (rollback == Status.OK) {
+                        boolean newGone = deleteTemplateQuietly(newTpl);
+                        newWritten = !newGone;
+                        return new Result(Status.IO_ERROR, oldEntry, newGone
+                                ? "旧模板删除失败，已回滚注册表并删除新模板"
+                                : "旧模板删除失败，已回滚注册表，但新模板回滚失败（可能残留孤儿模板）");
+                    }
+                    // 回滚失败：新条目已生效，保留新密文避免悬空；如实上报需人工核对。
+                    return new Result(Status.IO_ERROR, oldEntry,
+                            "旧模板删除失败且注册表回滚失败（新旧条目可能并存，请人工核对）");
+                }
+                return new Result(Status.OK, newEntry, "");
+            } catch (Throwable t) {
+                if (!registryCommitted) {
+                    if (newWritten) {
+                        deleteTemplateQuietly(newTpl);
+                        newWritten = false;
+                    }
+                    return new Result(Status.IO_ERROR, oldEntry, "重命名异常，已撤销新模板写入");
+                }
+                return new Result(Status.IO_ERROR, oldEntry,
+                        "重命名异常（注册表已提交新条目，请检查模板文件）");
+            } finally {
+                if (plaintext != null) {
+                    Arrays.fill(plaintext, (byte) 0);
+                }
+            }
+        }
+    }
+
+    /**
+     * 删除模板文件（含写入器 {@code .bak}）；删除被拒（{@code SecurityException}）按失败返回，
+     * 不向调用方抛出。返回值 = 主文件是否确认已不存在。
+     */
+    private boolean deleteTemplateQuietly(@NonNull File tpl) {
+        try {
+            return FileStoreUtils.deleteWithBackup(tpl, fileOps);
+        } catch (SecurityException ex) {
+            return false;
         }
     }
 

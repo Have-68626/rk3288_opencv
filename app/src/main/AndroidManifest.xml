@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 
     <!-- Hardware features set to optional for compatibility -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -49,6 +50,14 @@
             android:parentActivityName=".LogViewerActivity" />
 
         <service android:name=".StatusService" android:enabled="true" android:exported="false" android:foregroundServiceType="dataSync"/>
+
+        <!-- M4-5：真后台相机采集前台服务。targetSdk 34 下退后台持续采流必须声明 camera 类型，
+             否则 startForeground 抛 SecurityException / 采集被系统停止。 -->
+        <service
+            android:name=".CameraForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="camera|dataSync" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

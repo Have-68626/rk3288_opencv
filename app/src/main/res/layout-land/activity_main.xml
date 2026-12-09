@@ -460,6 +460,37 @@
                     android:trackTint="#444444"
                     android:layout_marginBottom="16dp" />
 
+                <!-- M4-5：与竖屏布局同步（横屏缺失会被 parity 守卫判红）。 -->
+                <Switch
+                    android:id="@+id/switch_background_run"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_settings_background_run"
+                    android:textColor="#FFFFFF"
+                    android:thumbTint="#00FF00"
+                    android:trackTint="#444444"
+                    android:layout_marginBottom="8dp" />
+
+                <Switch
+                    android:id="@+id/switch_hidden_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_settings_hidden_preview"
+                    android:textColor="#FFFFFF"
+                    android:thumbTint="#00FF00"
+                    android:trackTint="#444444"
+                    android:layout_marginBottom="8dp" />
+
+                <Switch
+                    android:id="@+id/switch_hidden_preview_flag_secure"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_settings_hidden_preview_flag_secure"
+                    android:textColor="#FFFFFF"
+                    android:thumbTint="#00FF00"
+                    android:trackTint="#444444"
+                    android:layout_marginBottom="16dp" />
+
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

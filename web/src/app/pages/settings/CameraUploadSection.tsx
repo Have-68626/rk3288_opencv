@@ -1,4 +1,4 @@
-import { Form, Input, InputNumber, Space, Typography } from 'antd'
+import { Form, Input, InputNumber, Select, Space, Typography } from 'antd'
 
 import FlipSwitch from '../../components/FlipSwitch'
 
@@ -15,6 +15,50 @@ export function CameraUploadSection({
   if (section === 'camera') {
     return (
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Typography.Text type="secondary">帧源（Source）</Typography.Text>
+        <Form.Item
+          label="帧源类型"
+          name={['source', 'type']}
+          tooltip="camera = 物理摄像头；video / images = 本地视频文件或图片序列；rtsp = 网络流。保存后需重启服务生效。"
+        >
+          <Select
+            options={[
+              { value: 'camera', label: '物理摄像头（camera）' },
+              { value: 'video', label: '视频文件（video）' },
+              { value: 'images', label: '图片序列（images）' },
+              { value: 'rtsp', label: 'RTSP / HTTP 流（rtsp）' },
+            ]}
+          />
+        </Form.Item>
+        <Form.Item
+          label="源地址（uri）"
+          name={['source', 'uri']}
+          tooltip="video/images 填本地路径；rtsp 填 rtsp://、rtsps://、http:// 或 https:// 地址。相机模式可留空。"
+        >
+          <Input placeholder="例如 rtsp://camera.local/stream 或 D:\media\demo.mp4" />
+        </Form.Item>
+        <Form.Item label="循环播放" name={['source', 'loop']} valuePropName="checked">
+          <FlipSwitch checkedChildren="循环" unCheckedChildren="单遍" />
+        </Form.Item>
+        <Form.Item
+          label="读帧超时（ms）"
+          name={['source', 'readTimeoutMs']}
+          tooltip="仅 RTSP 生效：读帧等待超过该值返回 Timeout，不阻塞采集主循环。"
+        >
+          <InputNumber min={100} max={60000} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item
+          label="重连基准间隔（ms）"
+          name={['source', 'reconnectMs']}
+          tooltip="仅 RTSP 生效：断线重连的指数退避起点。"
+        >
+          <InputNumber min={50} max={60000} style={{ width: '100%' }} />
+        </Form.Item>
+
+        <Typography.Text type="secondary">物理摄像头</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          以下字段仅在 source.type 为 camera 时生效；帧源变更保存后需重启服务。
+        </Typography.Text>
         <Form.Item
           label="首选设备 ID"
           name={['camera', 'preferredDeviceId']}
