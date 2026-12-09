@@ -135,9 +135,12 @@ public:
     // 测试辅助：注入一帧驱动处理循环（无相机环境验证并发 reload/enroll 路径）
     void injectFrameForTest(const cv::Mat& bgr);
 
-    // 测试辅助：注入假相机与设备列表（验证相机切换后采集源确实改变）
-    void setCameraForTest(std::unique_ptr<ICameraSource> cam);
+    // 测试辅助：注入假帧源（物理假相机或 ImageSequenceSource 等通用源）。
+    // M4-1a 起参数类型为通用 IFrameSource，旧 unique_ptr<ICameraSource> 调用可隐式转换。
+    void setCameraForTest(std::unique_ptr<IFrameSource> cam);
     void setDevicesForTest(std::vector<CameraDevice> devs);
+    // 测试辅助：设置帧源规格（如 ImageSequence 目录 + loop），配合 startCameraByIndex 起采集线程。
+    void setFrameSourceSpecForTest(const FrameSourceSpec& spec);
 
     // 测试辅助：注入假识别器（确定性验证 enroll 竞态）。
     // ⚠️ 仅可在 processLoop 空闲时调用（推荐 initialize 后、注入首帧前）：原子替换
@@ -257,8 +260,11 @@ private:
     std::thread captureThread_;
     std::thread processThread_;
 
-    // 相机采集源：可注入接口（测试用假相机验证切换），initialize 默认注入 MfCamera
-    std::unique_ptr<ICameraSource> camera_;
+    // 帧采集源：可注入通用接口（测试用假相机/图片序列验证切换），initialize 默认注入物理相机。
+    // M4-1a 起类型为 IFrameSource；物理相机实现经 ICameraSource 兼容层适配。
+    std::unique_ptr<IFrameSource> camera_;
+    // 帧源规格（M4-1a）：默认 Camera；非相机源由 openOnce/captureLoop 直接消费，不依赖设备枚举。
+    FrameSourceSpec sourceSpec_;
     StructuredLogger logger_;
     // 不可变运行时快照：reloadRuntime 原子替换，processLoop 取快照持有整个 run()，
     // 避免并发 reload/enroll 时旧 processor/recognizer/dnn 被销毁（UAF）

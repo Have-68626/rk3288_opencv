@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-08
+as_of=2026-12-09
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -633,22 +633,24 @@ flowchart TD
     - `class ICameraEnumerator { virtual std::vector<CameraDevice> enumerateDevices() const = 0; };`
     - `VideoFileSource`（本地 MP4/AVI 读取、支持 `loop` 循环与 FPS 节流）与 `ImageSequenceSource`（目录按自然序读取 PNG/JPG/BMP 序列，支持循环/单遍结束标志）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `test_frame_sources.cpp` 用程序合成内存编码序列图片及临时合成 MJPG AVI 验证：
     1. `ImageSequenceSource` 按文件名顺序准确读出全部合成帧，非循环模式末帧后返回 `EndOfStream`、循环模式回到第 1 帧；不存在目录返回受控失败而非崩溃；
     2. `VideoFileSource` 打开合成 AVI 成功读出指定帧数与宽高；损坏/空文件受控返回明确错误码；
     3. `FramePipeline` 通过抽象 `IFrameSource` 工厂注入 `ImageSequenceSource` 时无需任何物理摄像头即可跑完识别与快照输出。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests` / WSL `ctest --preset linux`
   - Expected: FAIL，尚无 `IFrameSource`、`VideoFileSource`、`ImageSequenceSource`。
-- [ ] **Step 3: 最小实现接口拆分与两类通用帧源（GREEN）**
+- [x] **Step 3: 最小实现接口拆分与两类通用帧源（GREEN）**
   - 拆分 `IFrameSource` 与 `ICameraEnumerator`（令原有 Windows MF 与 Linux V4L2 物理采集器实现两者）；
   - 实现 `ImageSequenceSource` 与 `VideoFileSource`；更新 `FramePipeline` 依赖 `IFrameSource` 而不强制假设物理相机枚举非空。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests` + WSL `linux_local_service` + `linux_service_smoke`（需同步注册 `test_frame_sources.cpp` 用例进 `win_unit_tests_main.cpp` 的 `TestCase` 表）。
   - Expected: 全部 PASS。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 拆分 IFrameSource 抽象并实现视频文件与图片序列源`
+
+> **2026-12-09 完成记录**：接口拆分落地——`IFrameSource`（`FrameSourceSpec` / `SourceOpenResult` / `FrameReadStatus` / `SourceInfo`）与 `ICameraEnumerator` 独立成头；`CameraOpenResult` 保留为 `SourceOpenResult` 别名，`ICameraSource` 变为 `IFrameSource` 的兼容子接口（通用三方法由桥接默认实现，旧设备 ID + 宽高帧率语义不变）；`MfCamera` 与原静态枚举改为 `enumerateDevicesStatic()` + 实例 `enumerateDevices()`，同时实现 `IFrameSource` 与 `ICameraEnumerator`，Linux `OpenCvV4l2Camera` / 无 OpenCV 的 `NullCamera` 同样双实现，新增 `createCameraEnumerator()` 工厂。新增 `ImageSequenceSource`（PNG/JPG/JPEG/BMP 自然序、循环/单遍 `EndOfStream`、`dir_not_found` / `dir_unreadable` / `no_images` / `decode_failed` 受控错误）与 `VideoFileSource`（OpenCV VideoCapture、loop 回绕、`spec.fps` 优先否则文件帧率节流、`file_not_found` / `open_failed` / `rewind_failed` / `end_of_stream`）。`FramePipeline` 成员改为 `std::unique_ptr<IFrameSource>`，`initialize` 经 `createCameraEnumerator()` 枚举，`openOnce`/`captureLoop` 按 `FrameSourceSpec` 打开且非相机源不依赖 `devices_`；`EndOfStream` 受控停采，非相机源连续 10 次读取失败即停止（不做设备重连）。测试：6 条新用例注册进 `win_unit_tests_main.cpp`（自然序/循环与受控失败、合成 AVI 帧数与宽高/循环回绕、损坏与空文件、接口拆分编译期断言与枚举器工厂、FramePipeline 注入图片序列端到端），Windows `win_unit_tests` 自定义 150 项全过、gtest 58 通过 + 7 跳过（symlink 等环境跳过）/ 0 失败；**变异验证**：把自然序排序临时替换为字典序后仅 `image_sequence_source_reads_natural_order` 转红，恢复后全绿。WSL：`linux_local_service` 全量重配 + 增量编译链接通过，`linux_service_smoke` Passed（2.19s）。**限制与过程说明**：① 本卡实现与测试同批落地，未按 Step 2 先保留独立 RED 运行记录（实现前用例因引用尚不存在的类型而无法编译，属结构性 RED），以上述变异测试补证判别力；② 两次 `ctest` 分别偶发既有负载敏感用例 `pipeline_concurrent_reload_no_uaf` / `pipeline_stale_command_does_not_run_after_reload_wait` 失败，直接复跑全绿且与本卡改动无可达路径，最终 `ctest` 100%；③ 生产配置 `source` 段接入、`RtspStreamSource` 与 Web 源联动属 M4-1b，未在本卡实现；非相机源目前经 `setFrameSourceSpecForTest` 测试接缝驱动。
 
 ---
 

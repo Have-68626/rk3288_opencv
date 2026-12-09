@@ -106,6 +106,13 @@ bool test_pipeline_initialize_rejects_live_threads();
 // 否则候选读到旧快照、提交后的整库保存会覆盖掉在途登记的人员（真实加密库已复现）。
 bool test_pipeline_profile_reload_preserves_inflight_enrollment();
 bool test_pipeline_profile_reload_does_not_restore_cleared_person();
+// M4-1a：通用帧源拆分与图片序列 / 视频文件帧源（合成资产，无需物理摄像头）。
+bool test_image_sequence_source_reads_natural_order();
+bool test_image_sequence_source_loop_and_missing_dir();
+bool test_video_file_source_reads_synthetic_avi();
+bool test_video_file_source_rejects_invalid_input();
+bool test_camera_interfaces_split();
+bool test_pipeline_runs_with_image_sequence_source();
 bool test_config_put_bumps_generation();
 // M2-2b：默认配置目录 vf_service 优先 + rk_wcfr 原地回退 + 环境变量优先级。
 bool test_config_default_dir_prefers_vf_service();
@@ -367,6 +374,13 @@ int main(int argc, char** argv) {
          test_pipeline_profile_reload_preserves_inflight_enrollment},
         {"pipeline_profile_reload_does_not_restore_cleared_person",
          test_pipeline_profile_reload_does_not_restore_cleared_person},
+        // M4-1a：帧源拆分与通用源。
+        {"image_sequence_source_reads_natural_order", test_image_sequence_source_reads_natural_order},
+        {"image_sequence_source_loop_and_missing_dir", test_image_sequence_source_loop_and_missing_dir},
+        {"video_file_source_reads_synthetic_avi", test_video_file_source_reads_synthetic_avi},
+        {"video_file_source_rejects_invalid_input", test_video_file_source_rejects_invalid_input},
+        {"camera_interfaces_split", test_camera_interfaces_split},
+        {"pipeline_runs_with_image_sequence_source", test_pipeline_runs_with_image_sequence_source},
         {"config_put_bumps_generation", test_config_put_bumps_generation},
         {"config_default_dir_prefers_vf_service", test_config_default_dir_prefers_vf_service},
         {"config_default_dir_legacy_in_place_fallback", test_config_default_dir_legacy_in_place_fallback},
