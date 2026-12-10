@@ -124,7 +124,7 @@ flowchart TD
 | **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）`、`M4-9（M4-5 后续退出语义与真机复验）`；服务端后续：`M4-10（M4-5 后续 --headless 预览禁用）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a`；`M4-10` 依赖 `M4-5` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
-> **合并进度（2026-12-10 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入。`M4-8`、`M4-9`、`M4-10` 前置已满足但尚未开工；`M4-10` 为 2026-12-10 核对后为 `--headless` 缺口新开的卡；`M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
+> **合并进度（2026-12-10 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入。`M4-10` 已在本地特性分支 `feat/m4-code-closure`（`14548a1`）完成实施与审校，待合入 `master`；`M4-8`、`M4-9` 前置已满足但尚未开工；`M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
 
 ---
 
@@ -948,7 +948,7 @@ flowchart TD
 
 > **2026-12-09 完成记录（Android 轨；服务端 `--headless` 未做）**：新增 `CameraForegroundService`（前台服务类型 `camera|dataSync`，通知栏「恢复显示 / 停止运行」Action，自定义常驻 STARTED 的 `LifecycleOwner` 供 CameraX `bindToLifecycle`，停止运行经同进程静态委托回调 `stopMonitoring`）；`MainActivity` 的 `onStop`/`onPause` 改走 `BackgroundPolicy`（后台运行开启时不停止监控、不释放采集；仅剪枝 UI 预览帧循环，回前台恢复），CameraX 宿主从 Activity 迁到服务级 LifecycleOwner；`StatusService` 无悬浮窗权限时仅跳过悬浮窗绘制、不再 `stopSelf`。隐藏预览：`HiddenPreviewPolicy` 纯策略 + `HiddenPreviewPolicy.Ui` 接缝，开启时隐藏 Surface/MonitorView 两条预览路径、清空并隐藏识别事件面板、状态栏强制「后台隐身运行中」、按偏好设置/清除 `FLAG_SECURE`，`onNativeResult` 在隐藏期间不再写入识别文字；RTMP 叠加消费端由 `RtmpStreamCoordinator.isRtmpOverlayConsumerActive()`（相机输入活跃）判定，隐藏预览不影响 `preview_nativeGetRtmpFrame` 的独立取帧。竖屏/横屏布局同步新增 `switch_background_run` / `switch_hidden_preview` / `switch_hidden_preview_flag_secure` 并加入 parity 白名单；`build.gradle` 引入已缓存的 `androidx.lifecycle:lifecycle-runtime:2.6.1`（不使用未缓存的 lifecycle-service）。测试：新增 `CameraForegroundServiceTest`（6 项：策略真值表、Manifest camera 型契约、StatusService 无权限不自杀的源码结构锚、MainActivity 策略接线）与 `HiddenPreviewPrivacyTest`（3 项：遮蔽态、无防截屏偏好、恢复态），Android 单元测试全量 **424/424 通过**（基线 415 项 + 新增 9 项）；`assembleDebug`、`checkApkFaceModels`（APK 无模型权重）、`lintDebug` 通过；`node --test` 三个脚本 8/8 通过（含 `android-rtmp-behavior` 用 JDK 21 实跑）；`jni-sync-audit` 无差异。**未做与限制**：① 服务端 `--headless` 子项未实现（本卡完成时 `M4-2a` 尚未合入，此后已随 PR #520 合入，该子项已由 `M4-10` 承接），本卡未触碰 `win_local_service_main.cpp`；② 真机退后台/熄屏采流、防画面泄露与 `FLAG_SECURE` 实际效果**待上机复验**；③ `src/cpp/jni/preview.cpp` / `engine.cpp` 未改（新增的 `isRtmpOverlayConsumerActive` 为 Java 侧状态，未新增 native 方法，`NativeLibStubCoverageTest` 不受影响）；④ 本卡与 M4-1b、M4-3b 并行于同一 `master` 工作区，提交时仅纳入本卡文件。退出语义硬化与真机复验已并入 **M4-9**。
 
-> **遗留缺口（2026-12-10 核对登记，同日开卡）**：`--headless` 目前仅在 `ServiceCliArgs` 解析并在服务启动事件中标注；`M4-5` 接口要求的「禁用静态预览合成与 JPEG 编码缓存写入」未实现，`M4-9` 范围不含此项。该子项已由新开的 **M4-10**（服务端 `--headless` 预览禁用闭环）承接，在 M4-10 合入前缺口仍开放。
+> **遗留缺口（2026-12-10 核对登记，同日开卡）**：`--headless` 预览禁用闭环已由 `M4-10` 在分支 `feat/m4-code-closure`（`14548a1`）完成本地实施、验证与审校，待合入 `master`（合入前缺口仍视为未落主线）；`M4-9` 范围不含此项。
 
 ---
 
@@ -1050,21 +1050,24 @@ flowchart TD
     - `GET /api/v1/preview.jpg` 在 headless 下返回 `503` + `{"error":"headless_no_preview"}`（与 `frame_unavailable` 区分）；`GET /api/v1/preview.mjpeg` 在写 `200` 流式头**之前**返回同样 `503` JSON，不进入 `provider_` 逐会话 `imencode` 回退；
     - `openapi.yaml` 与内嵌 OpenAPI 镜像为两个预览端点补充 headless `503` 语义（`openapi-mirror.test.js` 的 `SEMANTIC_PINS` 不变），`feature_parity.md` 与 `capability-matrix.md` 把「服务端 `--headless` 未实现」改为已实现并注明预览端点行为。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - `test_frame_pipeline_reload.cpp` 新增 `headless_mode_disables_preview_encode`：headless 下发布渲染帧后 `getPreviewJpeg()` 返回 `nullptr`、`EncodedPreviewCache::encodeCount() == 0`、`hasActivePreviewConsumer()` 在 500ms 窗口内反复调用恒 `false`；关闭 headless 后同一帧首次请求编码一次、二次命中同一只读缓冲。
   - `test_http_faces_server.cpp` 新增 `headless_preview_endpoints_return_503`：headless 管道下 `GET /api/v1/preview.jpg` 返回 503 且错误码 `headless_no_preview`；`GET /api/v1/preview.mjpeg` 在流式头之前返回 503 JSON；`GET /api/v1/faces` 与 `GET /api/v1/health` 仍 200。
   - `openapi-mirror.test.js` 断言两个预览端点的 `503` 描述在 `openapi.yaml` 与内嵌镜像中一致。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: Windows `win_unit_tests`（筛选 `FramePipeline` / `HttpFaces`）；`node --test tests/scripts/openapi-mirror.test.js`
   - Expected: FAIL，尚无 headless 门控与 `headless_no_preview`。
-- [ ] **Step 3: 最小实现 headless 门控（GREEN）**
-  - `FramePipeline` 增加 headless 标志与查询接口，在 `getPreviewJpeg`、`hasActivePreviewConsumer` 首行短路；`win_local_service_main.cpp` 在 `initialize` 前按 `cli.headless` 设置并补一条脱敏启动事件（只含 `headless=1`，不含路径与凭据）；
+- [x] **Step 3: 最小实现 headless 门控（GREEN）**
+  - `FramePipeline` 增加 headless 标志与查询接口，在 `getPreviewJpeg`、`hasActivePreviewConsumer` 首行短路；`win_local_service_main.cpp` 在 `initialize` 前按 `cli.headless` 设置并确认脱敏启动事件（只含 `headless=1`，不含路径与凭据）；
   - `handlePreviewJpg` 与 `StreamSessionRunner::runMjpeg` 按 `isHeadlessMode()` 返回 `headless_no_preview`；同步更新 `openapi.yaml`、内嵌 OpenAPI 镜像与两份文档备注。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；`node --test tests/scripts/openapi-mirror.test.js tests/scripts/web-contract.test.js tests/scripts/config-contract.test.js`；`node scripts/docs-sync-audit.js --skip-links`（`high=0, medium=0`）。
   - Expected: 全部 PASS；headless 下预览端点 503、编码计数 0，非 headless 行为与 `M3-2`/`M3-3` 读数一致。
-- [ ] **Step 5: 提交草案（待用户许可）**
+- [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 在 --headless 模式下禁用预览合成与 JPEG 编码缓存`
+  - 已提交于特性分支 `feat/m4-code-closure`（`14548a1`），待合入 `master`。
+
+> **2026-12-10 完成记录（分支 `feat/m4-code-closure`）**：`FramePipeline` 新增进程期原子开关 `setHeadlessMode(bool)` / `isHeadlessMode()`（`initialize`/`shutdown`/`reloadRuntime` 不重置，保留 `FullRestart` 语义）；headless 下 `getPreviewJpeg()` 短路返回 `nullptr` 且不刷新 `lastPreviewAccessMs_`、不触发 `EncodedPreviewCache::getOrEncode()`，`hasActivePreviewConsumer()` 恒返 `false` 使 `SideEffectSink::publish(..., drawOverlay=false)` 跳过叠加绘制，`tryGetRenderState()` 同步跳过刷新活跃窗口，`snapshotFaces()` 与 SSE 不受影响。`win_local_service_main.cpp` 在首次 `initialize` 前注入 `cli.headless` 并保持 `app_start` 脱敏 `headless=1`。`handlePreviewJpg` 与 `StreamSessionRunner::runMjpeg`（在写 200 头与 `provider_` 回退前）返回 `503 headless_no_preview`；`openapi.yaml`、`kOpenApiJson`、`feature_parity.md` 与 `capability-matrix.md` 同步更新。**RED 实测**：`openapi-mirror.test.js` 因内嵌镜像缺 503 描述失败（3/4）；Windows `win_unit_tests` 编译报 `setHeadlessMode`/`isHeadlessMode` 未定义失败。**GREEN 实测**：Windows `win_unit_tests` + `win_local_service` 构建通过，`win_unit_tests` 自定义 bool `157/157`、GTest `73/80` 通过（7 条既有 Windows symlink `GTEST_SKIP`，`*Headless*` `3/3` 全绿）、`core_unit_tests` PASS（隔离 `TEMP`/`TMP`）；WSL `linux_local_service` `[126/126]` 与 `linux_service_smoke`（1.78s）、`core_unit_tests`（0.75s）均 PASS，且实跑 `linux_local_service --headless` 图片序列端到端验证 `/api/v1/health` 200、`/api/v1/faces` 200、`/api/v1/preview.jpg` 与 `/api/v1/preview.mjpeg` 返回 `503 headless_no_preview`、`event_log.jsonl` 含 `headless=1`；Node 契约 `23/23` PASS；`docs-sync-audit --skip-links` `0/0/0`；RAII/层依赖/日志旁路扫描全 0 违规。独立任务审校（`Spec compliant` / `Task quality: Approved`）无 Critical/Important 问题，记录 2 项 Minor（测试辅助循环早退判断与 503 HTTP reason 文案细节）留作可选打磨。**边界**：Web 预览页对 `503 headless_no_preview` 的友好提示文案属 Web 侧后续收口，不在本卡。
 
 > **边界**：Web 预览页在 headless 下会收到 `503 headless_no_preview`，其友好提示与文案属 Web 侧后续收口，不在本卡；`/api/v1/faces` 快照与 SSE 不读预览像素，不受影响。
 
