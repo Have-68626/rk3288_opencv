@@ -218,6 +218,7 @@ paths:
         返回当前处理帧的单帧 JPEG。画面为**已绘制标注**的渲染帧（与 `/api/v1/preview.mjpeg` 同源：
         已识别人脸绿框 + `personId + 置信度` 文本、未识别红框 + 置信度），并额外在每张检出人脸上
         叠加一个**白色矩形**（`handlePreviewJpg` 自绘）。
+        服务端以 `--headless` 启动时禁用预览合成与 JPEG 编码缓存 → 503 `headless_no_preview`；
         无可用画面（尚无渲染帧 / 帧为空）→ 503 `frame_unavailable`；
         JPEG 编码失败 → 500 `encode_failed`；Pipeline 不可用 → 503 `pipeline_unavailable`。
         这些错误响应为 Envelope 形状（`application/json`），与本端点成功响应的 `image/jpeg` 不同。
@@ -230,7 +231,11 @@ paths:
                 type: string
                 format: binary
         "503":
-          $ref: "#/components/responses/ServiceUnavailable"
+          description: 无可用画面（frame_unavailable）、Pipeline 不可用（pipeline_unavailable）或服务以 --headless 启动时禁用预览（headless_no_preview）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
 
   /api/v1/preview.mjpeg:
     get:
@@ -239,6 +244,8 @@ paths:
         返回持续的 MJPEG 流（multipart/x-mixed-replace），适用于浏览器 img 标签直接显示。
         画面为**已绘制标注**的渲染帧（已识别人脸画绿框并叠加 `personId + 置信度` 文本、
         未识别画红框 + 置信度）——即身份信息以**像素**形式出现在该流中。
+        若服务端以 `--headless` 启动，将在输出 `200` 流式头之前直接返回 503 `headless_no_preview`
+        JSON（Envelope 形状），不进入编码或帧回退。
         该端点由 StreamSessionRunner 旁路处理，受流会话配额约束（MJPEG 帧率上限 20fps、
         单会话字节上限、会话时长上限，见 `docs/security/auth-model.md` §8）。
       responses:
@@ -248,6 +255,12 @@ paths:
             multipart/x-mixed-replace:
               schema:
                 type: string
+        "503":
+          description: 服务以 --headless 启动时禁用预览（headless_no_preview），在输出流式头前返回 JSON 错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
 
   /api/faces/stream:
     get:

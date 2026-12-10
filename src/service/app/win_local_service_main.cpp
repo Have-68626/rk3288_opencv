@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
 
     vf_service::FramePipeline pipe;
     pipe.setEventLogger(&events);
+    // M4-10：必须在 initialize 前注入 --headless；FullRestart 复用同一实例时标志保持。
+    pipe.setHeadlessMode(cli.headless);
 #if defined(HAVE_OPENCL) && defined(__has_include)
 #  if __has_include(<opencv2/core/ocl.hpp>)
     cv::ocl::setUseOpenCL(cfg.acceleration.enableOpenCL);

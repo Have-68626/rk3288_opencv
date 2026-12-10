@@ -101,10 +101,79 @@ function parseYamlOperations(yaml) {
   return out;
 }
 
+// 按缩进扫描 openapi.yaml 的 paths 段 → Map<"METHOD /path", "503 description">。
+function parseYaml503Descriptions(yaml) {
+  const lines = String(yaml).split(/\r?\n/);
+  const out = new Map();
+  let inPaths = false;
+  let curPath = null;
+  let curMethod = null;
+  let inResponses = false;
+  let in503 = false;
+  for (const line of lines) {
+    if (/^paths:\s*$/.test(line)) {
+      inPaths = true;
+      continue;
+    }
+    if (inPaths && /^[^\s#]/.test(line)) {
+      inPaths = false;
+      curPath = null;
+      curMethod = null;
+      inResponses = false;
+      in503 = false;
+      continue;
+    }
+    if (!inPaths) continue;
+
+    const pathKey = line.match(/^ {2}(\/\S+):\s*$/);
+    if (pathKey) {
+      curPath = pathKey[1];
+      curMethod = null;
+      inResponses = false;
+      in503 = false;
+      continue;
+    }
+    const methodKey = line.match(/^ {4}([a-z]+):\s*$/);
+    if (methodKey && curPath) {
+      curMethod = HTTP_METHODS.includes(methodKey[1]) ? methodKey[1] : null;
+      inResponses = false;
+      in503 = false;
+      continue;
+    }
+    if (/^ {6}responses:\s*$/.test(line) && curPath && curMethod) {
+      inResponses = true;
+      in503 = false;
+      continue;
+    }
+    if (/^ {6}[a-zA-Z0-9_-]+:/.test(line)) {
+      inResponses = false;
+      in503 = false;
+      continue;
+    }
+    if (inResponses && /^ {8}"?503"?:\s*$/.test(line)) {
+      in503 = true;
+      continue;
+    }
+    if (inResponses && /^ {8}["']?\d+["']?:/.test(line)) {
+      in503 = false;
+      continue;
+    }
+    if (in503) {
+      const desc = line.match(/^ {10}description:\s*(.+?)\s*$/);
+      if (desc && curPath && curMethod) {
+        out.set(`${curMethod.toUpperCase()} ${curPath}`, desc[1].replace(/^["']|["']$/g, ""));
+        in503 = false;
+      }
+    }
+  }
+  return out;
+}
+
 const embeddedSrc = fs.readFileSync(HANDLERS_PATH, "utf8");
 const yamlSrc = fs.readFileSync(OPENAPI_PATH, "utf8");
 const embeddedDoc = extractEmbeddedOpenApi(embeddedSrc);
 const yamlOps = parseYamlOperations(yamlSrc);
+const yaml503Descriptions = parseYaml503Descriptions(yamlSrc);
 
 const embeddedOps = new Map();
 for (const [p, item] of Object.entries(embeddedDoc.paths || {})) {
@@ -200,5 +269,20 @@ test("语义承重端点的 summary：两侧都必须表达同一件事，且不
       assert.ok(!emb.includes(pin.forbidden), `内嵌 OpenAPI 的 ${pin.key} 出现反向措辞「${pin.forbidden}」`);
       assert.ok(!yml.includes(pin.forbidden), `openapi.yaml 的 ${pin.key} 出现反向措辞「${pin.forbidden}」`);
     }
+  }
+});
+
+test("预览端点的 headless 503 描述：内嵌 OpenAPI 与 openapi.yaml 一致", () => {
+  for (const [key, pathKey, methodKey] of [
+    ["GET /api/v1/preview.jpg", "/api/v1/preview.jpg", "get"],
+    ["GET /api/v1/preview.mjpeg", "/api/v1/preview.mjpeg", "get"],
+  ]) {
+    const emb503 = embeddedDoc.paths?.[pathKey]?.[methodKey]?.responses?.["503"]?.description;
+    const yml503 = yaml503Descriptions.get(key);
+    assert.ok(typeof emb503 === "string" && emb503.length > 0, `内嵌 OpenAPI ${key} 缺 503 description`);
+    assert.ok(typeof yml503 === "string" && yml503.length > 0, `openapi.yaml ${key} 缺 503 description`);
+    assert.ok(emb503.includes("headless_no_preview"), `内嵌 OpenAPI ${key} 503 描述未说明 headless_no_preview`);
+    assert.ok(yml503.includes("headless_no_preview"), `openapi.yaml ${key} 503 描述未说明 headless_no_preview`);
+    assert.equal(emb503, yml503, `${key} 的 503 描述在内嵌 OpenAPI 与 openapi.yaml 中不一致`);
   }
 });
