@@ -24,6 +24,10 @@ const SettingsPage = lazy(() =>
 const FacesPage = lazy(() =>
   import('./app/pages/FacesPage').then((m) => ({ default: m.FacesPage })),
 )
+// M4-3c：人员库为独立懒加载页面（与当前帧快照 FacesPage 物理隔离）。
+const PersonsPage = lazy(() =>
+  import('./app/pages/PersonsPage').then((m) => ({ default: m.PersonsPage })),
+)
 
 // 首帧占位 locale：antd 的 ConfigProvider 仅在 locale 为 truthy 时才插入
 // LocaleProvider。若这里从 undefined 起步，异步语言包到达时子节点类型切换会让
@@ -100,6 +104,7 @@ function AntdAndRouteInner() {
               <Route path="/home" element={<HomePage />} />
               <Route path="/preview" element={<PreviewPage />} />
               <Route path="/faces" element={<FacesPage />} />
+              <Route path="/persons" element={<PersonsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
 

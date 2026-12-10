@@ -1,4 +1,4 @@
-import { AppstoreOutlined, ReloadOutlined, SettingOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, IdcardOutlined, ReloadOutlined, SettingOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons'
 import { Badge, Button, Layout, Menu, Space, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -21,11 +21,13 @@ export function MainLayout() {
       ? 'settings'
       : loc.pathname.startsWith('/preview')
         ? 'preview'
-        : loc.pathname.startsWith('/faces')
-          ? 'faces'
-      : loc.pathname.startsWith('/home')
-        ? 'home'
-        : 'home'
+        : loc.pathname.startsWith('/persons')
+          ? 'persons'
+          : loc.pathname.startsWith('/faces')
+            ? 'faces'
+            : loc.pathname.startsWith('/home')
+              ? 'home'
+              : 'home'
 
   // ★ 2026-09-28 修（外部审查 [P2]）：徽标此前**只**由 `serverSettings.status` 派生，而该状态
   //   只在「挂载时一次 + 用户手动刷新」时更新 ⇒ 后端断线后徽标会**无限期**保持「已连接」，
@@ -52,12 +54,14 @@ export function MainLayout() {
             if (e.key === 'home') nav('/home')
             if (e.key === 'preview') nav('/preview')
             if (e.key === 'faces') nav('/faces')
+            if (e.key === 'persons') nav('/persons')
             if (e.key === 'settings') nav('/settings')
           }}
           items={[
             { key: 'home', icon: <AppstoreOutlined />, label: '概览' },
             { key: 'preview', icon: <VideoCameraOutlined />, label: '预览' },
             { key: 'faces', icon: <TeamOutlined />, label: '人脸结果' },
+            { key: 'persons', icon: <IdcardOutlined />, label: '人员库' },
             { key: 'settings', icon: <SettingOutlined />, label: '设置' },
           ]}
         />

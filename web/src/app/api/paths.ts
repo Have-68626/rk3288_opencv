@@ -8,6 +8,9 @@ export const API = {
   // Faces（当前帧人脸快照；**不套 Envelope**）
   faces: `${BASE}/api/v1/faces`,
 
+  // Persons（人员图库：列表 / 删除 / 重命名，M4-3a 服务端 CRUD）
+  persons: `${BASE}/api/v1/persons`,
+
   // Cameras
   cameras: `${BASE}/api/v1/cameras`,
 
@@ -26,3 +29,6 @@ export const API = {
   flip: `${BASE}/api/v1/camera/flip`,
   rotateKey: `${BASE}/api/v1/actions/crypto/rotate`,
 } as const
+
+// 人员 ID 作为路径参数：按 M4-3a 契约做 URL 编码（后端负责解码与合法性校验）。
+export const personPath = (personId: string) => `${API.persons}/${encodeURIComponent(personId)}`

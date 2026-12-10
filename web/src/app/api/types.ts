@@ -14,6 +14,17 @@ export interface ApiErr {
 
 export type ApiEnvelope<T> = ApiOk<T> | ApiErr
 
+// --- 人员图库（GET /api/v1/persons，M4-3a 服务端 CRUD）---
+export interface PersonSummary {
+  personId: string
+  sampleCount: number
+  updatedAtMs: number
+}
+
+export interface PersonsData {
+  persons: PersonSummary[]
+}
+
 export type ServerSettingsSchemaVersion = 1
 
 // 对齐后端 WinJsonConfigStore::buildSettingsJson() 的输出（见 src/service/src/WinJsonConfig.cpp）。
