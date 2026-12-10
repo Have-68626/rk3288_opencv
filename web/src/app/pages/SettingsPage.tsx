@@ -2,11 +2,13 @@
 
 import { LocalSettingsTab } from './LocalSettingsTab'
 import { ServerSettingsTab } from './ServerSettingsTab'
+import { useI18n } from '../i18n'
 
 export function SettingsPage() {
+  const { t } = useI18n()
   const items = [
-    { key: 'local', label: '应用（本地）', children: <LocalSettingsTab /> },
-    { key: 'server', label: '后端（API）', children: <ServerSettingsTab /> },
+    { key: 'local', label: t('settings.localTab'), children: <LocalSettingsTab /> },
+    { key: 'server', label: t('settings.serverTab'), children: <ServerSettingsTab /> },
   ]
 
   return (
@@ -17,5 +19,3 @@ export function SettingsPage() {
     />
   )
 }
-
-

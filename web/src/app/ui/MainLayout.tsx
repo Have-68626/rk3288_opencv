@@ -4,6 +4,7 @@ import type { MenuProps } from 'antd'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAppStore } from '../state/AppStore'
+import { useI18n } from '../i18n'
 import { badgeFor } from './badge'
 import { DegradedBanner } from './DegradedBanner'
 
@@ -15,6 +16,7 @@ export function MainLayout() {
   const nav = useNavigate()
   const loc = useLocation()
   const { serverSettings, refreshServerSettings, healthProbe } = useAppStore()
+  const { t } = useI18n()
 
   const selectedKey =
     loc.pathname.startsWith('/settings')
@@ -33,17 +35,17 @@ export function MainLayout() {
   //   只在「挂载时一次 + 用户手动刷新」时更新 ⇒ 后端断线后徽标会**无限期**保持「已连接」，
   //   与 `docs/windows-web-spa/feature_parity.md` 声明的「顶栏状态区 = 健康检查入口」不符。
   //   判据已抽到 `badgeFor()`（见其注释，含单测）。
-  const badge = badgeFor(serverSettings.status, healthProbe)
+  const badge = badgeFor(serverSettings.status, healthProbe, t)
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider collapsible width={220} theme="dark">
         <div style={{ padding: 16 }}>
           <Typography.Title level={5} style={{ margin: 0, color: 'rgba(255,255,255,0.88)' }}>
-            RK3288 控制台
+            {t('layout.title')}
           </Typography.Title>
           <Typography.Text style={{ color: 'rgba(255,255,255,0.65)' }}>
-            本地 SPA（v1）
+            {t('layout.subtitle')}
           </Typography.Text>
         </div>
         <Menu
@@ -58,11 +60,11 @@ export function MainLayout() {
             if (e.key === 'settings') nav('/settings')
           }}
           items={[
-            { key: 'home', icon: <AppstoreOutlined />, label: '概览' },
-            { key: 'preview', icon: <VideoCameraOutlined />, label: '预览' },
-            { key: 'faces', icon: <TeamOutlined />, label: '人脸结果' },
-            { key: 'persons', icon: <IdcardOutlined />, label: '人员库' },
-            { key: 'settings', icon: <SettingOutlined />, label: '设置' },
+            { key: 'home', icon: <AppstoreOutlined />, label: t('nav.home') },
+            { key: 'preview', icon: <VideoCameraOutlined />, label: t('nav.preview') },
+            { key: 'faces', icon: <TeamOutlined />, label: t('nav.faces') },
+            { key: 'persons', icon: <IdcardOutlined />, label: t('nav.persons') },
+            { key: 'settings', icon: <SettingOutlined />, label: t('nav.settings') },
           ]}
         />
       </Sider>
@@ -85,7 +87,7 @@ export function MainLayout() {
               onClick={() => refreshServerSettings()}
               loading={serverSettings.status === 'loading'}
             >
-              刷新后端设置
+              {t('layout.refreshSettings')}
             </Button>
           </Space>
         </Header>

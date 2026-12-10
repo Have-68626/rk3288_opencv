@@ -2,9 +2,7 @@ import { Button, Card, Descriptions, Form, Input, InputNumber, Select, Space, Sp
 
 import FlipSwitch from '../../components/FlipSwitch'
 import type { ActiveModelInfo, ModelsResponse } from '../../api/types'
-
-const READ_PATH_HINT = '读型路径：保存时不校验；含 `..` 段的相对路径只在后端启动期告警。'
-const WRITE_PATH_HINT = '相对路径不得含 `..` 段：PUT 会被 400 拒绝且整次保存都不生效；绝对路径允许。'
+import { useI18n } from '../../i18n'
 
 /**
  * 模型与阈值段（Task 2.3 起自 ServerSettingsTab 拆出）：
@@ -30,55 +28,61 @@ export function ModelThresholdSection({
   reloadingId?: string | null
   onReloadModel?: (model: ActiveModelInfo) => void
 }) {
+  const { t } = useI18n()
+  const readPathHint = t('section.readPathHint')
+  const writePathHint = t('section.writePathHint')
+  const enableText = t('common.enable')
+  const disableText = t('common.disable')
+
   if (section === 'recognition') {
     return (
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        <Typography.Text type="secondary">路径</Typography.Text>
-        <Form.Item label="级联分类器路径" name={['recognition', 'cascadePath']} tooltip={READ_PATH_HINT}>
+        <Typography.Text type="secondary">{t('section.paths')}</Typography.Text>
+        <Form.Item label={t('section.cascade')} name={['recognition', 'cascadePath']} tooltip={readPathHint}>
           <Input placeholder="storage/models/haarcascade_frontalface_default.xml" />
         </Form.Item>
-        <Form.Item label="人脸库路径" name={['recognition', 'databasePath']} tooltip={WRITE_PATH_HINT}>
+        <Form.Item label={t('section.database')} name={['recognition', 'databasePath']} tooltip={writePathHint}>
           <Input placeholder="storage/face_db" />
         </Form.Item>
-        <Form.Item label="ArcFace 模型路径" name={['recognition', 'arcFaceModelPath']} tooltip={READ_PATH_HINT}>
+        <Form.Item label={t('section.arcfaceModel')} name={['recognition', 'arcFaceModelPath']} tooltip={readPathHint}>
           <Input placeholder="storage/models/arcface.onnx" />
         </Form.Item>
         <Form.Item
-          label="ArcFace 输入节点名"
+          label={t('section.arcfaceInput')}
           name={['recognition', 'arcFaceInputName']}
-          tooltip="留空 = 由 OpenCV 自动取首个输入节点。图节点名与真实 ONNX 图不符会导致推理期取不到 blob。"
+          tooltip={t('section.arcfaceInputTooltip')}
         >
-          <Input placeholder="（留空 = 自动）" />
+          <Input placeholder={t('section.autoEmpty')} />
         </Form.Item>
         <Form.Item
-          label="ArcFace 输出节点名"
+          label={t('section.arcfaceOutput')}
           name={['recognition', 'arcFaceOutputName']}
-          tooltip="留空 = 由 OpenCV 自动取首个输出节点。"
+          tooltip={t('section.arcfaceOutputTooltip')}
         >
-          <Input placeholder="（留空 = 自动）" />
+          <Input placeholder={t('section.autoEmpty')} />
         </Form.Item>
 
-        <Typography.Text type="secondary">阈值</Typography.Text>
+        <Typography.Text type="secondary">{t('section.thresholds')}</Typography.Text>
         <Form.Item
-          label="LBPH 识别阈值（卡方距离）"
+          label={t('section.lbphThreshold')}
           name={['recognition', 'identifyThreshold']}
-          tooltip="LBPH 专用：卡方距离，判定为「距离 ≤ 该值」。物理值域 [1, 64]（64 是卡方距离上界）；取值 > 64 时判定恒真、阈值形同虚设。"
+          tooltip={t('section.lbphTooltip')}
         >
           <InputNumber min={1} max={64} style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item
-          label="ArcFace 识别阈值（余弦相似度）"
+          label={t('section.arcfaceThreshold')}
           name={['recognition', 'identifyThresholdArcFace']}
-          tooltip="ArcFace 专用：余弦相似度，判定为「相似度 ≥ 该值」。值域 [0, 1]，与上面 LBPH 阈值的量纲不同，切勿互相照搬。"
+          tooltip={t('section.arcfaceTooltip')}
         >
           <InputNumber min={0} max={1} step={0.01} style={{ width: '100%' }} />
         </Form.Item>
 
-        <Typography.Text type="secondary">检测与注册</Typography.Text>
-        <Form.Item label="最小人脸像素" name={['recognition', 'minFaceSizePx']}>
+        <Typography.Text type="secondary">{t('section.detectEnroll')}</Typography.Text>
+        <Form.Item label={t('section.minFace')} name={['recognition', 'minFaceSizePx']}>
           <InputNumber min={10} max={10000} style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="注册采样张数" name={['recognition', 'enrollSamples']}>
+        <Form.Item label={t('section.enrollSamples')} name={['recognition', 'enrollSamples']}>
           <InputNumber min={1} max={1000} style={{ width: '100%' }} />
         </Form.Item>
       </Space>
@@ -89,20 +93,20 @@ export function ModelThresholdSection({
     return (
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Form.Item
-          label="节流模式"
+          label={t('section.throttleMode')}
           name={['inference', 'throttleMode']}
-          tooltip="后端只认 auto / manual / off（大小写不敏感）；其它取值会被静默规范化为 auto。"
+          tooltip={t('section.throttleTooltip')}
         >
           <Select
             style={{ width: '100%' }}
             options={[
-              { value: 'auto', label: 'auto（自动）' },
-              { value: 'manual', label: 'manual（手动指定间隔）' },
-              { value: 'off', label: 'off（不节流）' },
+              { value: 'auto', label: t('section.throttleAuto') },
+              { value: 'manual', label: t('section.throttleManual') },
+              { value: 'off', label: t('section.throttleOff') },
             ]}
           />
         </Form.Item>
-        <Form.Item label="间隔（ms）" name={['inference', 'intervalMs']}>
+        <Form.Item label={t('section.interval')} name={['inference', 'intervalMs']}>
           <InputNumber min={80} max={500} style={{ width: '100%' }} />
         </Form.Item>
       </Space>
@@ -112,48 +116,48 @@ export function ModelThresholdSection({
   if (section === 'dnn') {
     return (
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        <Typography.Text type="secondary">模型与输入</Typography.Text>
-        <Form.Item label="启用" name={['dnn', 'enable']} valuePropName="checked">
-          <FlipSwitch checkedChildren="启用" unCheckedChildren="禁用" />
+        <Typography.Text type="secondary">{t('section.modelInput')}</Typography.Text>
+        <Form.Item label={t('section.enable')} name={['dnn', 'enable']} valuePropName="checked">
+          <FlipSwitch checkedChildren={enableText} unCheckedChildren={disableText} />
         </Form.Item>
-        <Form.Item label="模型路径" name={['dnn', 'modelPath']} tooltip={READ_PATH_HINT}>
+        <Form.Item label={t('section.modelPath')} name={['dnn', 'modelPath']} tooltip={readPathHint}>
           <Input placeholder="storage/models/opencv_face_detector_uint8.pb" />
         </Form.Item>
-        <Form.Item label="模型配置路径" name={['dnn', 'configPath']} tooltip={READ_PATH_HINT}>
+        <Form.Item label={t('section.configPath')} name={['dnn', 'configPath']} tooltip={readPathHint}>
           <Input placeholder="storage/models/opencv_face_detector.pbtxt" />
         </Form.Item>
-        <Form.Item label="输入宽度" name={['dnn', 'inputWidth']}>
+        <Form.Item label={t('section.inputWidth')} name={['dnn', 'inputWidth']}>
           <InputNumber min={1} max={8192} style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="输入高度" name={['dnn', 'inputHeight']}>
+        <Form.Item label={t('section.inputHeight')} name={['dnn', 'inputHeight']}>
           <InputNumber min={1} max={8192} style={{ width: '100%' }} />
         </Form.Item>
 
-        <Typography.Text type="secondary">预处理</Typography.Text>
-        <Form.Item label="缩放系数（scale）" name={['dnn', 'scale']}>
+        <Typography.Text type="secondary">{t('section.preprocess')}</Typography.Text>
+        <Form.Item label={t('section.scale')} name={['dnn', 'scale']}>
           <InputNumber style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="均值 B" name={['dnn', 'meanB']}>
+        <Form.Item label={t('section.meanB')} name={['dnn', 'meanB']}>
           <InputNumber style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="均值 G" name={['dnn', 'meanG']}>
+        <Form.Item label={t('section.meanG')} name={['dnn', 'meanG']}>
           <InputNumber style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="均值 R" name={['dnn', 'meanR']}>
+        <Form.Item label={t('section.meanR')} name={['dnn', 'meanR']}>
           <InputNumber style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="交换 R/B 通道" name={['dnn', 'swapRB']} valuePropName="checked">
-          <FlipSwitch checkedChildren="是" unCheckedChildren="否" />
+        <Form.Item label={t('section.swapRB')} name={['dnn', 'swapRB']} valuePropName="checked">
+          <FlipSwitch checkedChildren={t('common.yes')} unCheckedChildren={t('common.no')} />
         </Form.Item>
 
-        <Typography.Text type="secondary">后端与阈值</Typography.Text>
-        <Form.Item label="置信度阈值" name={['dnn', 'confThreshold']} tooltip="值域 [0, 1]。">
+        <Typography.Text type="secondary">{t('section.backendThreshold')}</Typography.Text>
+        <Form.Item label={t('section.confThreshold')} name={['dnn', 'confThreshold']} tooltip={t('section.confThresholdTooltip')}>
           <InputNumber min={0} max={1} step={0.01} style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="Backend" name={['dnn', 'backend']} tooltip="OpenCV dnn 的后端枚举值（0 = 默认）。">
+        <Form.Item label={t('section.backend')} name={['dnn', 'backend']} tooltip={t('section.backendTooltip')}>
           <InputNumber style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label="Target" name={['dnn', 'target']} tooltip="OpenCV dnn 的目标设备枚举值（0 = 默认）。">
+        <Form.Item label={t('section.target')} name={['dnn', 'target']} tooltip={t('section.targetTooltip')}>
           <InputNumber style={{ width: '100%' }} />
         </Form.Item>
       </Space>
@@ -164,37 +168,37 @@ export function ModelThresholdSection({
     return (
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Form.Item
-          label="人脸 Profile 目录"
+          label={t('section.faceProfile')}
           name={['model', 'faceProfileDir']}
-          tooltip={READ_PATH_HINT}
-          extra="填写含 manifest.json 的目录后按清单装配检测与识别，精度和模板空间由清单决定；留空沿用旧模型配置。"
+          tooltip={readPathHint}
+          extra={t('section.faceProfileExtra')}
         >
           <Input placeholder="storage/profiles/face" />
         </Form.Item>
-        <Form.Item label="检测模型 ID" name={['model', 'detection']} tooltip="模型 ID 字符串（如 yolo_face）。本 UI 与 schema 都不校验取值是否被后端支持，写错只会在运行期暴露。">
+        <Form.Item label={t('section.detectionId')} name={['model', 'detection']} tooltip={t('section.detectionTooltip')}>
           <Input placeholder="yolo_face" />
         </Form.Item>
-        <Form.Item label="识别模型 ID" name={['model', 'recognition']} tooltip="模型 ID 字符串（如 arcface）。本 UI 与 schema 都不校验取值是否被后端支持。">
+        <Form.Item label={t('section.recognitionId')} name={['model', 'recognition']} tooltip={t('section.recognitionTooltip')}>
           <Input placeholder="arcface" />
         </Form.Item>
-        <Form.Item label="通用后端" name={['model', 'backend']} tooltip="后端名由后端规范化（如 opencv_dnn / ncnn）。">
+        <Form.Item label={t('section.genericBackend')} name={['model', 'backend']} tooltip={t('section.genericBackendTooltip')}>
           <Input placeholder="opencv_dnn" />
         </Form.Item>
-        <Form.Item label="检测后端" name={['model', 'detectorBackend']} tooltip="留空时由后端回落到「通用后端」。">
+        <Form.Item label={t('section.detectorBackend')} name={['model', 'detectorBackend']} tooltip={t('section.backendFallbackHint')}>
           <Input placeholder="opencv_dnn" />
         </Form.Item>
-        <Form.Item label="识别后端" name={['model', 'recognitionBackend']} tooltip="留空时由后端回落到「通用后端」。">
+        <Form.Item label={t('section.recognitionBackend')} name={['model', 'recognitionBackend']} tooltip={t('section.backendFallbackHint')}>
           <Input placeholder="opencv_dnn" />
         </Form.Item>
-        <Form.Item label="失败自动回落" name={['model', 'autoFallback']} valuePropName="checked">
-          <FlipSwitch checkedChildren="启用" unCheckedChildren="禁用" />
+        <Form.Item label={t('section.failFallback')} name={['model', 'autoFallback']} valuePropName="checked">
+          <FlipSwitch checkedChildren={enableText} unCheckedChildren={disableText} />
         </Form.Item>
         <Form.Item
-          label="旧入口请求 INT8 模型"
+          label={t('section.int8')}
           name={['model', 'int8Enabled']}
-          tooltip="仅作用于旧模型入口：置 true 仍走 OpenCV FP32，并在模型状态显示已禁用的 int8_recognition。使用 Profile 时，FP32/INT8 由 manifest.json 决定，此开关不改变清单精度。"
+          tooltip={t('section.int8Tooltip')}
         >
-          <FlipSwitch checkedChildren="启用" unCheckedChildren="禁用" />
+          <FlipSwitch checkedChildren={enableText} unCheckedChildren={disableText} />
         </Form.Item>
       </Space>
     )
@@ -203,24 +207,24 @@ export function ModelThresholdSection({
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       {modelsStatus === 'loading' ? (
-        <Spin tip="正在获取模型状态..." />
+        <Spin tip={t('section.modelsLoading')} />
       ) : modelsStatus === 'error' ? (
-        <Alert type="error" showIcon message="获取失败" description={modelsError} />
+        <Alert type="error" showIcon message={t('section.modelsLoadFailed')} description={modelsError} />
       ) : modelsData ? (
         <>
           {/* 摘要 */}
           <Space wrap size={[4, 8]}>
-            <Tag>支持 {modelsData.summary.totalSupported}</Tag>
-            <Tag>已配置 {modelsData.summary.totalConfigured}</Tag>
-            <Tag color="green">已加载 {modelsData.summary.totalLoaded}</Tag>
+            <Tag>{t('section.modelsSupported', { n: modelsData.summary.totalSupported })}</Tag>
+            <Tag>{t('section.modelsConfigured', { n: modelsData.summary.totalConfigured })}</Tag>
+            <Tag color="green">{t('section.modelsLoaded', { n: modelsData.summary.totalLoaded })}</Tag>
             {modelsData.summary.totalFailed > 0 && (
-              <Tag color="red">失败 {modelsData.summary.totalFailed}</Tag>
+              <Tag color="red">{t('section.modelsFailed', { n: modelsData.summary.totalFailed })}</Tag>
             )}
             {modelsData.summary.totalMissing > 0 && (
-              <Tag color="orange">缺失 {modelsData.summary.totalMissing}</Tag>
+              <Tag color="orange">{t('section.modelsMissing', { n: modelsData.summary.totalMissing })}</Tag>
             )}
             {disabledModels > 0 && (
-              <Tag color="default">已禁用 {disabledModels}</Tag>
+              <Tag color="default">{t('section.modelsDisabled', { n: disabledModels })}</Tag>
             )}
           </Space>
 
@@ -236,9 +240,15 @@ export function ModelThresholdSection({
                     color={m.status === 'loaded' ? 'green' : m.status === 'failed' ? 'red' : m.status === 'disabled' ? 'default' : 'orange'}
                     style={{ marginRight: 0 }}
                   >
-                    {m.status === 'loaded' ? '已加载' : m.status === 'failed' ? '失败' : m.status === 'disabled' ? '已禁用' : '缺失'}
+                    {m.status === 'loaded'
+                      ? t('section.statusLoaded')
+                      : m.status === 'failed'
+                        ? t('section.statusFailed')
+                        : m.status === 'disabled'
+                          ? t('section.statusDisabled')
+                          : t('section.statusMissing')}
                   </Tag>
-                  {m.isInUse && <Tag color="blue">使用中</Tag>}
+                  {m.isInUse && <Tag color="blue">{t('section.inUse')}</Tag>}
                 </Space>
               }
               extra={
@@ -248,25 +258,25 @@ export function ModelThresholdSection({
                   disabled={reloadingId !== null}
                   onClick={() => onReloadModel?.(m)}
                 >
-                  重载
+                  {t('section.reload')}
                 </Button>
               }
             >
               <Descriptions size="small" column={2}>
-                <Descriptions.Item label="ID">{m.id}</Descriptions.Item>
-                <Descriptions.Item label="后端">{m.backend}</Descriptions.Item>
-                {m.hash && <Descriptions.Item label="Hash">{m.hash.substring(0, 16)}...</Descriptions.Item>}
-                {m.modelVersion && <Descriptions.Item label="版本">{m.modelVersion}</Descriptions.Item>}
-                <Descriptions.Item label="配置路径" span={2}>
+                <Descriptions.Item label={t('section.id')}>{m.id}</Descriptions.Item>
+                <Descriptions.Item label={t('section.backendLabel')}>{m.backend}</Descriptions.Item>
+                {m.hash && <Descriptions.Item label={t('section.hash')}>{m.hash.substring(0, 16)}...</Descriptions.Item>}
+                {m.modelVersion && <Descriptions.Item label={t('section.version')}>{m.modelVersion}</Descriptions.Item>}
+                <Descriptions.Item label={t('section.configuredPath')} span={2}>
                   <Typography.Text copyable style={{ fontSize: 12 }}>{m.configuredPath}</Typography.Text>
                 </Descriptions.Item>
                 {m.resolvedPath && (
-                  <Descriptions.Item label="实际路径" span={2}>
+                  <Descriptions.Item label={t('section.resolvedPath')} span={2}>
                     <Typography.Text copyable style={{ fontSize: 12 }}>{m.resolvedPath}</Typography.Text>
                   </Descriptions.Item>
                 )}
                 {m.lastError && (
-                  <Descriptions.Item label="错误信息" span={2}>
+                  <Descriptions.Item label={t('section.lastError')} span={2}>
                     <Typography.Text type="danger" style={{ fontSize: 12 }}>{m.lastError}</Typography.Text>
                   </Descriptions.Item>
                 )}
@@ -275,7 +285,7 @@ export function ModelThresholdSection({
           ))}
 
           {modelsData.activeModels.length === 0 && (
-            <Typography.Text type="secondary">暂无活跃模型（管线未启动或无配置）</Typography.Text>
+            <Typography.Text type="secondary">{t('section.noActiveModels')}</Typography.Text>
           )}
         </>
       ) : null}

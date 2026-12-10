@@ -878,19 +878,21 @@ flowchart TD
 - **Interfaces:**
   - Produces: 类型安全词典键对齐检查（编译期约束 `en-US` 与 `zh-CN` 键集合完全相同，缺键报 TS 错误）+ `useI18n()` Hook；移除 `LocalSettingsTab` 原“仅限组件库双语”限制提示，同步更新 `feature_parity.md`。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `i18n.test.ts` 断言 `Object.keys(zhCN)` 与 `Object.keys(enUS)` 100% 集合相等；
   - 在 `MainLayout` / `LocalSettingsTab` 单测新增：当 `prefs.language === 'en-US'` 时，侧栏菜单、页面标题与主要操作按钮渲染英文文案而非硬编码中文。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run（Windows PowerShell）: `pnpm -C web test`
   - Expected: FAIL，目前页面正文硬编码中文。
-- [ ] **Step 3: 最小实现按需词典与全页替换（GREEN）**
+- [x] **Step 3: 最小实现按需词典与全页替换（GREEN）**
   - 创建按 `prefs.language` 动态 `import` 的轻量词典，替换全部页面与状态组件硬编码文案，更新 `LocalSettingsTab.tsx` 说明与 `docs/windows-web-spa/feature_parity.md`，重建 `webroot`。
-- [ ] **Step 4: 验证通过（GREEN）**
+- [x] **Step 4: 验证通过（GREEN）**
   - Run（Windows PowerShell）: `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check && pwsh -NoProfile -File scripts/run-web-e2e.ps1`
   - Expected: 全部 PASS（特别确认中英双词典未击穿 `700 KB` 预算且全部既有 E2E 选择器兼容或同步通过）。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(web): 实现 Web SPA 全站中英双语切换并移除组件库限制`
+
+> **2026-12-10 完成记录**：新增 `web/src/app/i18n/zh-CN.ts`（约 260 个键，按页面/组件域分组）、`en-US.ts`（以 `Dict` 类型逐键约束，缺键/多键为编译错误）、`index.ts`（`useI18n()` 与纯函数 `translate()` 支持 `{name}` 插值；中文词典静态引入作为默认语言，英文词典按需动态 `import`，不进入首屏主包；`t` 以 `useCallback` 按词典稳定，避免依赖它的请求 effect 重跑）。全站文案替换覆盖 `App`/`MainLayout`/`SplashPage`/`HomePage`/`PreviewPage`/`FacesPage`/`PersonsPage`/`SettingsPage`/`LocalSettingsTab`/`ServerSettingsTab`/`settings/*` 四子组件/`DegradedBanner`/`ErrorBoundary`/`badge.ts`；`LocalSettingsTab` 移除「English 仅切换组件库语言」限制提示，`feature_parity.md` 同步为全站双语。**验证**：Vitest **179/179**（新增 `i18n.test.ts` 4 条、`MainLayout` 英文渲染 1 条、新建 `LocalSettingsTab.test.tsx` 1 条）；lint 0 error；`pnpm build` + `bundle:check` PASS（首屏 eager **650.2 KB** ≤ 700 KB，英文词典为独立懒加载 chunk 21.2 kB）；E2E **37/37**（语言切换用例已扩展为切换后断言英文导航与设置页标题、刷新后仍英文），覆盖率 statements **90.97%** / branches **82.25%** / functions **88.63%** / lines **94.39%**；`node --test` 契约 6/6；`docs-sync-audit` 0/0/0；RAII/日志旁路扫描 0。**Allowlist 偏差 2 项**：`web/src/app/ui/ErrorBoundary.tsx`（错误页文案属全站收口，Allowlist 未列）与新增测试 `web/src/app/pages/__tests__/LocalSettingsTab.test.tsx`。**范围外（如实登记）**：`api/*`（如 `http.ts` 的超时/网络错误文案）与 `utils/serverFormModel.ts` 的校验消息不在 Allowlist，英文 UI 下的错误详情仍可能为中文，属后续收口。
 
 ---
 

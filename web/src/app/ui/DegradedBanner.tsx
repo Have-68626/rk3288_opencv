@@ -7,6 +7,7 @@ import { getModels, reloadModel } from '../api/models'
 import { getErrorMessage } from '../api/error'
 import type { HealthData } from '../api/types'
 import { useAppStore } from '../state/AppStore'
+import { useI18n } from '../i18n'
 
 // health 轮询周期：只读轻量端点，降级状态仅在装配/重载后变化，15s 足以贴合而不过度轮询。
 const HEALTH_POLL_MS = 15000
@@ -24,6 +25,7 @@ type HealthState = { data?: HealthData }
 // 在此报警会误导成“识别不可用”。
 export function DegradedBanner() {
   const { prefs, setHealthProbe } = useAppStore()
+  const { t } = useI18n()
   const [health, setHealth] = useState<HealthState>({})
   const [retrying, setRetrying] = useState(false)
   const aliveRef = useRef(true)
@@ -96,18 +98,22 @@ export function DegradedBanner() {
       if (!isCurrent()) return
       if (!models.ok) throw new Error(models.error.message)
       const first = models.data.activeModels[0]
-      if (!first) throw new Error('当前没有可重载的模型')
+      if (!first) throw new Error(t('degraded.noModel'))
       const env = await reloadModel(prefs, first.id)
       if (!isCurrent()) return
       if (!env.ok) throw new Error(env.error.message)
       // data.ok 是**装配成败**（与 Envelope 根部的 ok 语义不同）：false = 重载后识别器仍未初始化。
       if (env.data.ok === false) {
-        message.error(`重试后仍处于降级：${env.data.warning || '运行时装配失败'}`)
+        message.error(
+          t('degraded.stillDegraded', {
+            warning: env.data.warning || t('degraded.assemblyFailed'),
+          }),
+        )
       } else {
-        message.success('已请求重载运行时')
+        message.success(t('degraded.reloadSent'))
       }
     } catch (e: unknown) {
-      if (isCurrent()) message.error(getErrorMessage(e) || '重试失败')
+      if (isCurrent()) message.error(getErrorMessage(e) || t('degraded.retryFail'))
     } finally {
       retryRef.current = false
       if (aliveRef.current) setRetrying(false)
@@ -128,20 +134,24 @@ export function DegradedBanner() {
       showIcon
       icon={<WarningOutlined />}
       style={{ borderRadius: 0 }}
-      message="引擎处于降级运行模式：模型未就绪，识别不可用"
+      message={t('degraded.title')}
       description={
         <Space direction="vertical" size={2}>
           {reason ? (
             <Typography.Text>
-              降级原因：{reason}
+              {t('degraded.reason', { reason })}
               {data.reasonCode ? `（${data.reasonCode}）` : ''}
             </Typography.Text>
           ) : null}
           {data.warning ? (
-            <Typography.Text type="secondary">详情：{data.warning}</Typography.Text>
+            <Typography.Text type="secondary">
+              {t('degraded.details', { details: data.warning })}
+            </Typography.Text>
           ) : null}
           {data.degradedSince ? (
-            <Typography.Text type="secondary">自 {data.degradedSince} 起处于降级</Typography.Text>
+            <Typography.Text type="secondary">
+              {t('degraded.since', { since: data.degradedSince })}
+            </Typography.Text>
           ) : null}
         </Space>
       }
@@ -154,7 +164,7 @@ export function DegradedBanner() {
           disabled={retrying}
           onClick={handleRetry}
         >
-          重试
+          {t('degraded.retry')}
         </Button>
       }
     />

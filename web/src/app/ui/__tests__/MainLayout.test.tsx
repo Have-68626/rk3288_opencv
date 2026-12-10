@@ -28,6 +28,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import type { ServerSettingsState } from '../../state/AppStore'
+import { defaultPrefs } from '../../state/prefs'
 
 // 探针 + 可变 store 持有者：vi.hoisted 使这些 spy 可在 vi.mock 工厂（被提升到文件顶部）里引用。
 const h = vi.hoisted(() => {
@@ -119,8 +120,14 @@ vi.mock('antd', () => {
 import { MainLayout } from '../MainLayout'
 
 // store 夹具：默认提供三字段，其余字段不受 MainLayout 消费。
-function storeWith(serverSettings: ServerSettingsState, healthProbe: boolean | undefined) {
+// M4-4：附带 prefs（useI18n 读取 language），默认中文以保持既有中文断言。
+function storeWith(
+  serverSettings: ServerSettingsState,
+  healthProbe: boolean | undefined,
+  language: 'zh-CN' | 'en-US' = 'zh-CN',
+) {
   return {
+    prefs: { ...defaultPrefs, language },
     serverSettings,
     refreshServerSettings: () => Promise.resolve(true),
     healthProbe,
@@ -203,8 +210,12 @@ function cleanupGlobals() {
 
 // 写 store 后真实渲染 MainLayout，返回 root 与「顶栏 Badge 末次 props」读取器。
 // 读取器**每次调用都取最新一次**（而非挂载时快照），以便重渲染用例断言变化后的徽标。
-async function mountLayout(serverSettings: ServerSettingsState, healthProbe: boolean | undefined) {
-  h.storeBox.current = storeWith(serverSettings, healthProbe)
+async function mountLayout(
+  serverSettings: ServerSettingsState,
+  healthProbe: boolean | undefined,
+  language: 'zh-CN' | 'en-US' = 'zh-CN',
+) {
+  h.storeBox.current = storeWith(serverSettings, healthProbe, language)
   const env = installMinimalDom()
   const root = createRoot(env.makeContainer() as unknown as Element)
   await act(async () => {
@@ -331,5 +342,29 @@ describe('MainLayout 侧栏「人员库」导航（M4-3c）', () => {
     expect(label).toBe('人员库')
     // 既有「人脸结果」仍绑定 faces，不得被人员库挤占。
     expect(menu.items?.find((i) => i.key === 'faces')?.label).toBe('人脸结果')
+  })
+})
+
+// M4-4：语言为 en-US 时，侧栏菜单与顶栏徽标渲染英文（动态词典加载后）。
+describe('MainLayout 英文渲染（M4-4）', () => {
+  it('prefs.language=en-US ⇒ 菜单为英文、徽标为 Connected，且不再出现中文导航文案', async () => {
+    h.locationPath = '/home'
+    const m = await mountLayout(ready, true, 'en-US')
+    root = m.root
+    // 英文词典为动态 import：等待真实模块加载（多轮定时器）后重渲染。
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      })
+    }
+    const menu = h.menu.mock.calls.at(-1)?.[0] as {
+      items?: Array<{ key?: string; label?: unknown }>
+    }
+    const labels = (menu.items ?? []).map((i) => i.label)
+    expect(labels).toEqual(['Overview', 'Preview', 'Face results', 'Person library', 'Settings'])
+    expect(labels).not.toContain('概览')
+
+    const badge = h.badge.mock.calls.at(-1)?.[0] as { text?: unknown }
+    expect(badge.text).toBe('Connected')
   })
 })
