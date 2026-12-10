@@ -19,6 +19,7 @@ import type { ActiveModelInfo, ModelsResponse, ServerSettingsDoc } from '../api/
 import { getErrorMessage } from '../api/error'
 import { ApiError } from '../api/http'
 import { useAppStore } from '../state/AppStore'
+import { useI18n } from '../i18n'
 // ⚠️ 不直接 import diffPatch / buildSettingsSubmission：归一化 + diff + 提交流程已收进
 //   serverFormModel.ts —— buildSettingsSubmission 是其内的纯逻辑，提交编排见 makeSettingsSubmitHandler；
 //   本文件只 import makeSettingsSubmitHandler 接线，对 diffPatch 的提及只剩注释。若将来又需要直接调用
@@ -86,6 +87,7 @@ import { ServiceNetworkSection } from './settings/ServiceNetworkSection'
 
 export function ServerSettingsTab() {
   const { prefs, serverSettings, updateServerSettings, refreshServerSettings } = useAppStore()
+  const { t } = useI18n()
   const [serverForm] = Form.useForm<ServerFormModel>()
   const [serverBaseline, setServerBaseline] = useState<ServerFormModel | null>(null)
   const [postUrlMasked, setPostUrlMasked] = useState(false)
@@ -107,7 +109,7 @@ export function ServerSettingsTab() {
   const submitSettings = makeSettingsSubmitHandler(() => serverBaseline, {
     getValues: () => serverForm.getFieldsValue(true) as ServerFormModel,
     apply: (patch) => updateServerSettings(patch as Partial<ServerSettingsDoc>),
-    notifyNoChange: () => { message.info('没有检测到变更') },
+    notifyNoChange: () => { message.info(t('server.noChange')) },
     notifyInvalid: (reason) => { message.error(reason) },
     // 前置条件提示用 **warning（黄）** 而非 error（红）：原内联实现在 `!serverBaseline` 分支用的就是
     // `message.warning`。搬流程时冻结接口一度只给了 notifyError ⇒ 会把严重度从 warning 降级为 error，
@@ -116,14 +118,14 @@ export function ServerSettingsTab() {
     // **返回本次调用的收尾句柄**（`message.loading(..., 0)` 的返回值）。刻意**不**存进渲染期共享变量：
     //   那样同一次渲染内的两次提交会互相覆盖句柄，把先者的常驻 toast（duration=0）永久留在屏上
     //   ——那正是"失败时 loading 卡屏"缺陷的复发形态（对抗性审计与独立复核各自命中）。
-    notifyLoadingStart: () => message.loading('正在应用设置并重启引擎...', 0),
+    notifyLoadingStart: () => message.loading(t('server.applying'), 0),
     notifySuccess: (text) => { message.success(text) },
     notifyError: (text) => { message.error(text) },
     commitBaseline: (normalized) => { setServerBaseline(normalized) },
     describeError: (e) => {
       // 400 的 details 是逐字段原因（路径校验失败时即在此），只显示 message 用户无从定位
       const details = e instanceof ApiError ? e.details : undefined
-      const base = getErrorMessage(e) || '保存失败'
+      const base = getErrorMessage(e) || t('server.saveFail')
       return details && details.length > 0 ? `${base}：${details.join('；')}` : base
     },
   })
@@ -163,10 +165,10 @@ export function ServerSettingsTab() {
         }
       })
       .catch((e) => {
-        setModelsError(e?.message || '获取模型状态失败')
+        setModelsError(e?.message || t('server.modelsLoadFail'))
         setModelsStatus('error')
       })
-  }, [prefs])
+  }, [prefs, t])
 
   // 后端 settings：拉到数据时作为 baseline，并填充表单
   useEffect(() => {
@@ -196,7 +198,7 @@ export function ServerSettingsTab() {
     try {
       const env = await reloadModel(prefs, m.id)
       if (env.ok) {
-        message.success(`已请求重载 ${m.displayName}`)
+        message.success(t('server.reloadOk', { name: m.displayName }))
         // 刷新模型状态
         const refreshed = await getModels(prefs)
         if (refreshed.ok) setModelsData(refreshed.data)
@@ -204,7 +206,7 @@ export function ServerSettingsTab() {
         message.error(env.error.message)
       }
     } catch (e: unknown) {
-      message.error(getErrorMessage(e) || '重载失败')
+      message.error(getErrorMessage(e) || t('server.reloadFail'))
     } finally {
       setReloadingId(null)
     }
@@ -213,10 +215,10 @@ export function ServerSettingsTab() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card
-        title="后端设置（/api/v1/settings）"
+        title={t('server.cardTitle')}
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => refreshServerSettings()} loading={serverSettings.status === 'loading'}>
-            重新拉取
+            {t('server.reload')}
           </Button>
         }
       >
@@ -224,7 +226,7 @@ export function ServerSettingsTab() {
           <Alert
             type="error"
             showIcon
-            message="读取失败"
+            message={t('server.readFailed')}
             description={
               <>
                 <div>{serverSettings.error.message}</div>
@@ -251,14 +253,14 @@ export function ServerSettingsTab() {
           <Collapse
             defaultActiveKey={['http', 'ui']}
             items={[
-              { key: 'camera', label: '相机（Camera）', children: <CameraUploadSection section="camera" /> },
-              { key: 'recognition', label: '人脸识别（Recognition）', children: <ModelThresholdSection section="recognition" /> },
-              { key: 'inference', label: '推理节流（Inference）', children: <ModelThresholdSection section="inference" /> },
-              { key: 'dnn', label: 'OpenCV DNN 检测器（dnn）', children: <ModelThresholdSection section="dnn" /> },
-              { key: 'model', label: '模型选择（Model）', children: <ModelThresholdSection section="model" /> },
+              { key: 'camera', label: t('server.section.camera'), children: <CameraUploadSection section="camera" /> },
+              { key: 'recognition', label: t('server.section.recognition'), children: <ModelThresholdSection section="recognition" /> },
+              { key: 'inference', label: t('server.section.inference'), children: <ModelThresholdSection section="inference" /> },
+              { key: 'dnn', label: t('server.section.dnn'), children: <ModelThresholdSection section="dnn" /> },
+              { key: 'model', label: t('server.section.model'), children: <ModelThresholdSection section="model" /> },
               {
                 key: 'models',
-                label: '模型状态 (Model Status)',
+                label: t('server.section.models'),
                 children: (
                   <ModelThresholdSection
                     section="models"
@@ -271,18 +273,18 @@ export function ServerSettingsTab() {
                   />
                 ),
               },
-              { key: 'http', label: 'HTTP 服务', children: <ServiceNetworkSection section="http" /> },
-              { key: 'poster', label: '上报（Poster）', children: <SecurityCredentialSection postUrlMasked={postUrlMasked} /> },
-              { key: 'log', label: '日志', children: <ServiceNetworkSection section="log" /> },
-              { key: 'ui', label: '窗口（UI）', children: <CameraUploadSection section="ui" /> },
-              { key: 'display', label: '显示（Display）', children: <CameraUploadSection section="display" /> },
-              { key: 'acceleration', label: '硬件加速 (Acceleration)', children: <CameraUploadSection section="acceleration" /> },
+              { key: 'http', label: t('server.section.http'), children: <ServiceNetworkSection section="http" /> },
+              { key: 'poster', label: t('server.section.poster'), children: <SecurityCredentialSection postUrlMasked={postUrlMasked} /> },
+              { key: 'log', label: t('server.section.log'), children: <ServiceNetworkSection section="log" /> },
+              { key: 'ui', label: t('server.section.ui'), children: <CameraUploadSection section="ui" /> },
+              { key: 'display', label: t('server.section.display'), children: <CameraUploadSection section="display" /> },
+              { key: 'acceleration', label: t('server.section.acceleration'), children: <CameraUploadSection section="acceleration" /> },
             ]}
           />
 
           <div style={{ marginTop: 12 }}>
             <Space>
-              <Tooltip title={!formReady ? '尚未加载后端设置（或文档缺段），无法保存' : ''}>
+              <Tooltip title={!formReady ? t('server.saveBlocked') : ''}>
                 <span style={{ display: 'inline-block' }} tabIndex={!formReady ? 0 : undefined} role={!formReady ? 'button' : undefined} aria-disabled={!formReady ? true : undefined}>
                   <Button
                     type="primary"
@@ -292,26 +294,26 @@ export function ServerSettingsTab() {
                     disabled={!formReady}
                     style={{ pointerEvents: !formReady ? 'none' : 'auto' }}
                   >
-                    保存到后端
+                    {t('server.save')}
                   </Button>
                 </span>
               </Tooltip>
-              <Tooltip title={!serverSettings.data ? '尚未加载后端设置，无法轮换密钥' : ''}>
+              <Tooltip title={!serverSettings.data ? t('server.rotateBlocked') : ''}>
                 <span style={{ display: 'inline-block' }} tabIndex={!serverSettings.data ? 0 : undefined} role={!serverSettings.data ? 'button' : undefined} aria-disabled={!serverSettings.data ? true : undefined}>
                   <Popconfirm
-                    title="高危操作：确认轮换密钥？"
-                    description="旧密钥将立即失效，所有包含敏感信息的字段会被重新加密。"
-                    okText="确认轮换"
-                    cancelText="取消"
+                    title={t('server.rotateTitle')}
+                    description={t('server.rotateDesc')}
+                    okText={t('server.rotateOk')}
+                    cancelText={t('common.cancel')}
                     okButtonProps={{ danger: true, loading: isRotatingKey }}
                     onConfirm={async () => {
                       try {
                         setIsRotatingKey(true)
                         await rotateCryptoKey(prefs)
-                        message.success('已触发密钥轮换（敏感字段已重新加密）')
+                        message.success(t('server.rotateSent'))
                         refreshServerSettings()
                       } catch (e: unknown) {
-                        message.error(getErrorMessage(e) || '密钥轮换失败')
+                        message.error(getErrorMessage(e) || t('server.rotateFail'))
                       } finally {
                         setIsRotatingKey(false)
                       }
@@ -325,21 +327,21 @@ export function ServerSettingsTab() {
                       danger
                       style={{ pointerEvents: !serverSettings.data ? 'none' : 'auto' }}
                     >
-                      轮换密钥
+                      {t('server.rotate')}
                     </Button>
                   </Popconfirm>
                 </span>
               </Tooltip>
-              <Tooltip title={!serverBaseline ? '尚未加载基线数据，无法恢复' : ''}>
+              <Tooltip title={!serverBaseline ? t('server.restoreBlocked') : ''}>
                 <span style={{ display: 'inline-block' }} tabIndex={!serverBaseline ? 0 : undefined} role={!serverBaseline ? 'button' : undefined} aria-disabled={!serverBaseline ? true : undefined}>
                   <Popconfirm
-                    title="确认恢复？"
-                    description="将丢弃所有未保存的修改，恢复到上次拉取的设置。"
-                    okText="确认"
-                    cancelText="取消"
+                    title={t('server.restoreTitle')}
+                    description={t('server.restoreDesc')}
+                    okText={t('server.restoreOk')}
+                    cancelText={t('common.cancel')}
                     onConfirm={() => {
                       if (serverBaseline) serverForm.setFieldsValue(serverBaseline)
-                      message.info('已恢复为上次拉取/保存的值')
+                      message.info(t('server.restored'))
                     }}
                     disabled={!serverBaseline}
                   >
@@ -348,7 +350,7 @@ export function ServerSettingsTab() {
                       disabled={!serverBaseline}
                       style={{ pointerEvents: !serverBaseline ? 'none' : 'auto' }}
                     >
-                      恢复
+                      {t('server.restore')}
                     </Button>
                   </Popconfirm>
                 </span>
@@ -361,13 +363,10 @@ export function ServerSettingsTab() {
       <Alert
         type="warning"
         showIcon
-        message="注意"
+        message={t('server.noteTitle')}
         description={
           <>
-            <Typography.Text>
-              后端启用了 schema 校验（additionalProperties=false）。如果字段名写错或多传字段，
-              PUT 会返回 400。
-            </Typography.Text>
+            <Typography.Text>{t('server.note')}</Typography.Text>
           </>
         }
       />

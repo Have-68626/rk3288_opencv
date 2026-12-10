@@ -218,17 +218,24 @@ describe('RK3288 本地控制台（mock 冒烟）', () => {
       cy.get(`#${id}`).closest('.ant-select').find('.ant-select-selector').click()
       cy.get('.ant-select-dropdown:visible').contains('.ant-select-item-option-content', text).click()
     }
+    // M4-4：切到 English 后全站文案（含后续选项与面板标题）变为英文。
     choose('language', 'English')
-    choose('startPage', '设置')
-    choose('theme', '浅色')
-    expandPanel('高级（API 超时 / 日志级别 / 缓存策略）')
+    cy.contains('.ant-menu-item', 'Overview').should('exist')
+    cy.contains('.ant-menu-item', 'Person library').should('exist')
+    choose('startPage', 'Settings')
+    choose('theme', 'Light')
+    expandPanel('Advanced (API timeout / log level / cache strategy)')
     cy.get('#apiTimeoutMs').clear().type('1200').blur()
-    choose('logLevel', '调试')
-    choose('cacheStrategy', '本地 5min')
+    choose('logLevel', 'Debug')
+    choose('cacheStrategy', 'Local 5min')
     cy.window().then((win) => {
       const prefs = JSON.parse(win.localStorage.getItem('rk_wcfr_web_prefs_v1') || '{}')
       expect(prefs).to.include({ language: 'en-US', startPage: 'settings', theme: 'light', apiTimeoutMs: 1200, logLevel: 'debug', cacheStrategy: 'local-5m' })
     })
+    // 刷新后仍保持英文（语言偏好持久化 + 词典按需加载）。
+    cy.reload()
+    cy.contains('.ant-menu-item', 'Settings').should('exist')
+    cy.contains('App settings (local, stored in localStorage)').should('exist')
   })
 
   it('空段文档使用显示默认值，缺段文档禁用保存', () => {

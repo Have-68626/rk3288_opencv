@@ -21,6 +21,7 @@ import { ApiError } from '../api/http'
 import { listPersons, removePerson, renamePerson } from '../api/persons'
 import type { PersonSummary } from '../api/types'
 import { useAppStore } from '../state/AppStore'
+import { useI18n } from '../i18n'
 
 type LoadState =
   | { status: 'loading' }
@@ -37,6 +38,7 @@ function formatTimestamp(ms: number): string {
 //    也不展示任何画面；身份列表只来自人员图库。
 export function PersonsPage() {
   const { prefs } = useAppStore()
+  const { t } = useI18n()
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   // 刷新/重试自增计数器触发 effect 重跑（沿用 FacesPage 的 reloadKey 范式）。
   const [reloadKey, setReloadKey] = useState(0)
@@ -50,19 +52,19 @@ export function PersonsPage() {
       .then((env) => {
         if (!alive) return
         if (!env.ok) {
-          setState({ status: 'error', message: env.error.message || '加载人员库失败' })
+          setState({ status: 'error', message: env.error.message || t('persons.loadFail') })
           return
         }
         setState({ status: 'ready', persons: env.data.persons })
       })
       .catch((e: unknown) => {
         if (!alive) return
-        setState({ status: 'error', message: getErrorMessage(e) || '加载人员库失败' })
+        setState({ status: 'error', message: getErrorMessage(e) || t('persons.loadFail') })
       })
     return () => {
       alive = false
     }
-  }, [prefs, reloadKey])
+  }, [prefs, reloadKey, t])
 
   const handleRefresh = () => {
     setState({ status: 'loading' })
@@ -72,10 +74,10 @@ export function PersonsPage() {
   const handleDelete = async (personId: string) => {
     try {
       await removePerson(prefs, personId)
-      message.success(`已删除人员 ${personId}`)
+      message.success(t('persons.deleteOk', { id: personId }))
       handleRefresh()
     } catch (e: unknown) {
-      message.error(getErrorMessage(e) || '删除人员失败')
+      message.error(getErrorMessage(e) || t('persons.deleteFail'))
     }
   }
 
@@ -88,21 +90,21 @@ export function PersonsPage() {
     if (!renameTarget) return
     const newId = renameValue.trim()
     if (!newId || newId === renameTarget.personId) {
-      message.warning('新人员 ID 不能为空或与旧值相同')
+      message.warning(t('persons.renameInvalid'))
       return
     }
     setRenameBusy(true)
     try {
       await renamePerson(prefs, renameTarget.personId, newId)
-      message.success('重命名成功')
+      message.success(t('persons.renameOk'))
       setRenameTarget(null)
       handleRefresh()
     } catch (e: unknown) {
       // 409 冲突：保留表格与弹窗，仅提示换名（不刷新、不改本地数据，避免“丢表”）。
       if (e instanceof ApiError && e.httpStatus === 409) {
-        message.error('新人员 ID 已存在，请换一个')
+        message.error(t('persons.renameConflict'))
       } else {
-        message.error(getErrorMessage(e) || '重命名失败')
+        message.error(getErrorMessage(e) || t('persons.renameFail'))
       }
     } finally {
       setRenameBusy(false)
@@ -110,16 +112,16 @@ export function PersonsPage() {
   }
 
   const columns: TableColumnsType<PersonSummary> = [
-    { title: '人员 ID', dataIndex: 'personId', key: 'personId' },
-    { title: '样本数', dataIndex: 'sampleCount', key: 'sampleCount', width: 100 },
+    { title: t('persons.colId'), dataIndex: 'personId', key: 'personId' },
+    { title: t('persons.colSamples'), dataIndex: 'sampleCount', key: 'sampleCount', width: 100 },
     {
-      title: '更新时间',
+      title: t('persons.colUpdated'),
       key: 'updatedAtMs',
       width: 200,
       render: (_value, person) => formatTimestamp(person.updatedAtMs),
     },
     {
-      title: '操作',
+      title: t('persons.colActions'),
       key: 'actions',
       width: 200,
       render: (_value, person) => (
@@ -127,19 +129,19 @@ export function PersonsPage() {
           <Button
             size="small"
             icon={<EditOutlined />}
-            aria-label={`重命名 ${person.personId}`}
+            aria-label={t('persons.renameAria', { id: person.personId })}
             onClick={() => openRename(person)}
           >
-            重命名
+            {t('persons.rename')}
           </Button>
           <Popconfirm
-            title={`删除人员 ${person.personId}？此操作不可撤销`}
-            okText="删除"
-            cancelText="取消"
+            title={t('persons.deleteTitle', { id: person.personId })}
+            okText={t('persons.delete')}
+            cancelText={t('common.cancel')}
             onConfirm={() => handleDelete(person.personId)}
           >
             <Button size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('persons.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -150,20 +152,18 @@ export function PersonsPage() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card
-        title="人员库"
+        title={t('persons.title')}
         extra={
           <Button
             icon={<ReloadOutlined />}
             onClick={handleRefresh}
             loading={state.status === 'loading'}
           >
-            刷新
+            {t('common.refresh')}
           </Button>
         }
       >
-        <Typography.Paragraph type="secondary">
-          本页展示服务端持久化的人员图库（与「人脸结果」页的当前帧快照不同）。删除与重命名会立即写入人脸库。
-        </Typography.Paragraph>
+        <Typography.Paragraph type="secondary">{t('persons.description')}</Typography.Paragraph>
 
         {state.status === 'loading' ? (
           <div style={{ padding: '32px 0', textAlign: 'center' }}>
@@ -173,16 +173,16 @@ export function PersonsPage() {
           <Alert
             type="error"
             showIcon
-            message="人员库不可用"
+            message={t('persons.unavailable')}
             description={state.message}
             action={
               <Button size="small" icon={<ReloadOutlined />} onClick={handleRefresh}>
-                重试
+                {t('common.retry')}
               </Button>
             }
           />
         ) : state.persons.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="人脸库中暂无人员" />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('persons.empty')} />
         ) : (
           <Table<PersonSummary>
             size="small"
@@ -195,10 +195,14 @@ export function PersonsPage() {
       </Card>
 
       <Modal
-        title={renameTarget ? `重命名 ${renameTarget.personId}` : '重命名人员'}
+        title={
+          renameTarget
+            ? t('persons.renameTitle', { id: renameTarget.personId })
+            : t('persons.rename')
+        }
         open={renameTarget !== null}
-        okText="重命名"
-        cancelText="取消"
+        okText={t('persons.rename')}
+        cancelText={t('common.cancel')}
         confirmLoading={renameBusy}
         onOk={submitRename}
         onCancel={() => setRenameTarget(null)}
@@ -206,7 +210,7 @@ export function PersonsPage() {
         <Input
           value={renameValue}
           onChange={(e) => setRenameValue(e.target.value)}
-          placeholder="新的 personId"
+          placeholder={t('persons.renamePlaceholder')}
         />
       </Modal>
     </Space>

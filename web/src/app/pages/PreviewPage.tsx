@@ -25,6 +25,7 @@ import { getErrorMessage } from '../api/error'
 import { fetchMjpegStream } from '../api/mjpeg'
 import { getApiToken } from '../state/prefs'
 import { useAppStore } from '../state/AppStore'
+import { useI18n } from '../i18n'
 import FlipSwitch from '../components/FlipSwitch'
 
 type LoadState =
@@ -35,6 +36,7 @@ type LoadState =
 
 export function PreviewPage() {
   const { prefs, serverSettings, updateServerSettings } = useAppStore()
+  const { t } = useI18n()
   const [cams, setCams] = useState<LoadState>({ status: 'idle' })
   const [camRetry, setCamRetry] = useState(0)
   const [previewKey, setPreviewKey] = useState(0)
@@ -85,12 +87,12 @@ export function PreviewPage() {
       })
       .catch((e: unknown) => {
         if (!alive) return
-        setCams({ status: 'error', message: getErrorMessage(e) || '加载摄像头列表失败' })
+        setCams({ status: 'error', message: getErrorMessage(e) || t('preview.cameraLoadFail') })
       })
     return () => {
       alive = false
     }
-  }, [prefs, camRetry])
+  }, [prefs, camRetry, t])
 
   // 组件卸载时取消 MJPEG 流请求
   useEffect(() => {
@@ -187,10 +189,10 @@ export function PreviewPage() {
     try {
       setIsEnrolling(true)
       await enroll(prefs, { personId })
-      message.success('注册指令已发送')
+      message.success(t('preview.enrollSent'))
       setPersonId('')
     } catch (e: unknown) {
-      message.error(getErrorMessage(e) || '注册失败')
+      message.error(getErrorMessage(e) || t('preview.enrollFail'))
     } finally {
       setIsEnrolling(false)
     }
@@ -199,7 +201,7 @@ export function PreviewPage() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card
-        title="预览"
+        title={t('preview.title')}
         extra={
           <Button
             icon={<ReloadOutlined />}
@@ -208,7 +210,7 @@ export function PreviewPage() {
               setPreviewKey((v) => v + 1)
             }}
           >
-            刷新预览
+            {t('preview.refresh')}
           </Button>
         }
       >
@@ -231,7 +233,7 @@ export function PreviewPage() {
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <Typography.Text type="secondary">
-                  无法连接到摄像头流，请检查服务状态
+                  {t('preview.streamError')}
                 </Typography.Text>
               }
               style={{ margin: '40px 0' }}
@@ -243,7 +245,7 @@ export function PreviewPage() {
                   setPreviewKey((v) => v + 1)
                 }}
               >
-                重试
+                {t('common.retry')}
               </Button>
             </Empty>
           ) : (
@@ -257,7 +259,7 @@ export function PreviewPage() {
                   display: 'block',
                   visibility: hasToken && streamStatus !== 'live' ? 'hidden' : 'visible',
                 }}
-                alt="摄像头实时预览"
+                alt={t('preview.cameraAlt')}
                 // 两种路径的 JPEG 解码失败都映射到 imgError，复用 Empty+重试（token 分支不再静默）。
                 // P8-1 点2：解码失败须 abort 运行中的 fetch 流 —— 否则连接残留到用户点重试、坏帧永久黑屏。
                 // P8-1 点3：同时把 streamStatus 重置为非 live（'idle'）—— 否则 onError 后残留 'live'，
@@ -283,7 +285,7 @@ export function PreviewPage() {
                   }}
                 >
                   <Typography.Text type="secondary">
-                    <Spin size="small" /> 连接摄像头流...
+                    <Spin size="small" /> {t('preview.connecting')}
                   </Typography.Text>
                 </div>
               ) : null}
@@ -291,29 +293,29 @@ export function PreviewPage() {
           )}
         </div>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 8 }}>
-          若看不到画面：确认本地服务已启动，并检查摄像头权限是否允许。
+          {t('preview.hint')}
         </Typography.Paragraph>
       </Card>
 
-      <Card title="相机与动作">
+      <Card title={t('preview.cameraActions')}>
         {!physicalCamera ? (
           <Alert
             type="info"
             showIcon
             style={{ marginBottom: 12 }}
-            message={`当前帧源为「${sourceType}」，物理摄像头选择与分辨率已禁用`}
-            description="可在「设置 → 相机」中切换回 camera；帧源变更需重启服务生效。"
+            message={t('preview.nonCameraSource', { type: sourceType })}
+            description={t('preview.nonCameraHint')}
           />
         ) : null}
         {cams.status === 'error' ? (
           <Alert
             type="error"
             showIcon
-            message="摄像头列表不可用"
+            message={t('preview.cameraListUnavailable')}
             description={cams.message}
             action={
               <Button size="small" icon={<ReloadOutlined />} onClick={() => setCamRetry((v) => v + 1)}>
-                重试
+                {t('common.retry')}
               </Button>
             }
           />
@@ -324,20 +326,20 @@ export function PreviewPage() {
             htmlFor="preview-device-select"
             label={
               <Space>
-                <span>摄像头设备</span>
-                <Tooltip title="重新扫描设备">
+                <span>{t('preview.device')}</span>
+                <Tooltip title={t('preview.rescan')}>
                   <span
                     style={{ display: 'inline-block' }}
                     tabIndex={cams.status === 'loading' ? 0 : undefined}
                     role={cams.status === 'loading' ? 'button' : undefined}
                     aria-disabled={cams.status === 'loading' ? true : undefined}
-                    aria-label={cams.status === 'loading' ? '正在重新扫描设备' : undefined}
+                    aria-label={cams.status === 'loading' ? t('preview.rescanning') : undefined}
                   >
                     <Button
                       type="text"
                       size="small"
                       icon={<ReloadOutlined />}
-                      aria-label="重新扫描摄像头列表"
+                      aria-label={t('preview.rescanAria')}
                       onClick={(e) => {
                         e.stopPropagation();
                         setCamRetry((v) => v + 1);
@@ -348,9 +350,9 @@ export function PreviewPage() {
                   </span>
                 </Tooltip>
                 {cams.status === 'ready' && cams.devices.length === 0 ? (
-                  <Tooltip title="未检测到设备。请检查摄像头是否连接、驱动是否正常，或本地服务是否已启动并拥有访问权限。">
+                  <Tooltip title={t('preview.noDevicesHint')}>
                     <Typography.Text type="secondary" style={{ cursor: 'help' }}>
-                      (帮助)
+                      {t('preview.help')}
                     </Typography.Text>
                   </Tooltip>
                 ) : null}
@@ -360,21 +362,21 @@ export function PreviewPage() {
             <Select
               id="preview-device-select"
               loading={cams.status === 'loading'}
-              placeholder={cams.status === 'loading' ? '正在加载摄像头...' : '请选择摄像头'}
+              placeholder={cams.status === 'loading' ? t('preview.loadingCameras') : t('preview.selectCamera')}
               notFoundContent={
                 cams.status === 'loading'
-                  ? '加载中...'
-                  : '未发现摄像头，请检查权限或本地服务'
+                  ? t('preview.loading')
+                  : t('preview.noCameras')
               }
               options={deviceOptions}
               value={selectedDevice?.deviceId}
               onChange={async (deviceId) => {
-                const hide = message.loading('正在切换摄像头...', 0)
+                const hide = message.loading(t('preview.switchingCamera'), 0)
                 try {
                   await updateServerSettings({ camera: { preferredDeviceId: deviceId } } as Partial<ServerSettingsDoc>)
-                  message.success('切换摄像头成功')
+                  message.success(t('preview.switchOk'))
                 } catch (e: unknown) {
-                  message.error(getErrorMessage(e) || '切换摄像头失败')
+                  message.error(getErrorMessage(e) || t('preview.switchFail'))
                 } finally {
                   hide()
                 }
@@ -383,17 +385,17 @@ export function PreviewPage() {
             />
           </Form.Item>
 
-          <Form.Item label="分辨率 / FPS" htmlFor="preview-format-select">
+          <Form.Item label={t('preview.resolution')} htmlFor="preview-format-select">
             <Select
               id="preview-format-select"
-              placeholder="请先选择摄像头"
-              notFoundContent="该设备无可用分辨率"
+              placeholder={t('preview.selectCameraFirst')}
+              notFoundContent={t('preview.noFormats')}
               options={formatOptions}
               value={currentFormatKey}
               onChange={async (k) => {
                 const m = /^(\d+)x(\d+)@(\d+)$/.exec(k)
                 if (!m) return
-                const hide = message.loading('正在更改分辨率...', 0)
+                const hide = message.loading(t('preview.changingResolution'), 0)
                 try {
                   await updateServerSettings({
                     camera: {
@@ -402,9 +404,9 @@ export function PreviewPage() {
                       fps: Number(m[3]),
                     },
                   } as Partial<ServerSettingsDoc>)
-                  message.success('更改分辨率成功')
+                  message.success(t('preview.resolutionOk'))
                 } catch (e: unknown) {
-                  message.error(getErrorMessage(e) || '更改分辨率失败')
+                  message.error(getErrorMessage(e) || t('preview.resolutionFail'))
                 } finally {
                   hide()
                 }
@@ -417,7 +419,7 @@ export function PreviewPage() {
 
           <Space wrap>
             <FlipSwitch
-              label="翻转 X"
+              label={t('preview.flipX')}
               checked={flipX}
               disabled={isFlippingY}
               loading={isFlippingX}
@@ -427,17 +429,17 @@ export function PreviewPage() {
                 setIsFlippingX(true)
                 try {
                   await setFlip(prefs, { flipX: v, flipY })
-                  message.success(`画面已${v ? '开启' : '关闭'} X 轴翻转`)
+                  message.success(t(v ? 'preview.flipOn' : 'preview.flipOff', { axis: 'X' }))
                 } catch (e: unknown) {
                   setFlipX(original)
-                  message.error(getErrorMessage(e) || '设置 X 轴翻转失败')
+                  message.error(getErrorMessage(e) || t('preview.flipFail', { axis: 'X' }))
                 } finally {
                   setIsFlippingX(false)
                 }
               }}
             />
             <FlipSwitch
-              label="翻转 Y"
+              label={t('preview.flipY')}
               checked={flipY}
               disabled={isFlippingX}
               loading={isFlippingY}
@@ -447,10 +449,10 @@ export function PreviewPage() {
                 setIsFlippingY(true)
                 try {
                   await setFlip(prefs, { flipX, flipY: v })
-                  message.success(`画面已${v ? '开启' : '关闭'} Y 轴翻转`)
+                  message.success(t(v ? 'preview.flipOn' : 'preview.flipOff', { axis: 'Y' }))
                 } catch (e: unknown) {
                   setFlipY(original)
-                  message.error(getErrorMessage(e) || '设置 Y 轴翻转失败')
+                  message.error(getErrorMessage(e) || t('preview.flipFail', { axis: 'Y' }))
                 } finally {
                   setIsFlippingY(false)
                 }
@@ -462,9 +464,9 @@ export function PreviewPage() {
 
           <Form.Item
             rules={[{ required: true }]}
-            label="注册 personId"
+            label={t('preview.enrollLabel')}
             htmlFor="preview-person-id"
-            extra="人脸特征将与此 ID 绑定。请确保上方预览画面中人脸清晰可见。"
+            extra={t('preview.enrollExtra')}
           >
             <Input
               id="preview-person-id"
@@ -474,13 +476,13 @@ export function PreviewPage() {
               allowClear
               onChange={(e) => setPersonId(e.target.value)}
               onPressEnter={handleEnroll}
-              placeholder="例如：alice"
+              placeholder={t('preview.enrollPlaceholder')}
             />
           </Form.Item>
 
           <Space wrap>
-            <Tooltip title={!personId.trim() ? '请输入要注册的 personId' : ''}>
-              <span style={{ display: 'inline-block' }} tabIndex={!personId.trim() ? 0 : undefined} role={!personId.trim() ? 'button' : undefined} aria-disabled={!personId.trim() ? true : undefined} aria-label="注册">
+            <Tooltip title={!personId.trim() ? t('preview.enrollRequired') : ''}>
+              <span style={{ display: 'inline-block' }} tabIndex={!personId.trim() ? 0 : undefined} role={!personId.trim() ? 'button' : undefined} aria-disabled={!personId.trim() ? true : undefined} aria-label={t('preview.enroll')}>
                 <Button
                   type="primary"
                   icon={<UserAddOutlined />}
@@ -489,30 +491,30 @@ export function PreviewPage() {
                   loading={isEnrolling}
                   style={{ pointerEvents: !personId.trim() ? 'none' : undefined }}
                 >
-                  注册
+                  {t('preview.enroll')}
                 </Button>
               </span>
             </Tooltip>
             <Popconfirm
-              title="警告：此操作不可恢复"
-              description="确认清空所有人脸库数据？"
+              title={t('preview.clearTitle')}
+              description={t('preview.clearDesc')}
               onConfirm={async () => {
                 try {
                   setIsClearing(true)
                   await clearDb(prefs)
-                  message.success('清空指令已发送')
+                  message.success(t('preview.clearSent'))
                 } catch (e: unknown) {
-                  message.error(getErrorMessage(e) || '清空失败')
+                  message.error(getErrorMessage(e) || t('preview.clearFail'))
                 } finally {
                   setIsClearing(false)
                 }
               }}
-              okText="确认清空"
-              cancelText="取消"
+              okText={t('preview.clearOk')}
+              cancelText={t('common.cancel')}
               okButtonProps={{ danger: true, loading: isClearing }}
             >
               <Button danger icon={<DeleteOutlined />} loading={isClearing}>
-                清空库
+                {t('preview.clear')}
               </Button>
             </Popconfirm>
             <Button
@@ -521,16 +523,16 @@ export function PreviewPage() {
                 try {
                   setIsOpeningPrivacy(true)
                   await openPrivacySettings(prefs)
-                  message.success('已尝试打开隐私设置窗口')
+                  message.success(t('preview.privacySent'))
                 } catch (e: unknown) {
-                  message.error(getErrorMessage(e) || '打开失败')
+                  message.error(getErrorMessage(e) || t('preview.privacyFail'))
                 } finally {
                   setIsOpeningPrivacy(false)
                 }
               }}
               loading={isOpeningPrivacy}
             >
-              打开隐私设置
+              {t('preview.privacy')}
             </Button>
           </Space>
         </Form>
@@ -540,7 +542,7 @@ export function PreviewPage() {
             style={{ marginTop: 12 }}
             type="error"
             showIcon
-            message="后端 settings 保存/加载异常"
+            message={t('preview.settingsError')}
             description={serverSettings.error.message}
           />
         ) : null}

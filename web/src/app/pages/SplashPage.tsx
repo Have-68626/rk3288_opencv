@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppStore } from '../state/AppStore'
+import { useI18n } from '../i18n'
 
 function startPageToRoute(startPage: 'home' | 'preview' | 'settings') {
   if (startPage === 'settings') return '/settings'
@@ -14,6 +15,7 @@ function startPageToRoute(startPage: 'home' | 'preview' | 'settings') {
 export function SplashPage() {
   const nav = useNavigate()
   const { prefs, serverSettings, refreshServerSettings } = useAppStore()
+  const { t } = useI18n()
   const did = useRef(false)
 
   useEffect(() => {
@@ -38,16 +40,16 @@ export function SplashPage() {
     >
       <div style={{ width: 720, maxWidth: '100%' }}>
         <Typography.Title style={{ color: 'rgba(255,255,255,0.92)', marginTop: 0 }}>
-          RK3288 本地控制台
+          {t('splash.title')}
         </Typography.Title>
         <Typography.Paragraph style={{ color: 'rgba(255,255,255,0.72)' }}>
-          正在初始化 UI 与后端设置…
+          {t('splash.initializing')}
         </Typography.Paragraph>
 
         {serverSettings.status === 'error' ? (
           <Result
             status="warning"
-            title="后端设置拉取失败"
+            title={t('splash.loadFailed')}
             subTitle={serverSettings.error.message}
             extra={
               <Space>
@@ -61,11 +63,11 @@ export function SplashPage() {
                   }}
                   loading={(serverSettings.status as string) === 'loading'}
                 >
-                  重试
+                  {t('splash.retry')}
                 </Button>
-                <Tooltip title="在未连接后端的情况下进入，部分功能将受限或处于只读状态">
+                <Tooltip title={t('splash.offlineHint')}>
                   <Button icon={<ArrowRightOutlined />} onClick={() => nav(startPageToRoute(prefs.startPage), { replace: true })}>
-                    继续进入 (离线模式)
+                    {t('splash.continueOffline')}
                   </Button>
                 </Tooltip>
               </Space>
@@ -76,7 +78,7 @@ export function SplashPage() {
             <Space>
               <Spin />
               <Typography.Text style={{ color: 'rgba(255,255,255,0.72)' }}>
-                连接状态：{serverSettings.status}
+                {t('splash.connectionStatus', { status: serverSettings.status })}
               </Typography.Text>
             </Space>
           </div>

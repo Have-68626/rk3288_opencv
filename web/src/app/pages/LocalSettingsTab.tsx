@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 
 import { useAppStore } from '../state/AppStore'
 import { clearApiToken, getApiToken, setApiToken } from '../state/prefs'
+import { useI18n } from '../i18n'
 
 type LocalFormModel = {
   theme: 'system' | 'light' | 'dark'
@@ -27,6 +28,7 @@ type LocalFormModel = {
 
 export function LocalSettingsTab() {
   const { prefs, setPrefs } = useAppStore()
+  const { t } = useI18n()
   const [localForm] = Form.useForm<LocalFormModel>()
 
   // 后端 Bearer Token 独立于 LocalPrefs：凭据用显式“保存/清除”，
@@ -36,24 +38,24 @@ export function LocalSettingsTab() {
   const [tokenSaved, setTokenSaved] = useState(() => getApiToken() !== '')
 
   const handleSaveToken = () => {
-    const t = apiTokenDraft.trim()
-    if (!t) {
+    const next = apiTokenDraft.trim()
+    if (!next) {
       // 空值等价于清除：回到兼容模式（后端未启用鉴权时无感）
       clearApiToken()
       setTokenSaved(false)
-      message.info('Token 已清除，请求不再附加 Authorization（兼容模式）')
+      message.info(t('local.tokenClearedCompat'))
       return
     }
-    setApiToken(t)
+    setApiToken(next)
     setTokenSaved(true)
-    message.success('已保存：后续请求自动附加 Authorization: Bearer ***')
+    message.success(t('local.tokenSaved'))
   }
 
   const handleClearToken = () => {
     clearApiToken()
     setApiTokenDraft('')
     setTokenSaved(false)
-    message.info('Token 已清除（兼容模式）')
+    message.info(t('local.tokenCleared'))
   }
 
   // 本地设置：用 onValuesChange 实时生效（减少"点保存但忘了"的坑）
@@ -70,7 +72,7 @@ export function LocalSettingsTab() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card title="应用设置（本地，写入 localStorage）">
+      <Card title={t('local.cardTitle')}>
         <Form
           form={localForm}
           layout="vertical"
@@ -83,47 +85,37 @@ export function LocalSettingsTab() {
             items={[
               {
                 key: 'basic',
-                label: '基础（主题 / 语言 / 启动页）',
+                label: t('local.basic'),
                 children: (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                    <Form.Item label="主题" name="theme">
+                    <Form.Item label={t('local.theme')} name="theme">
                       <Select
                         options={[
-                          { value: 'system', label: '跟随系统' },
-                          { value: 'light', label: '浅色' },
-                          { value: 'dark', label: '深色' },
+                          { value: 'system', label: t('local.themeSystem') },
+                          { value: 'light', label: t('local.themeLight') },
+                          { value: 'dark', label: t('local.themeDark') },
                         ]}
                       />
                     </Form.Item>
-                    {/* ★ 2026-09-28（外部审查 [P3]「Web 的 English 选项只切换组件库语言」）：
-                        明确该偏好的**实际范围**——它只切换 **antd 组件库的 locale**，业务页面与导航
-                        文案仍为中文。没有这句提示时，选 English 会得到一个中英混合界面且**无任何说明**。
-                        （全站双语不在当前范围。`prefs.language` 的消费点只有两处：`App.tsx`
-                        **按它切换 antd locale**；`HomePage.tsx` 的「应用偏好」卡片**原样显示它的值**。
-                        ⇒ 除组件库外，全仓没有任何按它切换语言的渲染逻辑 —— 但「唯一消费点」的说法
-                        不成立（验收代理指出），此处已按实际收窄。） */}
-                    <Form.Item
-                      label="语言"
-                      name="language"
-                      extra="English 目前仅切换组件库语言；业务文案仍为中文（全站双语不在当前范围）"
-                    >
+                    {/* M4-4：全站双语已落地，原「English 仅切换组件库语言」的限制提示移除。 */}
+                    <Form.Item label={t('local.language')} name="language">
                       <Select
                         options={[
-                          { value: 'zh-CN', label: '中文' },
-                          { value: 'en-US', label: 'English' },
+                          { value: 'zh-CN', label: t('local.languageZh') },
+                          { value: 'en-US', label: t('local.languageEn') },
                         ]}
                       />
                     </Form.Item>
                     <Form.Item
-                      label="启动页"
+                      label={t('local.startPage')}
                       name="startPage"
-                      tooltip="下一次打开页面时默认进入哪个模块"
+                      tooltip={t('local.startPageTooltip')}
                     >
                       <Select
                         options={[
-                          { value: 'home', label: '概览' },
-                          { value: 'preview', label: '预览' },
-                          { value: 'settings', label: '设置' },
+                          { value: 'home', label: t('local.startHome') },
+                          { value: 'preview', label: t('local.startPreview') },
+                          { value: 'settings', label: t('local.startSettings') },
                         ]}
                       />
                     </Form.Item>
@@ -132,41 +124,41 @@ export function LocalSettingsTab() {
               },
               {
                 key: 'advanced',
-                label: '高级（API 超时 / 日志级别 / 缓存策略）',
+                label: t('local.advanced'),
                 children: (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
                     <Form.Item
-                      label="API 超时（ms）"
+                      label={t('local.apiTimeout')}
                       name="apiTimeoutMs"
-                      tooltip="前端请求 /api/v1/* 的超时阈值；过小会误判，过大会拖慢卡死体验"
+                      tooltip={t('local.apiTimeoutTooltip')}
                     >
                       <InputNumber min={500} max={120000} style={{ width: '100%' }} />
                     </Form.Item>
                     <Form.Item
-                      label="前端日志级别"
+                      label={t('local.logLevel')}
                       name="logLevel"
-                      tooltip="仅影响浏览器控制台输出，不影响后端落盘日志"
+                      tooltip={t('local.logLevelTooltip')}
                     >
                       <Select
                         options={[
-                          { value: 'silent', label: '静默' },
-                          { value: 'error', label: '错误' },
-                          { value: 'warn', label: '警告' },
-                          { value: 'info', label: '信息' },
-                          { value: 'debug', label: '调试' },
+                          { value: 'silent', label: t('local.logSilent') },
+                          { value: 'error', label: t('local.logError') },
+                          { value: 'warn', label: t('local.logWarn') },
+                          { value: 'info', label: t('local.logInfo') },
+                          { value: 'debug', label: t('local.logDebug') },
                         ]}
                       />
                     </Form.Item>
                     <Form.Item
-                      label="缓存策略"
+                      label={t('local.cache')}
                       name="cacheStrategy"
-                      tooltip="仅作用于 GET /api/v1/settings；调试时建议 no-cache"
+                      tooltip={t('local.cacheTooltip')}
                     >
                       <Select
                         options={[
-                          { value: 'no-cache', label: '不缓存' },
-                          { value: 'memory-30s', label: '内存 30s' },
-                          { value: 'local-5m', label: '本地 5min' },
+                          { value: 'no-cache', label: t('local.cacheNone') },
+                          { value: 'memory-30s', label: t('local.cacheMemory') },
+                          { value: 'local-5m', label: t('local.cacheLocal') },
                         ]}
                       />
                     </Form.Item>
@@ -178,31 +170,28 @@ export function LocalSettingsTab() {
         </Form>
       </Card>
 
-      <Card title="后端鉴权（API Token，独立存储）">
+      <Card title={t('local.authCard')}>
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Form layout="vertical">
-            <Form.Item
-              label="Bearer Token"
-              extra="服务端设置 RK_WCFR_HTTP_AUTH_TOKEN 后，所有 /api 请求需携带该 token；留空 = 兼容模式（不附加 Authorization）"
-            >
+            <Form.Item label={t('local.bearer')} extra={t('local.bearerExtra')}>
               <Input.Password
                 value={apiTokenDraft}
                 onChange={(e) => setApiTokenDraft(e.target.value)}
-                placeholder="留空表示不启用鉴权"
+                placeholder={t('local.bearerPlaceholder')}
                 autoComplete="off"
               />
             </Form.Item>
             <Space>
               <Button type="primary" icon={<SaveOutlined />} onClick={handleSaveToken}>
-                保存 Token
+                {t('local.saveToken')}
               </Button>
               <Button danger icon={<DeleteOutlined />} onClick={handleClearToken} disabled={!tokenSaved}>
-                清除 Token
+                {t('local.clearToken')}
               </Button>
             </Space>
           </Form>
           {tokenSaved && (
-            <Alert type="success" showIcon message="已启用 Bearer 鉴权，请求将自动携带 Authorization 头" />
+            <Alert type="success" showIcon message={t('local.authEnabled')} />
           )}
         </Space>
       </Card>
@@ -210,8 +199,8 @@ export function LocalSettingsTab() {
       <Alert
         type="info"
         showIcon
-        message="说明"
-        description={'“应用设置”不写入后端 /api/v1/settings（后端 schema 禁止多余字段），仅用于控制前端行为。'}
+        message={t('local.noteTitle')}
+        description={t('local.note')}
       />
     </Space>
   )
