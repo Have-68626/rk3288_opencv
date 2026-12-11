@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-10
+as_of=2026-12-11
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -124,7 +124,7 @@ flowchart TD
 | **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）`、`M4-9（M4-5 后续退出语义与真机复验）`；服务端后续：`M4-10（M4-5 后续 --headless 预览禁用）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a`；`M4-10` 依赖 `M4-5` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
-> **合并进度（2026-12-10 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入。`M4-10` 已在本地特性分支 `feat/m4-code-closure`（`14548a1`）完成实施与审校，待合入 `master`；`M4-8`、`M4-9` 前置已满足但尚未开工；`M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
+> **合并进度（2026-12-11 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入。`M4-10`（`14548a1`）、`M4-8`（`38fc4c6`）及 `M4-9` 纯代码子项（`d080f32`）已在本地特性分支 `feat/m4-code-closure` 完成实施与独立审校，待合入 `master`；`M4-9` 真机复验部分与 `M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
 
 ---
 
@@ -997,18 +997,21 @@ flowchart TD
   - Consumes: `EnrollmentAndModelUiController` 的 `showPersonManagementDialog` / `showRenamePersonPicker` / `promptRenamePerson` / `renamePerson` 源码文本（先剥离注释与字符串字面量再做结构匹配）。
   - Produces: 三条判别性结构断言——① 人员列表弹窗存在「重命名人员…」正按钮，且回调指向 `showRenamePersonPicker(entries, repo, names)`；② `promptRenamePerson` 在调用 `renamePerson(...)` 之前拒绝空 id 与新旧相同；③ `renamePerson` 的调用顺序为 `repo.renameUserId` → `names.rename` → `refreshGalleryFromRepository`（防止未来重排导致显示名或图库漏更新）。
 
-- [ ] **Step 1: 编写结构守卫（RED）**
+- [x] **Step 1: 编写结构守卫（RED）**
   - 新建 `PersonRenameUiStructureTest`，按上述三条断言读取控制器源码；先断言当前接线存在（若不成立即说明 M4-3b 接线有缺陷）。
-- [ ] **Step 2: 运行并验证判别力**
+- [x] **Step 2: 运行并验证判别力**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*PersonRenameUiStructureTest*"`
   - Expected: PASS；再做两个变异（删除正按钮回调 / 调换 `renamePerson` 中 `names.rename` 与 `refreshGalleryFromRepository` 的顺序），要求恰好对应断言转红，恢复后全绿。
-- [ ] **Step 3: 最小修正（仅当暴露真实缺陷）**
+- [x] **Step 3: 最小修正（仅当暴露真实缺陷）**
   - 若 Step 1/2 暴露接线缺陷，在控制器内做最小修正；否则本卡不改生产代码。
-- [ ] **Step 4: 全量验证（GREEN）**
+- [x] **Step 4: 全量验证（GREEN）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest` 与 `node scripts/docs-sync-audit.js --skip-links`。
   - Expected: 全部 PASS；docs audit high/medium/low 均为 0。真机 UI 行为仍归属 M4-7/真机验收，不以结构守卫冒充。
-- [ ] **Step 5: 提交草案（待用户许可）**
+- [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`test(android): 补齐人员重命名 UI 结构守卫`
+  - 已提交于特性分支 `feat/m4-code-closure`（`38fc4c6`），待合入 `master`。
+
+> **2026-12-11 完成记录（分支 `feat/m4-code-closure`）**：新增 `tests/unit/java/com/example/rk3288_opencv/PersonRenameUiStructureTest.java`（284 行，3 条结构断言），剥离注释与字符串字面量后分别钉死：① `showPersonManagementDialog` 含「重命名人员…」正按钮并回调 `showRenamePersonPicker(entries, repo, names)`；② `promptRenamePerson` 在调用 `renamePerson` 前校验空 ID 与同 ID 并 `return`；③ `renamePerson` 严格按 `repo.renameUserId` → `names.rename` → `refreshGalleryFromRepository` 顺序执行。既有 `EnrollmentAndModelUiController.java` 接线已满足全部契约，未改生产源码。**判别力变异实测**：临时将正按钮回调改为 `null` 时仅第 1 条断言转红；临时将 `refreshGalleryFromRepository()` 移至 `names.rename(...)` 之前时仅第 3 条断言转红；干净还原后全绿。**全量验证**：`:app:testDebugUnitTest`（`-PRK_SKIP_OPENCV=true`）`428/428`（40 suites）通过；`docs-sync-audit --skip-links` `high=0, medium=0`（2 条 `low` 为跨日后 `as_of=2026-12-10` 提示）；`check-log-bypass.py` 0 违规。独立任务审校 `Spec compliant` / `Task quality: Approved`。**边界**：仅校验源码接线与顺序形态，不含 Robolectric 或真机 UI 交互。
 
 ### Task M4-9：M4-5 前台服务退出语义硬化与真机后台/隐藏预览复验（M4-5 后续）
 
@@ -1020,18 +1023,20 @@ flowchart TD
 - **Interfaces:**
   - Produces: `ACTION_START` 路径返回 `START_NOT_STICKY`（进程死亡后不再自动复活空服务）；`CameraForegroundServiceTest` 增加源码结构断言，防止退回 `START_STICKY`；真机复验结果按条目写入能力矩阵与隐藏预览设计文档（未通过项继续如实留空）。
 
-- [ ] **Step 1: 编写失败测试（RED）**
+- [x] **Step 1: 编写失败测试（RED）**
   - 在 `CameraForegroundServiceTest` 增加结构断言：`onStartCommand` 的 `ACTION_STOP` 分支返回 `START_NOT_STICKY`，且默认（非停止）分支同样返回 `START_NOT_STICKY`；当前实现应为 FAIL。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `.\gradlew.bat --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "*CameraForegroundServiceTest*"`
   - Expected: FAIL，默认分支仍为 `START_STICKY`。
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 将默认分支改为 `START_NOT_STICKY`（服务只在监控运行期间有意义；进程死亡后由用户重新启动应用）。不改变通知、前台类型与停止委托语义。
 - [ ] **Step 4: 自动化与真机验证**
-  - Run: `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js`。
+  - Run: `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js`。（**代码自动化已通过，待真机项完成后勾完本步**）
   - 真机（获授权后，两台分别执行）：开启后台运行 → 退后台/熄屏 5 分钟以上 → 确认预览可恢复、RTMP 接收端帧数持续增长、无 `CAMERA_INPUT_FAILED`；开启隐藏预览 → 截图/录屏被 `FLAG_SECURE` 拦截、两条预览路径不可见、识别面板/状态栏/通知栏无人名与置信度、RTMP 端仍有带框叠加；强杀进程 → 确认无遗留「后台运行中」通知。结果脱敏记录；未通过项不得写成已通过。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`fix(android): 前台服务退出不再自动复活并记录真机后台复验`
+
+> **2026-12-11 纯代码子项完成记录（分支 `feat/m4-code-closure` @ `d080f32`；本卡整体仍待真机复验）**：`CameraForegroundService.onStartCommand` 默认启动分支已由 `START_STICKY` 改为 `START_NOT_STICKY`；`CameraForegroundServiceTest` 新增 `onStartCommandReturnsNotStickyInBothStopAndDefaultBranches()`（剥离注释后校验 `ACTION_STOP` 与默认分支均返回 `START_NOT_STICKY` 且方法内无 `START_STICKY`）。**RED 实测**：修改生产代码前运行 `*CameraForegroundServiceTest*` 失败（`7 tests completed, 1 failed`，第 103 行默认分支断言失败）。**GREEN 自动化实测**：Gradle 桩通道（`-PRK_SKIP_OPENCV=true`）`:app:testDebugUnitTest` `429/429`（含 `CameraForegroundServiceTest` `7/7`）、`:app:assembleDebug`、`:app:checkApkFaceModels`、`:app:lintDebug` 全部通过；Node `android-boundary-contract.test.js` + `android-layout-entry-parity.test.js` `7/7` 通过；`check-log-bypass.py` 0 违规。独立任务审校 `Spec compliant` / `Task quality: Approved`。**未完成**：无 RK3288 硬件与授权，Step 4 真机后台/熄屏与 `FLAG_SECURE` 复验及 `capability-matrix.md` / `2026-10-17-rtmp-hidden-preview-design.md` 真机记录均未执行，本卡保持未完全闭合。
 
 ---
 
