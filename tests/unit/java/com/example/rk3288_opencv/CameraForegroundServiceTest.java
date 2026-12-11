@@ -87,6 +87,114 @@ public class CameraForegroundServiceTest {
                 source.contains("CameraForegroundService.captureLifecycle()"));
     }
 
+    @Test
+    public void onStartCommandReturnsNotStickyInBothStopAndDefaultBranches() throws IOException {
+        String source = stripJavaComments(
+                readRepoFile("src/java/com/example/rk3288_opencv/CameraForegroundService.java"));
+        String onStartCommand = extractMethodBlock(source, "public int onStartCommand(");
+        String stopBranch = extractIfBlock(onStartCommand, "if (ACTION_STOP.equals(action))");
+
+        assertTrue("ACTION_STOP 分支必须调用 stopSelf()",
+                stopBranch.contains("stopSelf();"));
+        assertTrue("ACTION_STOP 分支必须返回 START_NOT_STICKY",
+                stopBranch.contains("return START_NOT_STICKY;"));
+
+        String defaultBranch = onStartCommand.replace(stopBranch, "");
+        assertTrue("默认启动分支必须返回 START_NOT_STICKY（进程被杀后不自动复活僵尸通知服务）",
+                defaultBranch.contains("return START_NOT_STICKY;"));
+        assertFalse("onStartCommand 不得包含 START_STICKY",
+                onStartCommand.matches("(?s).*\\bSTART_STICKY\\b.*"));
+    }
+
+    private static String extractMethodBlock(String source, String signaturePrefix) {
+        int start = source.indexOf(signaturePrefix);
+        assertTrue("未找到方法: " + signaturePrefix, start >= 0);
+        int openBrace = source.indexOf('{', start);
+        assertTrue("方法缺少左花括号: " + signaturePrefix, openBrace >= 0);
+        return sliceBalancedBraces(source, start, openBrace);
+    }
+
+    private static String extractIfBlock(String body, String ifPrefix) {
+        int start = body.indexOf(ifPrefix);
+        assertTrue("未找到分支: " + ifPrefix, start >= 0);
+        int openBrace = body.indexOf('{', start);
+        assertTrue("分支缺少左花括号: " + ifPrefix, openBrace >= 0);
+        return sliceBalancedBraces(body, start, openBrace);
+    }
+
+    private static String sliceBalancedBraces(String text, int start, int openBrace) {
+        int depth = 0;
+        for (int i = openBrace; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return text.substring(start, i + 1);
+                }
+            }
+        }
+        throw new AssertionError("花括号未闭合: " + text.substring(start, Math.min(text.length(), start + 80)));
+    }
+
+    private static String stripJavaComments(String source) {
+        StringBuilder out = new StringBuilder(source.length());
+        int n = source.length();
+        boolean inString = false;
+        boolean inChar = false;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+        for (int i = 0; i < n; i++) {
+            char c = source.charAt(i);
+            char next = i + 1 < n ? source.charAt(i + 1) : '\0';
+            if (inLineComment) {
+                if (c == '\n') {
+                    inLineComment = false;
+                    out.append(c);
+                }
+            } else if (inBlockComment) {
+                if (c == '*' && next == '/') {
+                    inBlockComment = false;
+                    out.append(' ');
+                    i++;
+                } else if (c == '\n') {
+                    out.append('\n');
+                }
+            } else if (inString) {
+                out.append(c);
+                if (c == '\\' && i + 1 < n) {
+                    out.append(next);
+                    i++;
+                } else if (c == '"') {
+                    inString = false;
+                }
+            } else if (inChar) {
+                out.append(c);
+                if (c == '\\' && i + 1 < n) {
+                    out.append(next);
+                    i++;
+                } else if (c == '\'') {
+                    inChar = false;
+                }
+            } else if (c == '/' && next == '/') {
+                inLineComment = true;
+                i++;
+            } else if (c == '/' && next == '*') {
+                inBlockComment = true;
+                i++;
+            } else {
+                if (c == '"') {
+                    inString = true;
+                } else if (c == '\'') {
+                    inChar = true;
+                }
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
     private static String readRepoFile(String relativePath) throws IOException {
         File file = new File(findRepoRoot(), relativePath);
         assertTrue("源文件应存在: " + file.getPath(), file.isFile());
