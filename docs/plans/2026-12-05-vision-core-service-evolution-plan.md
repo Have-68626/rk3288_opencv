@@ -124,7 +124,7 @@ flowchart TD
 | **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）`、`M4-9（M4-5 后续退出语义与真机复验）`；服务端后续：`M4-10（M4-5 后续 --headless 预览禁用）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a`；`M4-10` 依赖 `M4-5` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
-> **合并进度（2026-12-11 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入。`M4-10`（`14548a1`）、`M4-8`（`38fc4c6`）及 `M4-9` 纯代码子项（`d080f32`）已在本地特性分支 `feat/m4-code-closure` 完成实施与独立审校，待合入 `master`；`M4-9` 真机复验部分与 `M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
+> **合并进度（2026-12-12 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入；`M4-8`、`M4-9` 纯代码子项与 `M4-10` 已随 PR #523（squash `f0ba686`，17 项 CI 全绿）合入。`M4-9` 真机复验部分与 `M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
 
 ---
 
@@ -948,22 +948,22 @@ flowchart TD
 
 > **2026-12-09 完成记录（Android 轨；服务端 `--headless` 未做）**：新增 `CameraForegroundService`（前台服务类型 `camera|dataSync`，通知栏「恢复显示 / 停止运行」Action，自定义常驻 STARTED 的 `LifecycleOwner` 供 CameraX `bindToLifecycle`，停止运行经同进程静态委托回调 `stopMonitoring`）；`MainActivity` 的 `onStop`/`onPause` 改走 `BackgroundPolicy`（后台运行开启时不停止监控、不释放采集；仅剪枝 UI 预览帧循环，回前台恢复），CameraX 宿主从 Activity 迁到服务级 LifecycleOwner；`StatusService` 无悬浮窗权限时仅跳过悬浮窗绘制、不再 `stopSelf`。隐藏预览：`HiddenPreviewPolicy` 纯策略 + `HiddenPreviewPolicy.Ui` 接缝，开启时隐藏 Surface/MonitorView 两条预览路径、清空并隐藏识别事件面板、状态栏强制「后台隐身运行中」、按偏好设置/清除 `FLAG_SECURE`，`onNativeResult` 在隐藏期间不再写入识别文字；RTMP 叠加消费端由 `RtmpStreamCoordinator.isRtmpOverlayConsumerActive()`（相机输入活跃）判定，隐藏预览不影响 `preview_nativeGetRtmpFrame` 的独立取帧。竖屏/横屏布局同步新增 `switch_background_run` / `switch_hidden_preview` / `switch_hidden_preview_flag_secure` 并加入 parity 白名单；`build.gradle` 引入已缓存的 `androidx.lifecycle:lifecycle-runtime:2.6.1`（不使用未缓存的 lifecycle-service）。测试：新增 `CameraForegroundServiceTest`（6 项：策略真值表、Manifest camera 型契约、StatusService 无权限不自杀的源码结构锚、MainActivity 策略接线）与 `HiddenPreviewPrivacyTest`（3 项：遮蔽态、无防截屏偏好、恢复态），Android 单元测试全量 **424/424 通过**（基线 415 项 + 新增 9 项）；`assembleDebug`、`checkApkFaceModels`（APK 无模型权重）、`lintDebug` 通过；`node --test` 三个脚本 8/8 通过（含 `android-rtmp-behavior` 用 JDK 21 实跑）；`jni-sync-audit` 无差异。**未做与限制**：① 服务端 `--headless` 子项未实现（本卡完成时 `M4-2a` 尚未合入，此后已随 PR #520 合入，该子项已由 `M4-10` 承接），本卡未触碰 `win_local_service_main.cpp`；② 真机退后台/熄屏采流、防画面泄露与 `FLAG_SECURE` 实际效果**待上机复验**；③ `src/cpp/jni/preview.cpp` / `engine.cpp` 未改（新增的 `isRtmpOverlayConsumerActive` 为 Java 侧状态，未新增 native 方法，`NativeLibStubCoverageTest` 不受影响）；④ 本卡与 M4-1b、M4-3b 并行于同一 `master` 工作区，提交时仅纳入本卡文件。退出语义硬化与真机复验已并入 **M4-9**。
 
-> **遗留缺口（2026-12-10 核对登记，同日开卡）**：`--headless` 预览禁用闭环已由 `M4-10` 在分支 `feat/m4-code-closure`（`14548a1`）完成本地实施、验证与审校，待合入 `master`（合入前缺口仍视为未落主线）；`M4-9` 范围不含此项。
+> **遗留缺口（2026-12-10 核对登记，同日开卡；2026-12-12 已随 #523 关闭）**：`--headless` 预览禁用闭环已由 `M4-10` 实现（`14548a1`）并随 PR #523 合入 `master`（squash `f0ba686`），缺口已关闭；`M4-9` 范围不含此项。
 
 ---
 
 ### Task M4-6：活体检测独立准入评测门禁 `[条件项，严禁未验并入默认主线]`
 
-- **前置依赖**：`M2-4` 已合入，且用户已指定候选模型与明确评测授权（仅限测试许可、性能与误判指标，**未通过三项准入前不得改写默认识别主链路**）。
+- **前置依赖**：`M2-4` 已合入，且用户已指定候选模型与明确评测授权（仅限测试许可、性能与误判指标，**未通过三项准入前不得改写默认识别主链路**）。2026-12-12：用户指定 MiniFASNet 双模型（V2@2.7 + V1SE@4.0），并授权本期只做接口与门禁契约。
 - **Files / Allowlist:**
   - Create: 在 `src/cpp/include/pipeline/` 下新建 `IRealtimeLivenessChecker.h`（仅接口，默认空实现）；在 `scripts/` 下新建 `eval_liveness_gate.py`；在 `tests/cpp/` 下新建 `test_liveness_gate_contract.cpp`
   - Modify: `docs/security/supply-chain-ledger.md`、`src/cpp/include/AccelerationContract.h`（如需登记 liveness 可选状态，不破坏 7 个原因码）
 - **Interfaces:**
   - Produces: `class IRealtimeLivenessChecker { virtual LivenessResult check(const cv::Mat& alignedFaceBgr, std::string& err) = 0; };`（返回 `isLive`、`score`、`effective`、`reason`）；独立准入门禁脚本输出许可核验 + 延迟增量 + FAR/FRR 报告。
 
-- [ ] **Step 1: 编写门禁契约失败测试（RED）**
+- [x] **Step 1: 编写门禁契约失败测试（RED）**
   - 在 `test_liveness_gate_contract.cpp` 验证：默认关闭活体检测时零开销不阻塞；开启但缺模型文件时必须显式返回 `missing_model` 而**绝不静默通过为真人**。
-- [ ] **Step 2: 运行测试确认失败（RED）**
+- [x] **Step 2: 运行测试确认失败（RED）**
   - Run: `ctest --preset linux -R 'core_unit_tests' --output-on-failure`
   - Expected: FAIL，尚未定义 `IRealtimeLivenessChecker`。
 - [ ] **Step 3: 最小实现接口与独立评测脚本（GREEN）**
@@ -973,6 +973,8 @@ flowchart TD
   - Expected: 契约全绿；准入报告如实标明实际实测前提与未接入边界。
 - [ ] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(core,security): 建立活体检测可选接口与独立准入评测门禁`
+
+> **2026-12-12 部分完成记录（按用户决定：只做接口与门禁契约）**：新增 `pipeline/IRealtimeLivenessChecker.h`（`LivenessResult` + `IRealtimeLivenessChecker` + 默认关闭的 `DisabledLivenessChecker` + 门禁校验桩 `GuardLivenessChecker`）；`tests/cpp/test_liveness_gate_contract.cpp` 4 条契约——默认关闭零开销且不报告生效、开启但缺模型返回 `missing_model` 且绝不 `isLive`、有模型路径但推理未接入返回 `not_implemented`、关闭时忽略模型路径。**RED 实测**：测试挂入 `core_unit_tests` 后构建报 C1083「`pipeline/IRealtimeLivenessChecker.h` 无法打开」。**GREEN 实测**：Windows VS2022 `core_unit_tests` 构建通过；`--gtest_filter=LivenessGate.*` 4/4 通过；完整 `core_unit_tests` rc=0（`HttpFacesHeadless.*` 等按既有 `RK_SKIP_OPENCV` 规则跳过）。新增 `scripts/eval_liveness_gate.py` 仅做输入门禁：缺模型清单或评测集时打印 `TEST_UNVERIFIED` 并以非 0 退出（实测 rc=2），输入齐全时仍返回 `TEST_UNVERIFIED`（评测逻辑未实现），不产出任何精度结论。`docs/security/supply-chain-ledger.md` 登记 MiniFASNet 候选（未入库、未接入、须 FP16/FP32 不用 INT8）。**未完成**：Step 3 的 FAR/FRR 与延迟评测逻辑、Step 4 的评测集回归（当前无带标注真/假集）；`AccelerationContract.h` 未改、7 个固定原因码不变。**Allowlist 偏差 1**：`cmake/core.cmake`（把新测试源挂入 `core_unit_tests`，构建必需）。
 
 ---
 
@@ -1009,7 +1011,7 @@ flowchart TD
   - Expected: 全部 PASS；docs audit high/medium/low 均为 0。真机 UI 行为仍归属 M4-7/真机验收，不以结构守卫冒充。
 - [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`test(android): 补齐人员重命名 UI 结构守卫`
-  - 已提交于特性分支 `feat/m4-code-closure`（`38fc4c6`），待合入 `master`。
+  - 已提交于特性分支 `feat/m4-code-closure`（`38fc4c6`），已随 PR #523 合入 `master`（squash `f0ba686`）。
 
 > **2026-12-11 完成记录（分支 `feat/m4-code-closure`）**：新增 `tests/unit/java/com/example/rk3288_opencv/PersonRenameUiStructureTest.java`（284 行，3 条结构断言），剥离注释与字符串字面量后分别钉死：① `showPersonManagementDialog` 含「重命名人员…」正按钮并回调 `showRenamePersonPicker(entries, repo, names)`；② `promptRenamePerson` 在调用 `renamePerson` 前校验空 ID 与同 ID 并 `return`；③ `renamePerson` 严格按 `repo.renameUserId` → `names.rename` → `refreshGalleryFromRepository` 顺序执行。既有 `EnrollmentAndModelUiController.java` 接线已满足全部契约，未改生产源码。**判别力变异实测**：临时将正按钮回调改为 `null` 时仅第 1 条断言转红；临时将 `refreshGalleryFromRepository()` 移至 `names.rename(...)` 之前时仅第 3 条断言转红；干净还原后全绿。**全量验证**：`:app:testDebugUnitTest`（`-PRK_SKIP_OPENCV=true`）`428/428`（40 suites）通过；`docs-sync-audit --skip-links` `high=0, medium=0`（2 条 `low` 为跨日后 `as_of=2026-12-10` 提示）；`check-log-bypass.py` 0 违规。独立任务审校 `Spec compliant` / `Task quality: Approved`。**边界**：仅校验源码接线与顺序形态，不含 Robolectric 或真机 UI 交互。
 
@@ -1035,7 +1037,7 @@ flowchart TD
   - 真机（获授权后，两台分别执行）：开启后台运行 → 退后台/熄屏 5 分钟以上 → 确认预览可恢复、RTMP 接收端帧数持续增长、无 `CAMERA_INPUT_FAILED`；开启隐藏预览 → 截图/录屏被 `FLAG_SECURE` 拦截、两条预览路径不可见、识别面板/状态栏/通知栏无人名与置信度、RTMP 端仍有带框叠加；强杀进程 → 确认无遗留「后台运行中」通知。结果脱敏记录；未通过项不得写成已通过。
 - [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`fix(android): 前台服务退出不再自动复活并记录真机后台复验`
-  - 实际提交为 `fix(android): 前台服务退出不再自动复活并补结构守卫`，已落在特性分支 `feat/m4-code-closure`（`d080f32`），待合入 `master`；Step 4 的真机复验仍未执行，真机记录不得由本步替代。
+  - 实际提交为 `fix(android): 前台服务退出不再自动复活并补结构守卫`，已落在特性分支 `feat/m4-code-closure`（`d080f32`）并随 PR #523 合入 `master`（squash `f0ba686`）；Step 4 的真机复验仍未执行，真机记录不得由本步替代。
 
 > **2026-12-11 纯代码子项完成记录（分支 `feat/m4-code-closure` @ `d080f32`；本卡整体仍待真机复验）**：`CameraForegroundService.onStartCommand` 默认启动分支已由 `START_STICKY` 改为 `START_NOT_STICKY`；`CameraForegroundServiceTest` 新增 `onStartCommandReturnsNotStickyInBothStopAndDefaultBranches()`（剥离注释后校验 `ACTION_STOP` 与默认分支均返回 `START_NOT_STICKY` 且方法内无 `START_STICKY`）。**RED 实测**：修改生产代码前运行 `*CameraForegroundServiceTest*` 失败（`7 tests completed, 1 failed`，第 103 行默认分支断言失败）。**GREEN 自动化实测**：Gradle 桩通道（`-PRK_SKIP_OPENCV=true`）`:app:testDebugUnitTest` `429/429`（含 `CameraForegroundServiceTest` `7/7`）、`:app:assembleDebug`、`:app:checkApkFaceModels`、`:app:lintDebug` 全部通过；Node `android-boundary-contract.test.js` + `android-layout-entry-parity.test.js` `7/7` 通过；`check-log-bypass.py` 0 违规。独立任务审校 `Spec compliant` / `Task quality: Approved`。**未完成**：无 RK3288 硬件与授权，Step 4 真机后台/熄屏与 `FLAG_SECURE` 复验及 `capability-matrix.md` / `2026-10-17-rtmp-hidden-preview-design.md` 真机记录均未执行，本卡保持未完全闭合。
 
@@ -1071,7 +1073,7 @@ flowchart TD
   - Expected: 全部 PASS；headless 下预览端点 503、编码计数 0，非 headless 行为与 `M3-2`/`M3-3` 读数一致。
 - [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`feat(service): 在 --headless 模式下禁用预览合成与 JPEG 编码缓存`
-  - 已提交于特性分支 `feat/m4-code-closure`（`14548a1`），待合入 `master`。
+  - 已提交于特性分支 `feat/m4-code-closure`（`14548a1`），已随 PR #523 合入 `master`（squash `f0ba686`）。
 
 > **2026-12-10 完成记录（分支 `feat/m4-code-closure`）**：`FramePipeline` 新增进程期原子开关 `setHeadlessMode(bool)` / `isHeadlessMode()`（`initialize`/`shutdown`/`reloadRuntime` 不重置，保留 `FullRestart` 语义）；headless 下 `getPreviewJpeg()` 短路返回 `nullptr` 且不刷新 `lastPreviewAccessMs_`、不触发 `EncodedPreviewCache::getOrEncode()`，`hasActivePreviewConsumer()` 恒返 `false` 使 `SideEffectSink::publish(..., drawOverlay=false)` 跳过叠加绘制，`tryGetRenderState()` 同步跳过刷新活跃窗口，`snapshotFaces()` 与 SSE 不受影响。`win_local_service_main.cpp` 在首次 `initialize` 前注入 `cli.headless` 并保持 `app_start` 脱敏 `headless=1`。`handlePreviewJpg` 与 `StreamSessionRunner::runMjpeg`（在写 200 头与 `provider_` 回退前）返回 `503 headless_no_preview`；`openapi.yaml`、`kOpenApiJson`、`feature_parity.md` 与 `capability-matrix.md` 同步更新。**RED 实测**：`openapi-mirror.test.js` 因内嵌镜像缺 503 描述失败（3/4）；Windows `win_unit_tests` 编译报 `setHeadlessMode`/`isHeadlessMode` 未定义失败。**GREEN 实测**：Windows `win_unit_tests` + `win_local_service` 构建通过，`win_unit_tests` 自定义 bool `157/157`、GTest `73/80` 通过（7 条既有 Windows symlink `GTEST_SKIP`，`*Headless*` `3/3` 全绿）、`core_unit_tests` PASS（隔离 `TEMP`/`TMP`）；WSL `linux_local_service` `[126/126]` 与 `linux_service_smoke`（1.78s）、`core_unit_tests`（0.75s）均 PASS，且实跑 `linux_local_service --headless` 图片序列端到端验证 `/api/v1/health` 200、`/api/v1/faces` 200、`/api/v1/preview.jpg` 与 `/api/v1/preview.mjpeg` 返回 `503 headless_no_preview`、`event_log.jsonl` 含 `headless=1`；Node 契约 `23/23` PASS；`docs-sync-audit --skip-links` `0/0/0`；RAII/层依赖/日志旁路扫描全 0 违规。独立任务审校（`Spec compliant` / `Task quality: Approved`）无 Critical/Important 问题，记录 2 项 Minor（测试辅助循环早退判断与 503 HTTP reason 文案细节）留作可选打磨。**边界**：Web 预览页对 `503 headless_no_preview` 的友好提示文案属 Web 侧后续收口，不在本卡。
 
