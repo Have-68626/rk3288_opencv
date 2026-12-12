@@ -369,6 +369,14 @@ void FramePipeline::setPreviewLayout(int previewW, int previewH, int previewScal
     previewScaleMode_ = previewScaleMode;
 }
 
+void FramePipeline::setHeadlessMode(bool enabled) {
+    headlessMode_.store(enabled);
+}
+
+bool FramePipeline::isHeadlessMode() const {
+    return headlessMode_.load();
+}
+
 // ── ReloadPolicy 热更新方法 ──
 
 void FramePipeline::applyModelAndCameraChanges(const AppConfig& previous, const AppConfig& next) {
@@ -632,8 +640,10 @@ void FramePipeline::injectFrameForTest(const cv::Mat& bgr) {
 }
 
 bool FramePipeline::tryGetRenderState(RenderState& out) {
-    // M3-3：本函数是预览像素消费（帧提供器），无论是否有帧都刷新活跃窗口。
-    lastPreviewAccessMs_.store(steadyNowMs(), std::memory_order_relaxed);
+    // M3-3 / M4-10：非 headless 下才刷新活跃窗口；headless 模式禁止激活预览消费。
+    if (!isHeadlessMode()) {
+        lastPreviewAccessMs_.store(steadyNowMs(), std::memory_order_relaxed);
+    }
     std::lock_guard<std::mutex> lock(renderMu_);
     if (render_.bgr.empty()) return false;
     render_.bgr.copyTo(out.bgr);
@@ -656,6 +666,11 @@ void FramePipeline::setRenderStateForTest(const cv::Mat& bgr, const std::vector<
 }
 
 EncodedPreviewCache::JpegPtr FramePipeline::getPreviewJpeg(int quality, std::size_t* encodeCountOut) {
+    // M4-10：--headless 模式下禁止刷新活跃窗口与触发 JPEG 编码缓存。
+    if (isHeadlessMode()) {
+        if (encodeCountOut) *encodeCountOut = previewCache_.encodeCount();
+        return nullptr;
+    }
     // M3-3：预览 JPEG 消费（HTTP 快照 / MJPEG），无论是否有帧都刷新活跃窗口。
     lastPreviewAccessMs_.store(steadyNowMs(), std::memory_order_relaxed);
     std::uint64_t seq = 0;
@@ -677,6 +692,8 @@ EncodedPreviewCache::JpegPtr FramePipeline::getPreviewJpeg(int quality, std::siz
 }
 
 bool FramePipeline::hasActivePreviewConsumer(long long maxIdleMs) const {
+    // M4-10：--headless 模式下恒无活跃预览消费端，阻止 SideEffectSink::publish 叠加绘制。
+    if (isHeadlessMode()) return false;
     const long long last = lastPreviewAccessMs_.load(std::memory_order_relaxed);
     if (last == 0) return false;
     return steadyNowMs() - last <= maxIdleMs;

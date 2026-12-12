@@ -1758,6 +1758,176 @@ TEST(EncodedPreviewCache, MjpegFirstFrameComesFromSharedCache) {
     WSACleanup();
 }
 
+namespace {
+
+RawHttpResult rawHttpGetBounded(int port, const std::string& request) {
+    RawHttpResult out;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return out;
+    setRecvTimeoutMs(s, 1000);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u_short>(port));
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+        closesocket(s);
+        return out;
+    }
+    out.connected = true;
+    (void)send(s, request.data(), static_cast<int>(request.size()), 0);
+    char buf[4096];
+    int n;
+    std::size_t expectedTotal = std::string::npos;
+    while ((n = recv(s, buf, static_cast<int>(sizeof(buf)), 0)) > 0) {
+        out.response.append(buf, buf + n);
+        const auto hdrEnd = out.response.find("\r\n\r\n");
+        if (hdrEnd != std::string::npos) {
+            const auto sp = out.response.find(' ');
+            const int status = (sp != std::string::npos)
+                ? std::atoi(out.response.c_str() + static_cast<long>(sp) + 1)
+                : 0;
+            const std::string headers = out.response.substr(0, hdrEnd);
+            // 若流式端点未拦截并输出 200 MJPEG 流，立即中止读取避免挂起。
+            if (status == 200 && headers.find("multipart/x-mixed-replace") != std::string::npos) break;
+            if (expectedTotal == std::string::npos) {
+                const auto cl = headers.find("Content-Length:");
+                if (cl != std::string::npos) {
+                    const auto len = std::strtoull(headers.c_str() + cl + 15, nullptr, 10);
+                    expectedTotal = hdrEnd + 4 + static_cast<std::size_t>(len);
+                }
+            }
+            if (expectedTotal != std::string::npos && out.response.size() >= expectedTotal) break;
+        }
+    }
+    closesocket(s);
+    const auto sp = out.response.find(' ');
+    if (sp != std::string::npos) {
+        out.status = std::atoi(out.response.c_str() + static_cast<long>(sp) + 1);
+    }
+    return out;
+}
+
+void expectHeadless503Envelope(const RawHttpResult& res, const char* endpoint) {
+    ASSERT_TRUE(res.connected) << endpoint;
+    EXPECT_EQ(res.status, 503) << endpoint << " response=" << res.response;
+    EXPECT_NE(res.response.find("application/json"), std::string::npos) << endpoint << " response=" << res.response;
+    EXPECT_EQ(res.response.find("HTTP/1.1 200"), std::string::npos) << endpoint << " response=" << res.response;
+    EXPECT_EQ(res.response.find("multipart/x-mixed-replace"), std::string::npos) << endpoint;
+    EXPECT_EQ(res.response.find("--rk_boundary"), std::string::npos) << endpoint;
+    EXPECT_EQ(res.response.find("\"frame_unavailable\""), std::string::npos) << endpoint;
+
+    const auto hdrEnd = res.response.find("\r\n\r\n");
+    ASSERT_NE(hdrEnd, std::string::npos) << endpoint << " response=" << res.response;
+    const std::string body = res.response.substr(hdrEnd + 4);
+    vf_service::JsonValue doc;
+    std::string perr;
+    ASSERT_TRUE(vf_service::parseJson(body, doc, perr)) << endpoint << " parseErr=" << perr << " body=" << body;
+    const auto* ok = doc.find("ok");
+    ASSERT_NE(ok, nullptr) << body;
+    EXPECT_TRUE(ok->isBool() && !ok->b) << body;
+    const auto* err = doc.find("error");
+    ASSERT_NE(err, nullptr) << body;
+    const auto* code = err->find("code");
+    ASSERT_NE(code, nullptr) << body;
+    EXPECT_EQ(code->s, "headless_no_preview") << body;
+}
+
+}  // namespace
+
+// M4-10：--headless 模式下预览端点（preview.jpg / preview.mjpeg）在流式头之前返回 503 headless_no_preview，
+// 不触发 JPEG 编码或 provider_ 回退；/api/v1/faces 与 /api/v1/health 仍返回 200。
+TEST(HttpFacesHeadless, HeadlessPreviewEndpointsReturn503) {
+    AuthEnvGuard primary(L"VF_SERVICE_HTTP_AUTH_TOKEN", nullptr);
+    AuthEnvGuard legacy(L"RK_WCFR_HTTP_AUTH_TOKEN", nullptr);
+
+    WSADATA wsaData;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsaData), 0);
+
+    vf_service::FramePipeline pipe;
+    pipe.setHeadlessMode(true);
+    cv::Mat frame(32, 32, CV_8UC3, cv::Scalar(12, 34, 56));
+    vf_service::FaceMatch face;
+    face.rect = cv::Rect(4, 4, 12, 12);
+    face.personId = "headless_user";
+    face.confidence = 0.88;
+    face.accepted = true;
+    // 注入真实渲染帧：若无 headless 门控，/api/v1/preview.jpg 会返回 200 而非 503。
+    pipe.setRenderStateForTest(frame, {face});
+
+    const int port = findFreePort();
+    ASSERT_NE(port, 0);
+    vf_service::HttpFacesServer server;
+    ASSERT_TRUE(server.start(&pipe, nullptr, port, nullptr));
+
+    const auto jpgRes = rawHttpGetBounded(port, "GET /api/v1/preview.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    expectHeadless503Envelope(jpgRes, "/api/v1/preview.jpg");
+
+    const auto mjpegRes = rawHttpGetBounded(port, "GET /api/v1/preview.mjpeg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    expectHeadless503Envelope(mjpegRes, "/api/v1/preview.mjpeg");
+
+    const auto facesRes = rawHttpGetBounded(port, "GET /api/v1/faces HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    ASSERT_TRUE(facesRes.connected);
+    EXPECT_EQ(facesRes.status, 200) << facesRes.response;
+    EXPECT_NE(facesRes.response.find("\"faces\""), std::string::npos) << facesRes.response;
+
+    const auto healthRes = rawHttpGetBounded(port, "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    ASSERT_TRUE(healthRes.connected);
+    EXPECT_EQ(healthRes.status, 200) << healthRes.response;
+
+    std::size_t encodeCount = 999;
+    EXPECT_EQ(pipe.getPreviewJpeg(80, &encodeCount), nullptr);
+    EXPECT_EQ(encodeCount, 0u);
+    EXPECT_FALSE(pipe.hasActivePreviewConsumer(500));
+
+    server.stop();
+
+    // 直接验证 StreamSessionRunner::runMjpeg 不进入 provider_ 逐会话 imencode 回退。
+    SOCKET serverSock = INVALID_SOCKET, clientSock = INVALID_SOCKET;
+    ASSERT_TRUE(makeLoopbackSocketPair(serverSock, clientSock));
+    setRecvTimeoutMs(clientSock, 1000);
+    std::atomic<bool> running{true};
+    std::atomic<int> providerCalls{0};
+    vf_service::StreamSessionRunner runner(
+        running,
+        [&](cv::Mat& out) {
+            providerCalls.fetch_add(1);
+            out = frame;
+            return true;
+        });
+    runner.setPipe(&pipe);
+
+    std::thread th([&]() {
+        runner.run(static_cast<std::uintptr_t>(serverSock), vf_service::StreamType::Mjpeg);
+    });
+    std::string raw;
+    char buf[4096];
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const int n = recv(clientSock, buf, static_cast<int>(sizeof(buf)), 0);
+        if (n > 0) {
+            raw.append(buf, buf + n);
+            if (raw.find("HTTP/1.1 200") != std::string::npos) break;
+            if (raw.find("headless_no_preview") != std::string::npos) break;
+        } else {
+            break;
+        }
+    }
+    running = false;
+    closesocket(clientSock);
+    th.join();
+    closesocket(serverSock);
+
+    RawHttpResult runnerRes;
+    runnerRes.connected = true;
+    runnerRes.response = raw;
+    const auto sp = raw.find(' ');
+    if (sp != std::string::npos) runnerRes.status = std::atoi(raw.c_str() + static_cast<long>(sp) + 1);
+    expectHeadless503Envelope(runnerRes, "StreamSessionRunner::runMjpeg");
+    EXPECT_EQ(providerCalls.load(), 0) << "headless 模式下不得进入 provider_ 回退编码";
+
+    WSACleanup();
+}
+
 // ── S-SEC-B09-007：静态文件 TOCTOU（校验与打开两步非原子）────────────────
 // 背景：isSafeRelativePath 先对「路径字符串」做 weakly_canonical + 祖先校验（确认在
 // webroot 内），随后旧 readFileBinary 按路径字符串独立 open —— 校验与打开是两次
@@ -2507,5 +2677,8 @@ TEST(HttpFacesRuntimeStatus, HealthReportsStartingWhenNotAssembled) {
 }
 TEST(HttpFacesRuntimeStatus, ReloadResponseKeepsReloadedStatusAndAddsOutcome) {
     GTEST_SKIP() << "运行时装配状态用例需要 FramePipeline 与真实识别器装配，仅在 win_unit_tests 下运行";
+}
+TEST(HttpFacesHeadless, HeadlessPreviewEndpointsReturn503) {
+    GTEST_SKIP() << "headless 预览端点用例需要 FramePipeline 与 Winsock，仅在 win_unit_tests 下运行";
 }
 #endif

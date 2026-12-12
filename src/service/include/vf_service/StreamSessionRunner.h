@@ -60,7 +60,7 @@ public:
     StreamSessionRunner(std::atomic<bool>& running, FrameProvider provider,
                         StreamLimits limits = {});
 
-    // 设置 FramePipeline 指针，供 SSE 会话使用
+    // 设置 FramePipeline 指针，供 SSE 与 MJPEG（共享缓存 / headless 门控）会话使用
     void setPipe(FramePipeline* pipe) { pipe_ = pipe; }
 
     // 执行流式会话（阻塞直到客户端断开、配额耗尽/超时或服务停止）

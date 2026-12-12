@@ -1,6 +1,7 @@
 #include "vf_service/StreamSessionRunner.h"
 #include "vf_service/FacesJson.h"
 #include "vf_service/FramePipeline.h"
+#include "vf_service/JsonLite.h"
 
 #include <algorithm>
 #include <chrono>
@@ -117,6 +118,27 @@ void StreamSessionRunner::runSse(std::uintptr_t sock) {
 }
 
 void StreamSessionRunner::runMjpeg(std::uintptr_t sock) {
+    // M4-10：--headless 模式下必须在输出 200 流式头之前直接返回 503 JSON，
+    // 禁止触发 getPreviewJpeg 编码或进入 provider_ 逐会话 imencode 回退。
+    if (pipe_ && pipe_->isHeadlessMode()) {
+        JsonValue root = JsonValue::makeObject();
+        root.o["ok"] = JsonValue::makeBool(false);
+        JsonValue err = JsonValue::makeObject();
+        err.o["code"] = JsonValue::makeString("headless_no_preview");
+        err.o["message"] = JsonValue::makeString("无头模式已禁用预览");
+        root.o["error"] = std::move(err);
+        const std::string body = toJsonString(root, false);
+        const std::string resp =
+            "HTTP/1.1 503 Service Unavailable\r\n"
+            "Content-Type: application/json; charset=utf-8\r\n"
+            "Content-Length: " + std::to_string(body.size()) + "\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "X-Frame-Options: DENY\r\n"
+            "Content-Security-Policy: default-src 'none'\r\n"
+            "Connection: close\r\n\r\n" + body;
+        (void)writeRaw(sock, resp.data(), resp.size());
+        return;
+    }
 #if VF_SERVICE_HAS_OPENCV
     const char* header =
         "HTTP/1.1 200 OK\r\n"

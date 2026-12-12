@@ -119,6 +119,10 @@ public:
     void setFlip(bool flipX, bool flipY);
     void setEventLogger(EventLogger* logger);
     void setPreviewLayout(int previewW, int previewH, int previewScaleMode);
+    // M4-10：服务端 --headless 模式（进程期由入口在 initialize 前设置，FullRestart 保持）。
+    // 开启后禁用预览叠加绘制与 JPEG 编码缓存，faces 快照与 SSE 结果流不受影响。
+    void setHeadlessMode(bool enabled);
+    bool isHeadlessMode() const;
 
     // ── ReloadPolicy 热更新（Phase 1） ──
     void switchCamera(const AppConfig& cfg);
@@ -318,6 +322,8 @@ private:
     EncodedPreviewCache previewCache_;
     // M3-3：最近一次预览像素消费的单调毫秒时间戳（0 = 从未消费）；见 hasActivePreviewConsumer。
     std::atomic<long long> lastPreviewAccessMs_{0};
+    // M4-10：--headless 预览禁用标志（进程期常量；FullRestart 重用同一 FramePipeline 实例须保持）。
+    std::atomic<bool> headlessMode_{false};
 
     std::atomic<bool> enrollRequested_{false};
     std::string enrollPersonId_;

@@ -23,6 +23,7 @@
 #include <string>
 #include <thread>
 
+#include <gtest/gtest.h>
 #include <opencv2/core.hpp>
 
 namespace vf_service {
@@ -1339,4 +1340,83 @@ bool test_pipeline_profile_reload_does_not_restore_cleared_person() {
 #else
     return true;
 #endif
+}
+
+// M4-10：--headless 模式下禁用预览叠加绘制与 JPEG 编码缓存；faces 快照不受影响，
+// FullRestart（shutdown + initialize）复用实例时标志保持，关闭 headless 后恢复懒编码缓存。
+TEST(FramePipeline, HeadlessModeDisablesPreviewEncode) {
+    RuntimeTestStorage storage;
+    const auto cfg = storage.config();
+
+    vf_service::FramePipeline fp;
+    ASSERT_FALSE(fp.isHeadlessMode());
+    fp.setHeadlessMode(true);
+    ASSERT_TRUE(fp.isHeadlessMode());
+    ASSERT_TRUE(fp.initialize(cfg));
+    fp.setRecognizerForTest(std::make_shared<TimedRecognizer>());
+
+    const cv::Mat image(32, 32, CV_8UC3, cv::Scalar(64, 64, 64));
+    std::uint64_t seqAfter = 0;
+    const auto seq1 = fp.currentFacesSeq();
+    fp.injectFrameForTest(image);
+    ASSERT_TRUE(fp.waitFacesSeqChanged(seq1, 3000, seqAfter));
+
+    // faces 快照与识别结果在 headless 下不受影响。
+    vf_service::FacesSnapshot faces;
+    ASSERT_TRUE(fp.snapshotFaces(faces));
+    ASSERT_EQ(faces.faces.size(), 1u);
+    EXPECT_EQ(faces.frameWidth, 32);
+    EXPECT_EQ(faces.frameHeight, 32);
+
+    // 500ms 窗口内反复请求预览 JPEG 与检查活跃消费端：恒返回 nullptr、编码次数 0、消费端不活跃。
+    std::size_t encodeCount = 999;
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_EQ(fp.getPreviewJpeg(80, &encodeCount), nullptr);
+        EXPECT_EQ(encodeCount, 0u);
+        EXPECT_FALSE(fp.hasActivePreviewConsumer(500));
+        if (i < 5) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    // 再发布一帧：确认 SideEffectSink::publish 的 drawOverlay 恒为 false（底图保持 64,64,64，未画红框）。
+    const auto seq2 = fp.currentFacesSeq();
+    fp.injectFrameForTest(image);
+    ASSERT_TRUE(fp.waitFacesSeqChanged(seq2, 3000, seqAfter));
+    vf_service::RenderState rs;
+    ASSERT_TRUE(fp.tryGetRenderState(rs));
+    ASSERT_FALSE(rs.bgr.empty());
+    const cv::Vec3b pixel = rs.bgr.at<cv::Vec3b>(4, 10);
+    EXPECT_EQ(pixel[0], 64);
+    EXPECT_EQ(pixel[1], 64);
+    EXPECT_EQ(pixel[2], 64);
+    EXPECT_FALSE(fp.hasActivePreviewConsumer(500));
+
+    // FullRestart 复用同一 FramePipeline 实例：shutdown + initialize 后 headless 标志保持。
+    fp.shutdown();
+    ASSERT_TRUE(fp.isHeadlessMode());
+    ASSERT_TRUE(fp.initialize(cfg));
+    EXPECT_TRUE(fp.isHeadlessMode());
+    fp.setRecognizerForTest(std::make_shared<TimedRecognizer>());
+    const auto seq3 = fp.currentFacesSeq();
+    fp.injectFrameForTest(image);
+    ASSERT_TRUE(fp.waitFacesSeqChanged(seq3, 3000, seqAfter));
+    EXPECT_EQ(fp.getPreviewJpeg(80, &encodeCount), nullptr);
+    EXPECT_EQ(encodeCount, 0u);
+    EXPECT_FALSE(fp.hasActivePreviewConsumer(500));
+
+    // 关闭 headless 后同一帧首次请求编码一次、二次命中同一只读缓冲。
+    fp.setHeadlessMode(false);
+    ASSERT_FALSE(fp.isHeadlessMode());
+    EXPECT_FALSE(fp.hasActivePreviewConsumer(500));
+    auto j1 = fp.getPreviewJpeg(80, &encodeCount);
+    ASSERT_NE(j1, nullptr);
+    EXPECT_FALSE(j1->empty());
+    EXPECT_EQ(encodeCount, 1u);
+    EXPECT_TRUE(fp.hasActivePreviewConsumer(500));
+
+    auto j2 = fp.getPreviewJpeg(80, &encodeCount);
+    ASSERT_NE(j2, nullptr);
+    EXPECT_EQ(j2.get(), j1.get());
+    EXPECT_EQ(encodeCount, 1u);
+
+    fp.shutdown();
 }

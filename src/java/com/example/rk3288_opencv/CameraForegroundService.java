@@ -131,7 +131,8 @@ public class CameraForegroundService extends Service implements LifecycleOwner {
             stopSelf();
             return START_NOT_STICKY;
         }
-        return START_STICKY;
+        // 进程被杀后不自动复活无 Activity/Engine/采集的僵尸通知服务，应由用户重新启动应用。
+        return START_NOT_STICKY;
     }
 
     private void enterForegroundSafely() {
