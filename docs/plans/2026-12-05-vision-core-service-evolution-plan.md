@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-11
+as_of=2026-12-12
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -1033,8 +1033,9 @@ flowchart TD
 - [ ] **Step 4: 自动化与真机验证**
   - Run: `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js tests/scripts/android-layout-entry-parity.test.js`。（**代码自动化已通过，待真机项完成后勾完本步**）
   - 真机（获授权后，两台分别执行）：开启后台运行 → 退后台/熄屏 5 分钟以上 → 确认预览可恢复、RTMP 接收端帧数持续增长、无 `CAMERA_INPUT_FAILED`；开启隐藏预览 → 截图/录屏被 `FLAG_SECURE` 拦截、两条预览路径不可见、识别面板/状态栏/通知栏无人名与置信度、RTMP 端仍有带框叠加；强杀进程 → 确认无遗留「后台运行中」通知。结果脱敏记录；未通过项不得写成已通过。
-- [ ] **Step 5: 提交草案（待用户许可）**
+- [x] **Step 5: 提交草案（待用户许可）**
   - 建议信息：`fix(android): 前台服务退出不再自动复活并记录真机后台复验`
+  - 实际提交为 `fix(android): 前台服务退出不再自动复活并补结构守卫`，已落在特性分支 `feat/m4-code-closure`（`d080f32`），待合入 `master`；Step 4 的真机复验仍未执行，真机记录不得由本步替代。
 
 > **2026-12-11 纯代码子项完成记录（分支 `feat/m4-code-closure` @ `d080f32`；本卡整体仍待真机复验）**：`CameraForegroundService.onStartCommand` 默认启动分支已由 `START_STICKY` 改为 `START_NOT_STICKY`；`CameraForegroundServiceTest` 新增 `onStartCommandReturnsNotStickyInBothStopAndDefaultBranches()`（剥离注释后校验 `ACTION_STOP` 与默认分支均返回 `START_NOT_STICKY` 且方法内无 `START_STICKY`）。**RED 实测**：修改生产代码前运行 `*CameraForegroundServiceTest*` 失败（`7 tests completed, 1 failed`，第 103 行默认分支断言失败）。**GREEN 自动化实测**：Gradle 桩通道（`-PRK_SKIP_OPENCV=true`）`:app:testDebugUnitTest` `429/429`（含 `CameraForegroundServiceTest` `7/7`）、`:app:assembleDebug`、`:app:checkApkFaceModels`、`:app:lintDebug` 全部通过；Node `android-boundary-contract.test.js` + `android-layout-entry-parity.test.js` `7/7` 通过；`check-log-bypass.py` 0 违规。独立任务审校 `Spec compliant` / `Task quality: Approved`。**未完成**：无 RK3288 硬件与授权，Step 4 真机后台/熄屏与 `FLAG_SECURE` 复验及 `capability-matrix.md` / `2026-10-17-rtmp-hidden-preview-design.md` 真机记录均未执行，本卡保持未完全闭合。
 

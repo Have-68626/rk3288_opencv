@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-10
+as_of=2026-12-12
 -->
 
 ﻿# 功能对照清单（Win32 UI → 浏览器 SPA）
