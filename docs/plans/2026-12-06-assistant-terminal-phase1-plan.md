@@ -299,17 +299,19 @@ flowchart TD
     - `provision_device_owner(runner, serial)`：先跑 `:5555` 前置检查，通过后再生成/执行 `dpm set-device-owner` 与无障碍白名单开通命令；
     - `emergency_unlock(runner, serial)`：写入 `/data/local/tmp/vf_assistant_escape` 逃生标记并拉起退出 Kiosk 广播。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_assistant_ops_scripts.py` 写入：
     - `test_pair_nodes_generates_distinct_psks_and_valid_emergency_pin_kdf`
     - `test_provision_fails_closed_when_adb_tcp_5555_disabled`
     - `test_emergency_unlock_writes_escape_marker_and_clears_lock`
     - `test_scripts_handle_chinese_output_under_ascii_locale`（强制 `PYTHONUTF8=0` / `LC_ALL=C` 验证中文标准流零编码异常）
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - `python3 -m unittest discover -s tests/scripts -p "test_assistant_ops*"`
-- [ ] **Step 3: 最小实现两份 Python 脚本并更新 `scripts/README.md`**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 3: 最小实现两份 Python 脚本并更新 `scripts/README.md`**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(scripts): 新增三节点配对与 ADB 5555 前置核验及逃生脚本`。
+
+> **2026-12-17 完成记录（A2-4）**：**RED 实测**：`python -m unittest discover -s tests/scripts -p "test_assistant_ops*"` 报 `ModuleNotFoundError: No module named 'assistant_pair_nodes'`。**实现**：新增 `scripts/assistant_pair_nodes.py`（仅标准库 `secrets`/`hashlib.pbkdf2_hmac`/`json`：一次性生成 `laptop-node_a`、`laptop-node_b`、`node_a-node_b` 三对 32 字节不同 PSK 与 16 字符约 80 bit 最终保底离线 PIN，生成 16 字节盐 + 210,000 轮 PBKDF2-HMAC-SHA256（32 字节）信封；输出 `laptop_assistant_pairing.json` 与 `node_a_import.json` / `node_b_import.json`，每个文件以 `O_CREAT|O_EXCL` 与 `0600` 权限落盘，默认拒绝覆盖已存在文件（需显式 `--force`）；明文保底 PIN 仅终端一次性展示并提示离线抄录，任何输出文件均不含明文 PIN）；新增 `scripts/assistant_adb_ops.py`（`verify_adb_tcp_5555(runner, serial, tcp_probe=None)` 要求 `getprop service.adb.tcp.port == 5555` 且 `:5555` TCP 可达，不满足抛 `AdbPrecheckError` fail-closed；`provision_device_owner` 先跑前置检查，通过后才执行 `dpm set-device-owner` 与无障碍白名单 `settings put secure enabled_accessibility_services` / `accessibility_enabled 1`；`emergency_unlock` 先写 `/data/local/tmp/vf_assistant_escape` 成功后再 `am broadcast` 退出 Kiosk 动作 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK`，写标记失败不广播；CLI 提供 `verify`/`provision`/`emergency-unlock` 子命令与 `--serial`/`--adb`；两脚本启动时 `configure_stdio()` 强制 UTF-8 输出，ASCII/`LC_ALL=C`/`PYTHONIOENCODING=ascii` 下中文标准流零异常）；`scripts/README.md` 登记两份脚本职责与「产出物禁止入 Git」约束。**GREEN 实测**：`python -m unittest discover -s tests/scripts -p "test_assistant_ops*" -v` **4/4 通过**（Windows 本机；不访问真实设备，全部设备访问经 FakeRunner 替身）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
