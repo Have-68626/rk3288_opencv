@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.LongSupplier;
 
 /**
  * 嵌入式轻量 RFC 6455 加密 WS 服务端（A3-2）：只绑定配置的内网地址/端口，
@@ -28,12 +27,17 @@ public final class AssistantEmbeddedWsServer {
 
     private static final int HANDSHAKE_TIMEOUT_MS = 3000;
 
+    /** API 21+ 兼容的毫秒时钟函数接口（java.util.function.LongSupplier 需 API 24+）。 */
+    public interface MillisSupplier {
+        long getMillis();
+    }
+
     public static final class Config {
         public String serverId = "";
         public String bindHost = "127.0.0.1";
         public int port = 0;
         public final Map<String, byte[]> pairKeys = new HashMap<>();
-        public LongSupplier utcClockMs = () -> 0L;
+        public MillisSupplier utcClockMs = () -> 0L;
     }
 
     public interface MessageHandler {
@@ -49,7 +53,7 @@ public final class AssistantEmbeddedWsServer {
     private final Config config;
     private final SecureRandom random = new SecureRandom();
     private final Object lifecycleLock = new Object();
-    private final Map<String, Connection> connections = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Connection> connections = new ConcurrentHashMap<>();
     private volatile MessageHandler messageHandler;
     private volatile ConnectionListener connectionListener;
     private volatile boolean running;
@@ -226,7 +230,7 @@ public final class AssistantEmbeddedWsServer {
                     pairKey, config.serverId, nodeId, clientNonce, serverNonce);
             String challengeJson = AssistantWsProtocol.buildChallengeJson(
                     config.serverId, nodeId, AssistantWsProtocol.hexEncode(serverNonce), serverMac,
-                    config.utcClockMs.getAsLong());
+                    config.utcClockMs.getMillis());
             writeFrame(out, AssistantWsProtocol.OPCODE_TEXT, challengeJson.getBytes(StandardCharsets.UTF_8), false);
 
             AssistantWsProtocol.Frame auth = AssistantWsProtocol.readFrame(in);
@@ -257,7 +261,7 @@ public final class AssistantEmbeddedWsServer {
                     AssistantWsProtocol.NONCE_PREFIX_S2C, AssistantWsProtocol.NONCE_PREFIX_C2S);
 
             writeFrame(out, AssistantWsProtocol.OPCODE_TEXT,
-                    AssistantWsProtocol.buildHandshakeOkJson(config.utcClockMs.getAsLong())
+                    AssistantWsProtocol.buildHandshakeOkJson(config.utcClockMs.getMillis())
                             .getBytes(StandardCharsets.UTF_8), false);
 
             socket.setSoTimeout(0);

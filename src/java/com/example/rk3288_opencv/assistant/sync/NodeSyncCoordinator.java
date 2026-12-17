@@ -8,7 +8,6 @@ import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.LongSupplier;
 
 /**
  * 三节点同步协调器（A3-2）：优先维持与笔记本的加密 WS 长连；笔记本 15 秒单调心跳超时或离线时，
@@ -37,7 +36,7 @@ public final class NodeSyncCoordinator {
         public int peerListenPort = 0;
         public int connectTimeoutMs = 500;
         public int handshakeTimeoutMs = 2000;
-        public LongSupplier utcClockMs = () -> 0L;
+        public AssistantEmbeddedWsServer.MillisSupplier utcClockMs = () -> 0L;
         public boolean runBackgroundThread = true;
         public long tickIntervalMs = 100L;
     }
@@ -107,7 +106,8 @@ public final class NodeSyncCoordinator {
                 if (config.peerPairKey32 != null && config.peerNodeId != null && !config.peerNodeId.isEmpty()) {
                     sc.pairKeys.put(config.peerNodeId, config.peerPairKey32);
                 }
-                LongSupplier utc = config.utcClockMs != null ? config.utcClockMs : anchor::currentDisplayUtcMs;
+                AssistantEmbeddedWsServer.MillisSupplier utc = config.utcClockMs != null
+                        ? config.utcClockMs : anchor::currentDisplayUtcMs;
                 sc.utcClockMs = utc;
                 AssistantEmbeddedWsServer server = new AssistantEmbeddedWsServer(sc);
                 server.setMessageHandler((clientNodeId, json) -> handleInbound(false, clientNodeId, json));

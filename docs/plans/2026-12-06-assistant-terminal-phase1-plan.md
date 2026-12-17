@@ -437,14 +437,16 @@ flowchart TD
   - `AssistantLockAccessibilityService`：监听 `TYPE_WINDOW_STATE_CHANGED`（锁定态发现非本 App 前台立刻拉回锁屏页；解锁后台态识别 `spacedesk` 白名单包名与用户交互心跳）
   - `AssistantBootReceiver`：仅当 `assistant_mode_enabled == true` 且 `/data/local/tmp/vf_assistant_escape` 不存在时，拉起 `AssistantLockActivity` 进入 `LOCKED`（绝不修改 ADB `:5555` 或网络配置）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `KioskLockControllerTest`：`deviceOwnerCallsStartAndStopLockTask`、`nonDeviceOwnerFallsBackToAccessibilityModeWithoutCrash`
   - `AssistantBootReceiverTest`：`bootEntersLockedWhenEnabledAndNoEscapeFile`、`bootSkipsLockWhenEscapeFilePresent`、`bootDoesNothingWhenAssistantModeDisabled`
   - 更新 `tests/scripts/android-boundary-contract.test.js` 显式断言 `RECEIVE_BOOT_COMPLETED`、DeviceAdminReceiver 与 AccessibilityService 声明且依然禁止 `QUERY_ALL_PACKAGES`
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现上述 Android 系统组件与 Manifest 声明**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现上述 Android 系统组件与 Manifest 声明**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 运行 `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js`；输出提交草案 `feat(android): 接入 Device Owner LockTask、无障碍防逃逸与 3A 开机自启锁屏`。
+
+> **2026-12-18 完成记录（A4-2）**：**RED 实测**：`node --test tests/scripts/android-boundary-contract.test.js` 新增断言失败（Manifest 缺 `RECEIVE_BOOT_COMPLETED`/设备管理器/无障碍/开机接收器声明）；Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.*"` 编译失败（`KioskLockController`/`AssistantBootReceiver` 不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/lock/` 新增 4 个 Android 组件——`AssistantDeviceAdminReceiver`（DeviceAdminReceiver，启用/停用日志，禁用提示）；`KioskLockController`（与框架解耦的 `Host` 接口 + `ActivityHost` 生产实现：Device Owner 走 `setLockTaskPackages` + `startLockTask()` + 隐藏系统栏；非 Device Owner 不崩溃，记录原因并降级无障碍强拉回模式；`exitLockedKiosk` 恢复系统栏并 `stopLockTask()` 完整释放；维护锁屏活动标记供无障碍服务判断）；`AssistantLockAccessibilityService`（仅监听 `TYPE_WINDOW_STATE_CHANGED`、不读窗口内容；锁定态前台非本 App 立即显式拉起锁屏页；解锁后台态识别 `spacedesk`（`ph.spacedesk.beta`）白名单并可通过 `ForegroundListener` 转发前台包名）；`AssistantBootReceiver`（仅 `BOOT_COMPLETED`、`AssistantModuleConfig.isAssistantModeEnabled` 为 true 且 `/data/local/tmp/vf_assistant_escape` 不存在时拉起锁屏 Activity；源码不含触碰 ADB 调试端口/su/网络配置逻辑）。新增 `app/src/main/res/xml/assistant_device_admin.xml` 与 `assistant_accessibility_config.xml`；`app/src/main/AndroidManifest.xml` 新增 `RECEIVE_BOOT_COMPLETED` 权限并注册 DeviceAdminReceiver（`BIND_DEVICE_ADMIN`）、BootReceiver（`BOOT_COMPLETED`）、AccessibilityService（`BIND_ACCESSIBILITY_SERVICE`、`typeWindowStateChanged`），未引入 `QUERY_ALL_PACKAGES`；`tests/scripts/android-boundary-contract.test.js` 新增显式契约断言。**GREEN 实测**：lock 过滤 **17/17 通过**（新增 `KioskLockControllerTest` 2 条 + `AssistantBootReceiverTest` 3 条）；全量 `:app:testDebugUnitTest` **465/465 通过**（51 个 testsuite，0 失败/0 跳过）；`:app:lintDebug` **BUILD SUCCESSFUL**（0 error，190 warning）；`android-boundary-contract.test.js` **5/5 通过**；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 3**：① `docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）；② `src/java/com/example/rk3288_opencv/assistant/sync/AssistantEmbeddedWsServer.java` 与 ③ `src/java/com/example/rk3288_opencv/assistant/sync/NodeSyncCoordinator.java`——首次运行 `:app:lintDebug` 暴露出 A3-2 既有 3 个 NewApi 错误（`java.util.function.LongSupplier#getAsLong` 需 API 24+、`Map#remove(k,v)` 默认方法需 API 24+，而 `minSdk=21` 且未启用脱糖，阻塞本卡要求的 lint 门禁），做最小 API 21 兼容修复：新增自定义函数接口 `AssistantEmbeddedWsServer.MillisSupplier`（`getMillis()`）替换 `LongSupplier`（调用方 lambda/方法引用目标类型自动兼容，测试无需改动），连接表字段静态类型改为 `ConcurrentHashMap` 以调用 API 1 的 `remove(k,v)`；未改变任何协议语义。
 
 ---
 
