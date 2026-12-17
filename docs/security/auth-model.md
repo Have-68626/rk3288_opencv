@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-09
+as_of=2026-12-17
 -->
 
 # HTTP 认证授权模型（S-SEC-B09-001）
@@ -313,3 +313,39 @@ HttpFacesServer 构造 runner 时使用默认预算，无需改接线（配额�
 
 **回退**：仅撤回本项 StreamSessionRunner 配额 patch 即恢复原行为（流无节流/无超时）。
 配额默认值变更须先更新本文档（同 §2 口径：先更新规格再同步实现与测试）。
+
+## 9. 多级作用域 Token 与 `/ws/assistant` 边界（A1-1，2026-12-17 规格变更）
+
+> 本节为已冻结认证模型的显式扩展（先改规格、后改实现与测试）；§2–§8 的回环默认行为逐条不变。
+> 上游设计见 `docs/specs/2026-12-06-assistant-terminal-phase1-design.md` §5.2 与 §8.1（D9）。
+
+### 9.1 作用域枚举
+
+`AuthScope`（`vf_service`）取值：`Anonymous`、`Admin`、`L0Read`、`L1Write`、`WsPskOnly`。
+`EndpointDef::requiredScope` 默认 `AuthScope::Admin`；现有管理端点保持默认，匿名白名单端点
+（`/api/v1/health`、`/api/v1/acceleration`）显式标注 `Anonymous`。
+
+### 9.2 凭据与作用域 Token 注册表
+
+- **Admin**：既有环境变量 `VF_SERVICE_HTTP_AUTH_TOKEN`（回退 `RK_WCFR_HTTP_AUTH_TOKEN`），
+  为最高级别凭据，放行 `Admin` / `L0Read` / `L1Write` 三类端点。
+- **L0Read / L1Write**：由 `ScopedTokenRegistry` 按消费方独立签发、即时吊销；Token 明文仅在
+  `issueToken` 返回一次，注册表与落盘文件只保存 **SHA-256 摘要**，鉴权使用恒定时间比较；
+  `listTokens()` 仅返回 `tokenId` / `scope` / `label` / `revoked`，永不返回明文；
+  `load()` / `saveAtomic()` 原子读写，Linux 落盘权限 `0600`（Windows 由用户配置目录权限约束）。
+- 授权矩阵：`L0Read` 仅放行 `L0Read` 端点；`L1Write` 仅放行 `L1Write` 端点；二者访问
+  `Admin` 端点（如 `PUT /api/v1/settings`、`DELETE /api/v1/persons/{id}`）一律返回 **403**；
+  认证失败或缺失仍为 401（先 401 后 403）。
+
+### 9.3 `/ws/assistant` 豁免与 PSK 独立鉴权
+
+`/ws/assistant` 显式豁免外层 HTTP 全局 Admin Bearer Token 校验：未携带 HTTP Bearer 的升级请求
+进入 WebSocket 握手处理器，而不被外层 HTTP 鉴权截断；该端点在升级后必须完成双向 PSK 挑战-响应
+认证（Design §5.2），认证通过前拒绝任何业务帧。严禁向 RK3288 分发笔记本全局 Admin Token。
+未安装 WS 握手处理器时返回 503（`ws_assistant_unavailable`），不落回静态文件或匿名 API。
+
+### 9.4 测试契约（`tests/win/test_http_faces_server.cpp`）
+
+- `ScopedTokenRegistry.IssueAuthenticateAndRevoke`：签发、恒定时间鉴权、列表不含明文、吊销立即生效、`saveAtomic`/`load` 往返与错误 token 拒绝。
+- `HttpFacesAuth.L0AndL1TokensForbiddenOnAdminEndpoints`：L0/L1 Token 请求 `PUT /api/v1/settings` 与 `DELETE /api/v1/persons/u1` 返回 403 JSON 错误体。
+- `HttpFacesAuth.WsAssistantExemptFromAdminBearerToken`：配置全局 Admin Token 时，未带 HTTP Bearer 的 `/ws/assistant` 升级请求进入 WS 握手处理器，普通 `/api/v1/settings` 仍 401。
