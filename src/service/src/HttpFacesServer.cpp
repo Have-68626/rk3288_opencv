@@ -4,6 +4,7 @@
 
 #include "vf_service/EndpointRegistry.h"
 
+#include "vf_service/AssistantHttpHandlers.h"
 #include "vf_service/EventLogger.h"
 #include "vf_service/FramePipeline.h"
 #include "vf_service/JsonLite.h"
@@ -285,7 +286,8 @@ static std::string guessContentType(const std::string& path) {
 
 HttpFacesServer::HttpFacesServer()
     : streamRunner_(running_, stream::makeFrameProvider(&pipe_))
-    , registry_(std::make_unique<EndpointRegistry>()) {
+    , registry_(std::make_unique<EndpointRegistry>())
+    , frameRateLimiter_(std::make_unique<AssistantFrameRateLimiter>()) {
     handlers::registerAllHttpApi(*registry_);
 }
 
@@ -745,6 +747,12 @@ HttpFacesServer::HttpResponse HttpFacesServer::handleApi(const HttpRequest& req,
     ctx.settings = settings_;
     ctx.port = port_;
     ctx.callerScope = callerScope;
+    ctx.assistantStore = assistantStore_;
+    ctx.scopedTokens = scopedTokens_;
+    ctx.wsHub = wsHub_;
+    ctx.weatherFetcher = weatherFetcher_;
+    ctx.events = events_;
+    ctx.frameRateLimiter = frameRateLimiter_.get();
     return registry_->dispatch(req, ctx);
 }
 
