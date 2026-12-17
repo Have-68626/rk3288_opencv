@@ -62,6 +62,7 @@ add_executable(linux_local_service
     "src/service/src/RuntimeBootstrap.cpp"
     "src/service/src/EndpointRegistry.cpp"
     "src/service/src/ScopedTokenRegistry.cpp"
+    "src/service/src/AssistantCrypto.cpp"
     "src/service/src/EventLogger.cpp"
     "src/service/src/JsonEndpointHandlers.cpp"
     "src/cpp/src/FileHash.cpp"

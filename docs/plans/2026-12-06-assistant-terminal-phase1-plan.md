@@ -152,18 +152,20 @@ flowchart TD
   - `struct PinKdfEnvelope { uint64_t version; std::string kdf; uint32_t iterations; std::string saltB64; std::string hashB64; bool isEmergency; };` 与 `derivePinEnvelope(...)` / `verifyPinEnvelope(...)`（恒定时间比对，处理后擦除临时明文缓冲）
   - `class AssistantAeadSession`：`encryptFrame(std::string_view plainJson, uint64_t& seqOut, bytes& frameOut)`、`decryptFrame(uint64_t seq, bytes cipherFrame, std::string& plainJsonOut)`（单调 `seq > lastRxSeq_`，AAD 固定为 `direction + "|" + pairId + "|" + std::to_string(seq)`，nonce 为 `txNoncePrefix4 || be64(seq)`）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_assistant_crypto.cpp` 写入：
     - `RfcVectorsHmacAndHkdfPass`（RFC 4231 Case 2 与 RFC 5869 Case 1 已知答案向量）；
     - `Pbkdf2RejectsWeakIterationsAndVerifiesPin`（`iterations < 210000` 拒绝；210,000 轮派生与正确/错误 PIN 校验）；
     - `AeadSessionRejectsReplayOutOfOrderAndTamperedAad`（`seq=1` 通过后重放 `seq=1` 或乱序 `seq=0` 必失败；篡改 1 bit 密文或 AAD 必失败）；
     - `CrossPlatformFixedVectorMatchesJavaSpec`（固定 `K_pair`、`client_nonce`、`server_nonce` 导出确定性明文→密文十六进制常量，供 `Task A3-2` Android JUnit 原样互验）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - 运行服务测试目标并观察新用例失败。
-- [ ] **Step 3: 最小实现跨平台（Windows BCrypt + Linux OpenSSL）原语与 `AssistantAeadSession`**
+- [x] **Step 3: 最小实现跨平台（Windows BCrypt + Linux OpenSSL）原语与 `AssistantAeadSession`**
   - Windows 使用 `BCryptCreateHash(BCRYPT_ALG_HANDLE_HMAC_FLAG)` 与 `BCryptDeriveKeyPBKDF2`；Linux 使用 OpenSSL `HMAC` 与 `PKCS5_PBKDF2_HMAC`；临时 PIN 与派生中间缓冲退出作用域前就地擦除（`OPENSSL_cleanse` / `SecureZeroMemory`）。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 在 WSL（GCC 13）与 Windows（VS2022 Release）分别运行 `AssistantCrypto` 套件全绿；输出提交草案 `feat(service): 新增无墙钟 HMAC/HKDF/PBKDF2 与单调序号 AEAD 会话信封`。
+
+> **2026-12-17 完成记录（A1-2）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/AssistantCrypto.h` 无法打开」。**实现**：新增 `AssistantCrypto.h/.cpp`——`hmacSha256`（Windows `BCryptCreateHash(BCRYPT_ALG_HANDLE_HMAC_FLAG)` / Linux `HMAC(EVP_sha256())`）、`hkdfSha256`（RFC 5869 Extract/Expand 基于 HMAC 组合，空盐取 32 字节零盐，`outLen` 上限 `255*32`）、`pbkdf2HmacSha256`（Windows `BCryptDeriveKeyPBKDF2` / Linux `PKCS5_PBKDF2_HMAC`，`iterations < 210000` 返回 `false` 且 `errOut="iterations_below_minimum"`）、`PinKdfEnvelope` + `derivePinEnvelope`（随机 16 字节盐 + 210,000 轮 -> 32 字节 base64 信封，`isEmergency` 区分常规/保底）与 `verifyPinEnvelope`（恒定时间比对、拒绝低轮数信封；派生缓冲经作用域 `BufferWiper` 以 `SecureZeroMemory`/`OPENSSL_cleanse` 擦除）、`deriveAssistantSessionKeys`（`salt = client_nonce || server_nonce`，info 串 `assistant-session-v1|client->server` / `assistant-session-v1|server->client`）、`AssistantAeadSession`（AES-256-GCM，首帧 `seq=1`，`seq==0 || seq<=lastRxSeq` 拒绝重放/乱序，失败不推进 `lastRxSeq`；`nonce = txNoncePrefix4 || be64(seq)`，`AAD = direction|pairId|seq`，`frame = ciphertext || tag(16)`）。`WinCrypto.h/.cpp` 新增 `aes256gcmEncryptWithNonce`（12 字节显式 nonce，复用现有 BCrypt/OpenSSL EVP 实现与 `aes256gcmDecrypt`）；`windows.cmake`（`win_local_service` 与 `win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 源清单加入 `AssistantCrypto.cpp`。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantCrypto.*"` **4/4 通过**（PBKDF2 组约 905 ms）；同二进制自定义 bool 套件仅既有负载敏感 flake `pipeline_stale_command_does_not_run_after_reload_wait` 失败；WSL GCC 13.3 + OpenSSL 3.0.13 以同一 `test_assistant_crypto.cpp` 手工编译链接 **4/4 通过**，固定向量 `k_c2s=44eb0e1d…90420d`、`k_s2c=d5c1929a…160f6b`、`frame=93286a94…5dd1d030` 两端完全一致，可供 Task A3-2 Java JUnit 原样互验；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0（low=59 均为全仓 version 时效提示，与本卡无关）。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）；`ServiceCrypto` 在服务目录中不存在独立头文件（Linux 实现即 `WinCrypto.cpp` 的 `#else` 分支），故未新增/改动。
 
 ---
 
