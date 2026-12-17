@@ -270,15 +270,17 @@ flowchart TD
   - L1 (`AuthScope::L1Write`): `POST /api/v1/assistant/cards`（必填 `source`、默认强制 `visibility="private_unlocked"`、写审计日志与配额检查）、`POST/PATCH/DELETE /api/v1/assistant/todos`、`POST /api/v1/assistant/nodes/{id}/lock`（单向远程上锁）
   - L2 绝对禁止：零暴露远程解锁、PIN 明文/摘要读取、模板导出或 PSK 读取端点
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `L0TokenReadsLocalVisionFrameWithRateLimitAndForbiddenOnWriteOrAdmin`
   - `L1TokenWritesCardWithAuditAndDefaultPrivateVisibilityAndRemoteLockOnly`
   - `L2SensitiveUnlockAndSecretRoutesDoNotExist`（请求 `/api/v1/assistant/nodes/node_a/unlock`、`/api/v1/assistant/pin/export`、`/api/v1/assistant/psk` 恒返 `404`/`403`）
   - `OpenApiMirrorSemanticPinsRemainGreen`（`/api/v1/faces` 语义钉住不变）
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 `AssistantHttpHandlers` 并同步 `docs/windows-web-spa/openapi.yaml`**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现 `AssistantHttpHandlers` 并同步 `docs/windows-web-spa/openapi.yaml`**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 跑通服务单测 + `node --test tests/scripts/openapi-mirror.test.js`；输出提交草案 `feat(service,api): 新增助手 REST API 与大模型 L0/L1/L2 能力开放契约`。
+
+> **2026-12-17 完成记录（A2-3）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/AssistantHttpHandlers.h` 无法打开」。**实现**：新增 `AssistantHttpHandlers.h/.cpp`（`AssistantFrameRateLimiter` 基于 `steady_clock` 默认 1 秒间隔；Admin：`GET/POST/DELETE /api/v1/assistant/tokens`（签发明文仅返回一次、列表不含明文/摘要、吊销即刻生效并落盘）、`PUT /api/v1/assistant/pin`（210,000 轮 `derivePinEnvelope` 常规信封、版本降级 409、响应与审计不含 PIN 明文、向在线节点广播 `pin_update` 信封）、`GET/PUT /api/v1/assistant/policy`（默认值与校验、向节点广播 `policy_update`）、`GET /api/v1/assistant/nodes`（WS 枢纽连接快照）；L0：`GET /api/v1/vision/frame`（复用 `EncodedPreviewCache` JPEG + `X-Assistant-Frame-Source/Seq/Width/Height/Timestamp100ns` 元数据，超频 429 `rate_limited`，headless 503）、`GET /api/v1/vision/events`（检测框/置信度/接收态，不含 `personId`，附三节点健康度）、`GET /api/v1/assistant/feed`（公开卡片 + 天气缓存合并）、`GET /api/v1/assistant/todos`（默认过滤墓碑）；L1：`POST /api/v1/assistant/cards`（必填 `source`、默认强制 `private_unlocked`、`public_lockscreen` 需 `card_type` 在策略白名单、权限/大小/配额检查 `413`/`429`）、`POST/PATCH/DELETE /api/v1/assistant/todos`（逻辑版本号递增与墓碑）、`POST /api/v1/assistant/nodes/{id}/lock`（经 `AssistantWsHub::sendEncryptedToNode` 下发 `lock_command`，离线 404 `node_not_connected`）；全部 L1 操作写 `EventLogger` 审计记录（`source` / `action` / `result`）；L2 远程解锁、PIN 导出、PSK 读取等路由不注册）。`JsonEndpointHandlers.cpp` 调用 `registerAssistantHttpEndpoints(reg)` 并同步内嵌 OpenAPI（16 个新操作）；`docs/windows-web-spa/openapi.yaml` 同步新增同名 `METHOD path` 与 summary；`HttpFacesServer.h/.cpp` 新增 `setAssistantStore` / `setAssistantWsHub` / `setAssistantWeatherFetcher` 与内部 `AssistantFrameRateLimiter`，`handleApi` 填充 `EndpointContext` 助手依赖；`EndpointRegistry.h` 的 `EndpointContext` 新增上述可选指针字段；`windows.cmake`（`win_local_service` / `win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 加入 `AssistantHttpHandlers.cpp`。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantHttpApi.*"` **5/5 通过**（含卡外补充用例 `AdminManagesTokensPolicyPinAndNodes`；同次自定义 bool 套件 157/157）；`node --test tests/scripts/openapi-mirror.test.js` **4/4**、`security-policy-audit.test.js` 合计 **10/10**、`config-contract.test.js` **16/16**；`win_local_service` 构建通过；WSL GCC 13.3 + OpenSSL/libcurl + 系统 OpenCV 手工编译同一测试 **5/5 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 2**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）与 `src/service/include/vf_service/EndpointRegistry.h`（`EndpointContext` 增字段以向处理器传递 `AssistantStore` / `ScopedTokenRegistry` / `AssistantWsHub` / `WeatherFetcher` / `EventLogger` / `AssistantFrameRateLimiter`，无法在不改动该头的前提下注入依赖）。
 
 ---
 

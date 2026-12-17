@@ -26,6 +26,10 @@ class EndpointRegistry;
 class EventLogger;
 class FramePipeline;
 class WinJsonConfigStore;
+class AssistantStore;
+class AssistantWsHub;
+class WeatherFetcher;
+class AssistantFrameRateLimiter;
 
 class HttpFacesServer {
 public:
@@ -71,6 +75,10 @@ public:
     void setWsAssistantSessionHandler(WsAssistantSessionHandler handler) {
         wsAssistantSessionHandler_ = std::move(handler);
     }
+    // A2-3：助手 REST API 依赖注入（均可选；为空时对应端点返回 503 或空列表）。
+    void setAssistantStore(AssistantStore* store) { assistantStore_ = store; }
+    void setAssistantWsHub(AssistantWsHub* hub) { wsHub_ = hub; }
+    void setAssistantWeatherFetcher(WeatherFetcher* fetcher) { weatherFetcher_ = fetcher; }
 
     // ──── 有界客户端线程池（Q-CQ-B06-017）────────────────
     // 回收机制：每个客户端连接占一个 std::thread；线程体结束后置 done 标志，
@@ -198,6 +206,11 @@ private:
     ScopedTokenRegistry* scopedTokens_ = nullptr;
     WsAssistantHandler wsAssistantHandler_;
     WsAssistantSessionHandler wsAssistantSessionHandler_;
+    // A2-3：助手 REST API 依赖。
+    AssistantStore* assistantStore_ = nullptr;
+    AssistantWsHub* wsHub_ = nullptr;
+    WeatherFetcher* weatherFetcher_ = nullptr;
+    std::unique_ptr<AssistantFrameRateLimiter> frameRateLimiter_;
 
     std::thread acceptThread_;
     std::uintptr_t listenSock_ = 0;

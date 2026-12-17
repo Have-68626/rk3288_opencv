@@ -11,6 +11,10 @@ namespace vf_service {
 
 class FramePipeline;
 class WinJsonConfigStore;
+class AssistantStore;
+class AssistantWsHub;
+class WeatherFetcher;
+class AssistantFrameRateLimiter;
 
 /// 端点 dispatch 上下文：挂载 pipeline / settings 等运行时依赖
 struct EndpointContext {
@@ -22,6 +26,13 @@ struct EndpointContext {
     // A1-1：调用方经认证得到的作用域（auth-model.md §9）。默认 AuthScope::Admin
     // 保持认证关闭的兼容模式与直接 dispatch 的既有语义。
     AuthScope callerScope = AuthScope::Admin;
+    // A2-3：助手 REST API 依赖（均可为空；为空时对应端点返回 503 或空列表）。
+    AssistantStore* assistantStore = nullptr;
+    ScopedTokenRegistry* scopedTokens = nullptr;
+    AssistantWsHub* wsHub = nullptr;
+    WeatherFetcher* weatherFetcher = nullptr;
+    EventLogger* events = nullptr;
+    AssistantFrameRateLimiter* frameRateLimiter = nullptr;
 };
 
 /// 路由定义：method/path + handler
