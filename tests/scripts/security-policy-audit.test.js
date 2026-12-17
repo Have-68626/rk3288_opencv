@@ -152,3 +152,10 @@ test("P3-10：enablement-plan.md 缺失 → RED（退出码 1）", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("A1-1：auth-model.md 记录 Admin/L0/L1 三级作用域与 /ws/assistant 豁免边界", () => {
+  const text = fs.readFileSync(path.join(REPO_ROOT, "docs", "security", "auth-model.md"), "utf8");
+  for (const needle of ["Admin", "L0Read", "L1Write", "WsPskOnly", "403", "/ws/assistant", "PSK"]) {
+    assert.ok(text.includes(needle), `auth-model.md 缺少锚点: ${needle}`);
+  }
+});

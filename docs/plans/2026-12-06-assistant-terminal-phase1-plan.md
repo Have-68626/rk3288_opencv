@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-06
+as_of=2026-12-17
 -->
 
 # 个人桌面助手终端 Phase 1 实施计划（面向弱执行模型 SOP 版）
@@ -118,17 +118,19 @@ flowchart TD
   - `enum class AuthScope { Anonymous, Admin, L0Read, L1Write, WsPskOnly };`（新增至 `EndpointDef::requiredScope`，默认 `AuthScope::Admin`）
   - `class ScopedTokenRegistry`：`issueToken(scope, label, tokenPlainOut, tokenIdOut)`、`revokeToken(tokenId)`、`listTokens()`（仅返 `tokenId/scope/label/revoked`，永不返明文）、`authenticate(bearerToken, matchedScopeOut, labelOut)`（恒定时间比对）、`load()` / `saveAtomic()`
 
-- [ ] **Step 1: 同步修订 `docs/security/auth-model.md` 与安全审计测试（先规格后代码）**
+- [x] **Step 1: 同步修订 `docs/security/auth-model.md` 与安全审计测试（先规格后代码）**
   - 在 `docs/security/auth-model.md` 显式新增章节记录：Admin（既有环境变量 Token）/ L0 只读 / L1 受限写三级作用域、L0/L1 访问管理端点强制 `403`、以及 `/ws/assistant` 豁免全局 HTTP Admin Bearer Token 改走 PSK 双向认证；保持 `scripts/security-policy-audit.js` 必需锚点完整。
-- [ ] **Step 2: 写失败测试（RED）**
+- [x] **Step 2: 写失败测试（RED）**
   - 在服务认证单测新增：
     - `ScopedTokenRegistry.IssueAuthenticateAndRevoke`（签发 L0/L1 Token、验证恒定时间鉴权通过、`listTokens()` 不含明文、吊销后即刻拒接）；
     - `HttpFacesAuth.L0AndL1TokensForbiddenOnAdminEndpoints`（带有效 L0 或 L1 Token 请求 `PUT /api/v1/settings` 与 `DELETE /api/v1/persons/u1` 返回 `403` JSON 错误体）；
     - `HttpFacesAuth.WsAssistantExemptFromAdminBearerToken`（配置全局 Admin Token 时，未带 HTTP Bearer 的 `/ws/assistant` 升级请求进入 WS 握手处理器而非直接被外层 HTTP 鉴权截断，但普通 `/api/v1/settings` 仍返 `401`）。
-- [ ] **Step 3: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 运行测试确认变红（FAIL）**
   - WSL（先净化 PATH）或 VS2022 Release 构建并运行 `ctest -R 'service_unit_tests|win_unit_tests' --output-on-failure` 与 `node --test tests/scripts/security-policy-audit.test.js`，观察上述新用例编译/断言失败。
-- [ ] **Step 4: 最小实现 `ScopedTokenRegistry` 与 `EndpointRegistry::dispatch` 作用域拦截**
+- [x] **Step 4: 最小实现 `ScopedTokenRegistry` 与 `EndpointRegistry::dispatch` 作用域拦截**
   - Token 存储仅保存 SHA-256 摘要（或 DPAPI/0600 保护哈希），校验采用恒定时间比较；`HttpFacesServer` 将未认证返回 `401`、已认证但权限不足返回 `403`；Admin Token 放行 `Admin`/`L0Read`/`L1Write`，L0 仅放行 `L0Read`，L1 仅放行 `L1Write`；`WsPskOnly` 交由 WS 握手层强制鉴权。
+
+> **2026-12-17 完成记录（A1-1）**：**先规格后代码**——`docs/security/auth-model.md` 新增 §9（Admin / L0Read / L1Write 三级作用域、403 矩阵、`/ws/assistant` 豁免外层 Admin Bearer 改走 PSK 双向认证），`tests/scripts/security-policy-audit.test.js` 新增锚点回归（`node --test` 6/6 通过）。**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/ScopedTokenRegistry.h` 无法打开」。**实现**：新增 `ScopedTokenRegistry.h/.cpp`（只存 SHA-256 摘要、恒定时间比较、禁止签发 Admin/WsPskOnly、吊销即时生效、`saveAtomic`/`load` 原子持久化、Linux `0600`；`randomBytes` 复用 `WinCrypto`）；`EndpointDef::requiredScope` 默认 `AuthScope::Admin`、`EndpointContext::callerScope`、`EndpointRegistry::dispatch` 作用域拦截返回 `403 forbidden`；`HttpFacesServer` 增加 `authorizeRequest`（Admin 环境变量 / L0-L1 注册表 / 匿名 / WsPskOnly）、`setScopedTokenRegistry` 与 `setWsAssistantHandler`，`/ws/assistant` 在 Host/CSRF 校验后进入握手处理器（未安装返回 503 `ws_assistant_unavailable`），不落回静态文件；`windows.cmake`（`win_local_service` 与 `win_unit_tests`）与 `linux.cmake` 源清单加入 `ScopedTokenRegistry.cpp`。**GREEN 实测**：`win_unit_tests --gtest_filter="ScopedTokenRegistry.*:HttpFacesAuth.*"` **29/29 通过**（含 3 条新用例）；完整 gtest **76 通过 / 7 跳过**；自定义 bool 套件仅既有负载敏感 flake `pipeline_stale_command_does_not_run_after_reload_wait` 失败（与本卡改动无可达路径，CI #523 上该套件通过）；MSBuild 单独构建 `core_unit_tests` 通过；`node --test tests/scripts/security-policy-audit.test.js` **6/6**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0（2 条既有 low 时效提示）。**Allowlist 偏差 2**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）与 `src/service/src/JsonEndpointHandlers.cpp`（把 `/api/v1/health`、`/api/v1/acceleration` 显式标注 `AuthScope::Anonymous`）。
 - [ ] **Step 5: 验证全绿（PASS）与提交草案**
   - 重跑服务单测、`node --test tests/scripts/security-policy-audit.test.js`、`python3 scripts/check-raii-violations.py`、`python3 scripts/check-layer-deps.py`，全部 PASS 后输出提交草案 `feat(service,security): 重冻结认证模型并新增 L0/L1 作用域 Token 注册表`。
 

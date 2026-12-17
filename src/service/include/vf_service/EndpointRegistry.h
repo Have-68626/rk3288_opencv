@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vf_service/HttpFacesServer.h"
+#include "vf_service/ScopedTokenRegistry.h"
 
 #include <functional>
 #include <string>
@@ -18,6 +19,9 @@ struct EndpointContext {
     int port = 0;  // 服务器监听端口（health 端点使用）
     // M4-3a：参数化路径（如 /api/v1/persons/{id}）捕获值；已 URL 解码并通过 ID 校验。
     std::string pathParam;
+    // A1-1：调用方经认证得到的作用域（auth-model.md §9）。默认 AuthScope::Admin
+    // 保持认证关闭的兼容模式与直接 dispatch 的既有语义。
+    AuthScope callerScope = AuthScope::Admin;
 };
 
 /// 路由定义：method/path + handler
@@ -25,6 +29,8 @@ struct EndpointDef {
     const char* method;   // "GET", "POST", "PUT", "*" (any)
     const char* path;
     std::function<HttpFacesServer::HttpResponse(const HttpFacesServer::HttpRequest&, EndpointContext&)> handler;
+    // A1-1：端点所需最小作用域，默认 Admin；匿名白名单端点显式标 Anonymous。
+    AuthScope requiredScope = AuthScope::Admin;
 };
 
 /// 路由注册表：替代 HttpFacesServer 中 kRoutes + handleApi 的原始 if-else 模式

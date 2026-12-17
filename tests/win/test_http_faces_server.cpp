@@ -2,6 +2,8 @@
 #include "vf_service/HttpFacesServer.h"
 #include "vf_service/WinConfig.h"
 #include "vf_service/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
+#include "vf_service/ScopedTokenRegistry.h"
+#include "vf_service/EndpointRegistry.h"
 
 #if defined(RK_SKIP_OPENCV) && RK_SKIP_OPENCV
 // core_unit_tests 以 RK_SKIP_OPENCV=1 构建且不提供 opencv2/objdetect.hpp。
@@ -23,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -462,6 +465,27 @@ RawHttpResult runHttpRequest(const wchar_t* tokenValue, const std::string& reque
         return RawHttpResult{};
     }
     RawHttpResult r = rawHttpExchange(port, request, headersOnly);
+    server.stop();
+    return r;
+}
+
+// A1-1：与 runHttpRequest 同法，但在 start 之前允许调用方装配服务端（作用域 Token 注册表、
+// WS 握手处理器等），用于验证 L0/L1 403 与 /ws/assistant 豁免。
+RawHttpResult runHttpRequestWithSetup(const wchar_t* tokenValue, const std::string& request,
+                                      vf_service::WinJsonConfigStore* store,
+                                      const std::function<void(vf_service::HttpFacesServer&)>& configure) {
+    AuthEnvGuard tokenGuard(L"RK_WCFR_HTTP_AUTH_TOKEN", tokenValue);
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        return RawHttpResult{};
+    }
+    const int port = findFreePort();
+    vf_service::HttpFacesServer server;
+    if (configure) configure(server);
+    if (port == 0 || !server.start(nullptr, nullptr, port, store)) {
+        return RawHttpResult{};
+    }
+    RawHttpResult r = rawHttpExchange(port, request, false);
     server.stop();
     return r;
 }
@@ -1290,6 +1314,130 @@ TEST(HttpFacesAuth, CrossSiteWriteRejectedWithoutAuthToken) {
     ASSERT_TRUE(r.connected);
     EXPECT_EQ(r.status, 403) << r.response;
     EXPECT_NE(r.response.find("\"cross_site_forbidden\""), std::string::npos) << r.response;
+}
+
+// ── A1-1：多级作用域 Token 注册表与 /ws/assistant 边界（auth-model.md §9）────
+
+// 注册表只保存 SHA-256 摘要（落盘不含明文）、恒定时间鉴权、吊销即时生效、saveAtomic/load 往返。
+TEST(ScopedTokenRegistry, IssueAuthenticateAndRevoke) {
+    const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" / L"scoped_registry";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base, ec);
+    const auto storePath = base / "tokens.conf";
+
+    vf_service::ScopedTokenRegistry registry(storePath);
+    std::string token;
+    std::string tokenId;
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L0Read, "consumer-l0", token, tokenId));
+    EXPECT_FALSE(token.empty());
+    EXPECT_FALSE(tokenId.empty());
+
+    vf_service::AuthScope matched = vf_service::AuthScope::Anonymous;
+    std::string label;
+    ASSERT_TRUE(registry.authenticate(token, matched, label));
+    EXPECT_EQ(matched, vf_service::AuthScope::L0Read);
+    EXPECT_EQ(label, "consumer-l0");
+
+    // listTokens 只返回元数据，不返回明文。
+    const auto list = registry.listTokens();
+    ASSERT_EQ(list.size(), 1u);
+    EXPECT_EQ(list[0].tokenId, tokenId);
+    EXPECT_EQ(list[0].scope, vf_service::AuthScope::L0Read);
+    EXPECT_EQ(list[0].label, "consumer-l0");
+    EXPECT_FALSE(list[0].revoked);
+
+    // 落盘文件不得出现明文 token；load 后仍可鉴权。
+    ASSERT_TRUE(registry.saveAtomic());
+    {
+        std::ifstream in(storePath, std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        EXPECT_EQ(ss.str().find(token), std::string::npos);
+    }
+    vf_service::ScopedTokenRegistry reloaded(storePath);
+    ASSERT_TRUE(reloaded.load());
+    ASSERT_TRUE(reloaded.authenticate(token, matched, label));
+    EXPECT_EQ(matched, vf_service::AuthScope::L0Read);
+
+    // 吊销立即生效并持久化。
+    ASSERT_TRUE(registry.revokeToken(tokenId));
+    EXPECT_FALSE(registry.authenticate(token, matched, label));
+    ASSERT_TRUE(registry.saveAtomic());
+    vf_service::ScopedTokenRegistry afterRevoke(storePath);
+    ASSERT_TRUE(afterRevoke.load());
+    EXPECT_FALSE(afterRevoke.authenticate(token, matched, label));
+
+    // 错误 token 与非法作用域签发均拒绝。
+    EXPECT_FALSE(registry.authenticate("not-a-valid-token", matched, label));
+    std::string badToken, badId;
+    EXPECT_FALSE(registry.issueToken(vf_service::AuthScope::Admin, "bad-scope", badToken, badId));
+}
+
+// L0/L1 Token 访问既有管理端点（PUT settings / DELETE persons）必须 403（先 401 后 403）。
+TEST(HttpFacesAuth, L0AndL1TokensForbiddenOnAdminEndpoints) {
+    auto store = makeAuthConfigStore(L"scoped_forbidden");
+    const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" / L"scoped_http";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base, ec);
+    vf_service::ScopedTokenRegistry registry(base / "tokens.conf");
+    std::string l0Token, l0Id, l1Token, l1Id;
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L0Read, "consumer-l0", l0Token, l0Id));
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L1Write, "consumer-l1", l1Token, l1Id));
+    const auto configure = [&registry](vf_service::HttpFacesServer& server) {
+        server.setScopedTokenRegistry(&registry);
+    };
+
+    for (const std::string& token : {l0Token, l1Token}) {
+        const std::string body = "{\"http\":{\"port\":8090}}";
+        const std::string put = "PUT /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                "Authorization: Bearer " + token + "\r\n"
+                                "Content-Type: application/json\r\nContent-Length: " +
+                                std::to_string(body.size()) + "\r\n\r\n" + body;
+        const auto r = runHttpRequestWithSetup(L"test-secret-token", put, store.get(), configure);
+        ASSERT_TRUE(r.connected);
+        EXPECT_EQ(r.status, 403) << r.response;
+        EXPECT_NE(r.response.find("\"forbidden\""), std::string::npos) << r.response;
+
+        const std::string del = "DELETE /api/v1/persons/u1 HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                "Authorization: Bearer " + token + "\r\nContent-Length: 0\r\n\r\n";
+        const auto d = runHttpRequestWithSetup(L"test-secret-token", del, store.get(), configure);
+        ASSERT_TRUE(d.connected);
+        EXPECT_EQ(d.status, 403) << d.response;
+        EXPECT_NE(d.response.find("\"forbidden\""), std::string::npos) << d.response;
+    }
+}
+
+// 配置全局 Admin Token 时，/ws/assistant 升级请求不带 HTTP Bearer 仍进入 WS 握手处理器；
+// 对照普通管理端点依然 401（不因该豁免被放宽）。
+TEST(HttpFacesAuth, WsAssistantExemptFromAdminBearerToken) {
+    bool handlerInvoked = false;
+    const std::string upgrade = "GET /ws/assistant HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                "Sec-WebSocket-Version: 13\r\n\r\n";
+    const auto ws = runHttpRequestWithSetup(L"test-secret-token", upgrade, nullptr,
+        [&handlerInvoked](vf_service::HttpFacesServer& server) {
+            server.setWsAssistantHandler([&handlerInvoked](const vf_service::HttpFacesServer::HttpRequest&) {
+                handlerInvoked = true;
+                vf_service::HttpFacesServer::HttpResponse resp;
+                resp.status = 200;
+                resp.reason = "OK";
+                resp.contentType = "text/plain";
+                resp.body = "ws-handshake-stub";
+                return resp;
+            });
+        });
+    ASSERT_TRUE(ws.connected);
+    EXPECT_TRUE(handlerInvoked);
+    EXPECT_EQ(ws.status, 200) << ws.response;
+    EXPECT_NE(ws.response.find("ws-handshake-stub"), std::string::npos) << ws.response;
+
+    const auto control = runHttpRequest(L"test-secret-token",
+        "GET /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", nullptr);
+    ASSERT_TRUE(control.connected);
+    EXPECT_EQ(control.status, 401) << control.response;
 }
 
 // ── S-SEC-B09-005：流会话配额（FPS 预算 / 字节配额 / 会话超时）────────────────────

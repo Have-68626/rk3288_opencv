@@ -570,8 +570,8 @@ HttpResp handleGetFaces(const HttpReq&, EndpointContext& ctx) {
 
 void registerAllHttpApi(EndpointRegistry& reg) {
     // 基础端点
-    reg.add({"GET",  "/api/v1/health",             handleGetHealth});
-    reg.add({"GET",  "/api/v1/acceleration",       handleGetAcceleration});
+    reg.add({"GET",  "/api/v1/health",             handleGetHealth, AuthScope::Anonymous});
+    reg.add({"GET",  "/api/v1/acceleration",       handleGetAcceleration, AuthScope::Anonymous});
     reg.add({"GET",  "/api/v1/openapi",            handleGetOpenApi});
     reg.add({"GET",  "/openapi.json",              handleGetOpenApi});
 
