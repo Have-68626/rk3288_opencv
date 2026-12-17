@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- A4-2：桌面助手 3A 开机自启锁屏（仅总开关开启且无逃生标记时生效）。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Hardware features set to optional for compatibility -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -58,6 +60,41 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="camera|dataSync" />
+
+        <!-- A4-2：桌面助手高控设备锁（Device Owner + Lock Task + 无障碍防逃逸 + 开机自启锁屏）。 -->
+        <receiver
+            android:name=".assistant.lock.AssistantDeviceAdminReceiver"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/assistant_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".assistant.lock.AssistantBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".assistant.lock.AssistantLockAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true"
+            android:label="桌面助手防逃逸">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/assistant_accessibility_config" />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

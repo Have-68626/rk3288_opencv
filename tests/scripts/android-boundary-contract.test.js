@@ -38,3 +38,34 @@ test('后台相机采集声明 FOREGROUND_SERVICE_CAMERA 且服务为 camera 型
   assert.match(service, /android:foregroundServiceType="camera\|dataSync"/,
     'CameraForegroundService 必须同时声明 camera 与 dataSync 类型');
 });
+
+// A4-2：桌面助手高控设备锁（Device Owner + Lock Task + 无障碍防逃逸 + 3A 开机自启）。
+test('助手设备锁声明开机自启权限与 DeviceAdminReceiver/AccessibilityService 且禁止 QUERY_ALL_PACKAGES', () => {
+  const manifest = read('app/src/main/AndroidManifest.xml');
+  assert.match(manifest,
+    /<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"/);
+  assert.doesNotMatch(manifest, /android\.permission\.QUERY_ALL_PACKAGES/);
+
+  const receivers = [...manifest.matchAll(/<receiver\b[\s\S]*?\/>/g)].map(m => m[0]);
+  const admin = receivers.find(n => n.includes('android:name=".assistant.lock.AssistantDeviceAdminReceiver"'));
+  assert.ok(admin, 'Manifest 必须声明 AssistantDeviceAdminReceiver');
+  assert.match(admin, /android:permission="android\.permission\.BIND_DEVICE_ADMIN"/);
+  assert.match(manifest, /android\.app\.action\.DEVICE_ADMIN_ENABLED/);
+  assert.match(manifest, /android:name="android\.app\.device_admin"[\s\S]*?android:resource="@xml\/assistant_device_admin"/);
+  const adminXml = read('app/src/main/res/xml/assistant_device_admin.xml');
+  assert.match(adminXml, /<device-admin\b/);
+
+  const boot = receivers.find(n => n.includes('android:name=".assistant.lock.AssistantBootReceiver"'));
+  assert.ok(boot, 'Manifest 必须声明 AssistantBootReceiver');
+  assert.match(manifest, /android\.intent\.action\.BOOT_COMPLETED/);
+
+  const services = [...manifest.matchAll(/<service\b[\s\S]*?\/>/g)].map(m => m[0]);
+  const a11y = services.find(n => n.includes('android:name=".assistant.lock.AssistantLockAccessibilityService"'));
+  assert.ok(a11y, 'Manifest 必须声明 AssistantLockAccessibilityService');
+  assert.match(a11y, /android:permission="android\.permission\.BIND_ACCESSIBILITY_SERVICE"/);
+  assert.match(manifest, /android\.accessibilityservice\.AccessibilityService/);
+  assert.match(manifest, /android:name="android\.accessibilityservice"[\s\S]*?android:resource="@xml\/assistant_accessibility_config"/);
+  const a11yXml = read('app/src/main/res/xml/assistant_accessibility_config.xml');
+  assert.match(a11yXml, /<accessibility-service\b/);
+  assert.match(a11yXml, /android:accessibilityEventTypes="typeWindowStateChanged"/);
+});
