@@ -243,13 +243,15 @@ flowchart TD
   - `class WeatherFetcher`：构造注入可替换 `HttpGetFn`、`fetchOnce(lat, lon, cityLabel, cardOut, errOut)`、`monotonicAgeSec()`（网络失败保留最近缓存并正确累计单调老化秒数）
   - `class HolidayTableLoader`：`loadFromFile(path, errOut)`、`evaluateDate(int year, int month, int day)`（返回 `dayTag: workday|holiday|adjusted_workday`、`nextHolidayName`、`daysUntilNext`、`tableExpired: bool`）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `WeatherFetcherParsesOpenMeteoAndRetainsStaleCacheOnFailure`（使用 mock JSON 响应，验证零联网测试确定性通过，且二次失败后保留旧缓存并单调递增老化秒数）
   - `HolidayTableEvaluatesAdjustedWorkdayAndFlagsExpiredYear`（覆盖法定节假日、调休补班日、倒计时天数，以及跨入未配置年份时 `tableExpired == true` 不盲猜调休）
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现天气适配器与节假日表加载器**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现天气适配器与节假日表加载器**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(service): 新增 Open-Meteo 天气抓取适配器与年度节假日调休加载器`。
+
+> **2026-12-17 完成记录（A2-2）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/WeatherFetcher.h` 无法打开」。**实现**：新增 `WeatherFetcher.h/.cpp`——默认 `HttpGetFn` 走 WinHTTP（Windows `WinHttpHandleGuard` RAII）/ libcurl（Linux `CurlEasyGuard` RAII）10 秒超时、1 MiB 响应上限、仅 2xx 成功；`buildForecastUrl` 生成 Open-Meteo `current` + `hourly=precipitation_probability` 查询；`fetchOnce(lat, lon, cityLabel, cardOut, errOut)` 解析 `current.temperature_2m` 等字段（`precipitation_probability` 缺省回退 `hourly[0]`），天气码映射中文描述，生成 `FeedCardEnvelope`（`cardId=weather:<city>`、`cardType=weather`、`source=builtin.weather`、`visibility=public_lockscreen`、`priority=50`、`ttlSec=900`、`docRev` 每次成功递增、`issuedUtcMs` 为显示数据、`payloadJson` 为结构化 JSON）；失败保留最近成功缓存，`monotonicAgeSec()` 基于 `std::chrono::steady_clock` 单调累计（无缓存返回 -1，可用 `setMonotonicClockForTesting` 注入），另提供 `getCachedCard`。新增 `HolidayTableLoader.h/.cpp`——`loadFromFile(path, errOut)` 解析版本 1 JSON（`years."YYYY".holidays[{name,start,end}]` 与 `adjusted_workdays[{date,name}]`，严格校验日期与年份归属）；`evaluateDate(year,month,day)` 纯公历天数运算（`daysFromCivil`，零墙钟/时区）：调休补班优先 → 节假日区间 → 普通工作日，返回 `dayTag`、`dayName`、`nextHolidayName`、`daysUntilNext`（全表中年份 ≥ 当日且起始日 ≥ 当日的最近节假日），未配置年份返回 `tableExpired=true` 且 `nextHolidayName` 空、`daysUntilNext=-1`；另提供 `hasYear`/`coveredYears`。`config/holidays_sample.json` 新增 2026 年度样例表（含节假日与调休补班，标注为样例需按年核对）。`windows.cmake`（`win_local_service`、`win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 加入两个实现文件。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantFeeds.*"` **2/2 通过**（含 `RK_TEST_SOURCE_ROOT` 下样例表加载断言；同次自定义 bool 套件 157/157）；`win_local_service` 构建通过；WSL GCC 13.3 + libcurl 手工编译同一测试 **2/2 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
