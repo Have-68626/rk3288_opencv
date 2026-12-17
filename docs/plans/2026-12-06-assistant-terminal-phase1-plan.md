@@ -355,14 +355,16 @@ flowchart TD
   - `AssistantAeadCodec`（JCE `AES/GCM/NoPadding` + `HmacSHA256` + HKDF + 严格单调 64 位帧序号防重放，与 C++ `AssistantAeadSession` 字节级互通）
   - `NodeSyncCoordinator`：`start()`、`stop()`、`publishLocalTodoChange(todo)`、`getSyncState()`（笔记本 15s 单调心跳超时 → 自动 P2P 连对端 `.2`↔`.3` 仅同步待办与锚点中继；对端发来的 PIN/策略变更帧一律拒绝；笔记本恢复后切回并双向补差）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantAeadCodecTest`：`decryptsCppReferenceVectorExactMatch`、`rejectsReplayedOrOutOfOrderSeq`、`rejectsTamperedCiphertext`
   - `NodeSyncCoordinatorTest`：`failoverToPeerSyncsTodoAndRelaysAnchorWhenLaptopOffline`、`rejectsPinAndPolicyMutationFromPeerNode`、`reconnectsLaptopAndOverwritesPeerAnchor`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 最小实现纯 Java RFC 6455 客户端/嵌入式服务端（或极简无重依赖库）与故障转移状态机**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 最小实现纯 Java RFC 6455 客户端/嵌入式服务端（或极简无重依赖库）与故障转移状态机**
   - 嵌入式服务端只绑定配置的内网地址/端口，单帧硬上限 `1 MiB`，零壁钟依赖。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(android): 新增无墙钟加密双向 WS 客户端/服务端与双机离线同步`。
+
+> **2026-12-17 完成记录（A3-2）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.sync.*"` 编译失败（88 个错误，`AssistantAeadCodec`/`AssistantWsProtocol`/`AssistantWsClient`/`AssistantEmbeddedWsServer`/`NodeSyncCoordinator` 不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/sync/` 新增 5 个纯 Java 类（零 Android framework 依赖，兼容 API 21）——`AssistantAeadCodec`（JCE `HmacSHA256` + RFC 5869 HKDF + `AES/GCM/NoPadding`；`deriveAssistantSessionKeys` salt=`client_nonce||server_nonce`、info 串与 C++ A1-2 完全一致；`Session` 首帧 seq=1、`nonce=prefix4||be64(seq)`、`AAD=direction|pairId|seq`、`frame=ciphertext||tag(16)`、严格单调 `seq > lastRxSeq`、重放/乱序/篡改/错 AAD 抛 `AeadException` 且不推进接收序号）；`AssistantWsProtocol`（纯 Java RFC 6455 帧编解码：客户端掩码/服务端非掩码、126/127 扩展长度、控制帧约束、1 MiB 单帧硬上限、自实现 Base64/Hex、`computeAcceptKey`、`srv|`/`cli|` MAC 计算、握手 JSON 构造与提取、`be64(seq)||frame` 业务帧编解码；方向 `c2s`/`s2c`、nonce 前缀 `00000001`/`00000002`、`pairId=serverId+"-"+clientId` 与 C++ A1-3 完全一致）；`AssistantWsClient`（发起升级请求携带 `node_id`/`client_nonce`、校验 101 `Sec-WebSocket-Accept`、校验 `server_mac`、回发 `client_mac`、接收 `handshake_ok.server_utc_ms`、读线程解密回调业务 JSON、Ping/Pong/Close 处理）；`AssistantEmbeddedWsServer`（严格绑定配置的 `bindHost:port`，握手挑战/校验/`handshake_ok`，会话循环要求客户端帧带掩码，解密失败/协议错误关闭连接，`sendEncryptedToNode`、`ConnectionListener`、`disconnectClient`）；`NodeSyncCoordinator`（`start`/`stop`/`tick`/`publishLocalTodoChange`/`getSyncState`：优先笔记本长连，笔记本离线或 15 秒单调心跳超时（`HEARTBEAT_TIMEOUT_MS=15000`，基于注入 `ElapsedRealtimeClock`）自动故障转移至对端 P2P；连接建立即发送本地待办快照 `todo_upsert` 与 `anchor_relay`，接收方经 `AssistantLocalStore.mergeRemote` 与 `AssistantTodoMergeEngine` 合并；P2P 链路收到 `pin_update`/`policy_update` 一律拒绝并记录安全告警 `rejected_<type>_from_<node>`，不更新控制状态；笔记本恢复后切回、关闭 P2P 链路、以 `server_utc_ms` 覆盖邻机锚点并双向补差）。**GREEN 实测**：`--tests "com.example.rk3288_opencv.assistant.sync.*"` **7/7 通过**（`AssistantAeadCodecTest` 3 条：Java 加密结果与 C++ 固定向量 `93286a94…5dd1d030` 逐字节一致、Java 解密 C++ 固定向量明文一致；`NodeSyncCoordinatorTest` 4 条含卡外补充 `laptopHeartbeatTimeoutIsMeasuredOnMonotonicClock`）；全量 `:app:testDebugUnitTest` **443/443 通过**（44 个 testsuite，0 失败/0 跳过）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
