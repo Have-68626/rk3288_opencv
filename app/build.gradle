@@ -339,6 +339,9 @@ dependencies {
     // M4-5：CameraForegroundService 的自定义 LifecycleOwner 使用 LifecycleRegistry。
     implementation 'androidx.lifecycle:lifecycle-runtime:2.6.1'
 
+    // A3-3：传统电子黄历（MIT，纯 Java 零传递依赖，兼容 API 21）
+    implementation 'cn.6tail:tyme4j:1.5.5'
+
     testImplementation 'junit:junit:4.13.2'
 
     // ⚠️ FFmpegKit AAR（可选，仅 RTMP 推流需要）

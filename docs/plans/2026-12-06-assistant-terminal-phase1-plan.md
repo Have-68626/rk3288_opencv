@@ -382,13 +382,15 @@ flowchart TD
   - `TraditionalAlmanacProvider.compute(MonotonicClockAnchor)`（严禁调用 `new Date()` 或 `Calendar.getInstance()` 读墙钟；无有效锚点时返回 `calibrationRequired = true`）
   - `FeedCardViewModel.buildLockedCards()` / `buildUnlockedCards()`（严格按 `visibility` 过滤，未知 `card_type` 退化为通用标题/摘要/键值卡片）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `TraditionalAlmanacProviderTest`：`computesCompleteTraditionalFieldsForKnownDate`（断言农历、干支、宜忌、十二时辰吉凶、冲煞、吉神方位、彭祖百忌全非空且准确）、`returnsCalibrationRequiredWhenAnchorUncalibrated`
   - `FeedCardViewModelTest`：`lockedModeHidesPrivateTodoAndPrivateL1Cards`、`unknownCardTypeRendersGenericFallbackCard`、`weatherFreshnessUsesMonotonicElapsedOnly`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 接入 MIT `cn.6tail:tyme4j`（若 API 25 脱糖受阻则用 `cn.6tail:lunar`）并实现 Provider 与 ViewModel，同步登记供应链账本**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 接入 MIT `cn.6tail:tyme4j`（若 API 25 脱糖受阻则用 `cn.6tail:lunar`）并实现 Provider 与 ViewModel，同步登记供应链账本**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 确认 `:app:testDebugUnitTest` 与 `checkApkFaceModels` 均 PASS；输出提交草案 `feat(android): 接入 MIT 传统黄历库并实现 4 类基础卡片与通用信封视图模型`。
+
+> **2026-12-18 完成记录（A3-3）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.feed.*"` 编译失败（41 个错误，`TraditionalAlmanacProvider` / `FeedCardViewModel` 等不存在）。**依赖接入**：`app/build.gradle` 新增 `implementation 'cn.6tail:tyme4j:1.5.5'`（MIT，纯 Java 零传递依赖，兼容 API 21，未改动既有 OpenCV/ncnn/ABI 配置）；`docs/security/supply-chain-ledger.md` 登记 tyme4j 行（来源 Maven Central、版本 1.5.5、MIT、jar SHA-256 `422f54cfc23ed5a0383124c7cc9ab3b4265972e9e55bedb7bb76d05ce3032f83`、发布渠道与本地状态），并将既有 MiniFASNet 候选行的摘要状态 `[未入库]` 订正为账本测试允许的 `[未随附]`（修复该行长期未过 `supply-chain-ledger.test.js` 的既有问题）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/feed/` 新增 4 个类——`TraditionalAlmanacSnapshot`（规格 §7.1 全字段：`solarDate`、`lunarDate`、`ganZhiYear/Month/Day/Hour`、`zodiac`、`solarTerm`、`recommends`、`avoids`、`twelveHourFortune`、`chongSha`、`auspiciousDirections`、`dutyStar`、`twentyEightStar`（含吉凶扩展）、`fetalGod`、`pengZuTaboo`、`calibrationRequired`）；`TraditionalAlmanacProvider.compute(anchor)`（零墙钟：显示 UTC 毫秒经纯公历 `civilFromDays` 换算为年月日时，再经 tyme4j `SolarTime` / `LunarHour` / `SixtyCycleHour` / `SixtyCycleDay` 计算；2026-02-17T12:00:00Z 实测 `2026-02-17` / `农历丙午年正月初一` / 丙午 庚寅 壬戌 丙午 / 马 / 立春 / 宜 祭祀、破土 / 忌 嫁娶、入宅 / 十二时辰 `子时 凶(天牢/黑道)`…`午时 凶(天刑/黑道)`…`亥时 吉(玉堂/黄道)` / `冲龙煞北` / 喜神南、福神西北、财神南、贵神（阳贵）东 / 值星 成 / 二十八宿 室(吉) / 胎神 `仓库栖 外东南` / 彭祖百忌 `壬不泱水更难提防 戌不吃犬作怪上床`；源码不含 `new Date(`、`Calendar.getInstance`、`System.currentTimeMillis`；锚点未校准返回 `calibrationRequired=true` 且各列表为空）；`AssistantFeedCard`（通用卡片信封字段）；`FeedCardViewModel`（`buildLockedCards()` 严格仅保留 `public_lockscreen`，隐藏私有待办与私有 L1 卡片；`buildUnlockedCards()` 含全部卡片与未删除待办；未知 `card_type` 退化为通用标题/摘要/键值卡片 `genericFallback=true`；天气新鲜度仅用注入 `ElapsedRealtimeClock` 与接收时刻单调差，`issuedUtcMs` 墙钟字段不参与判断，超 `ttlSec` 标记 `freshnessStale` 并输出「数据过期（更新于 X 分钟前）」；另含黄历卡片与待办卡片构建）。**GREEN 实测**：`--tests "com.example.rk3288_opencv.assistant.feed.*"` **5/5 通过**（`TraditionalAlmanacProviderTest` 2 条 + `FeedCardViewModelTest` 3 条）；全量 `:app:testDebugUnitTest` **448/448 通过**（46 个 testsuite，0 失败/0 跳过）；`:app:checkApkFaceModels` **PASS**（APK 内无 `assets/face_models` 条目）；`node --test tests/scripts/supply-chain-ledger.test.js` **8/8 通过**；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
