@@ -215,16 +215,18 @@ flowchart TD
   - `struct LockPolicyConfig { std::vector<std::string> authorizedUserIds; std::vector<std::string> publicLockCardTypes; std::vector<std::string> mirrorWhitelistPackages; int autoLockIdleSec; double faceLockThreshold; };`
   - `class AssistantStore`：`upsertLocalTodo(...)`、`mergeRemoteTodo(remote, baseRev, conflictCopyOut)`（固定节点序 `laptop > node_a > node_b`，冲突克隆带 `[冲突副本] ` 前缀新条目）、`upsertCard(...)`、`listCards(includePrivate)`、`setRegularPin(env)`、`setEmergencyPin(env)`、`getPolicy()`、`setPolicy(...)`、`saveAtomic()` / `load()`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `MergeFastForwardUpdatesWithoutConflictCopy`
   - `ConcurrentConflictFollowsDeterministicNodeOrderAndCreatesConflictCopy`（`node_a` 与 `node_b` 同 `baseRev=3` 改同一 `todo_id`，`node_a` 胜出留原 ID 且 `docRev=5`，`node_b` 内容落入 `[冲突副本] ` 新条目；`laptop` vs `node_a` 时 `laptop` 胜出）
   - `UnknownCardTypePreservedAcrossAtomicReload`
   - `PinEnvelopesPersistWithoutPlaintextAndRejectVersionDowngrade`
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 `AssistantStore`**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现 `AssistantStore`**
   - 原子写盘沿用“写 `.tmp` → flush → rename 替换”模式；锁屏默认 `publicLockCardTypes = {"weather", "holiday", "almanac"}`，`mirrorWhitelistPackages = {"ph.spacedesk.beta"}`（可配），`autoLockIdleSec = 300`。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(service): 新增待办逻辑版本冲突副本合并引擎与助手持久化存储`。
+
+> **2026-12-17 完成记录（A2-1）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/AssistantStore.h` 无法打开」。**实现**：新增 `AssistantStore.h/.cpp`——`TodoItem`/`FeedCardEnvelope`/`LockPolicyConfig` 与 `AssistantStore`（`upsertLocalTodo` 本地编辑 docRev 单调加一、空 todoId 生成 UUID；`mergeRemoteTodo(remote, baseRev, conflictCopyOut)`：未知 todoId 直接插入、`baseRev == local.docRev && remote.docRev > local.docRev` 无冲突快进、陈旧/base 快照不覆盖、并行分叉按固定节点序 `laptop > node_a > node_b` 选胜方且 `docRev = max + 1`、败方克隆为新 UUID 带 `[冲突副本] ` 前缀且 `isConflictCopy=true`；`upsertCard`/`listCards(includePrivate)` 原样保留未知 card_type，未知可见性按私有处理；`setRegularPin`/`setEmergencyPin` 校验 KDF 与 210,000 轮硬底线并拒绝版本降级且不落明文 PIN，`getRegularPin`/`getEmergencyPin`；`getPolicy`/`setPolicy` 默认公开卡片类型 `{"weather","holiday","almanac"}`、投屏白名单 `{"ph.spacedesk.beta"}`、`autoLockIdleSec=300`；`saveAtomic`/`load` 以 `JsonLite` 序列化为单一带版本号 JSON，写 `.tmp` → flush → `restrictFileOwnerOnly` → `replaceFileWriteThrough` 原子替换）。`windows.cmake`（`win_local_service` 与 `win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 加入 `AssistantStore.cpp`。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantStore.*"` **4/4 通过**（含自定义 bool 套件 157/157）；`win_local_service` 构建通过；WSL GCC 13.3 + OpenSSL 3.0.13 手工编译同一测试 **4/4 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 

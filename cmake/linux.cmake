@@ -63,6 +63,7 @@ add_executable(linux_local_service
     "src/service/src/EndpointRegistry.cpp"
     "src/service/src/ScopedTokenRegistry.cpp"
     "src/service/src/AssistantCrypto.cpp"
+    "src/service/src/AssistantStore.cpp"
     "src/service/src/WebSocketCodec.cpp"
     "src/service/src/AssistantWsHandshake.cpp"
     "src/service/src/AssistantWsHub.cpp"
