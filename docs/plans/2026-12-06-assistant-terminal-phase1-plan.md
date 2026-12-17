@@ -330,14 +330,16 @@ flowchart TD
   - `MonotonicClockAnchor`：`updateFromLaptop(utcMs)`、`updateFromPeer(utcMs)`（仅当当前非 `LAPTOP` 有效锚点时采纳）、`currentDisplayUtcMs()`、`getSource()`（`LAPTOP` / `PEER_ESTIMATED` / `UNCALIBRATED`）、`hasValidCalendarDate()`
   - `AssistantTodoMergeEngine.merge(local, remote, baseRev, localNodeId)`（与 C++ `Task A2-1` 完全一致的 `laptop > node_a > node_b` + `[冲突副本] ` 语义）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `MonotonicClockAnchorTest`：`anchorIgnoresSystemWallClockRewindTo2017`、`peerAnchorDoesNotOverwriteLaptopAnchor`、`laptopAnchorOverwritesPeerAnchor`、`uncalibratedReturnsFalseForCalendarDate`
   - `AssistantTodoMergeEngineTest`：与 `Task A2-1` 同一组冲突向量逐字对齐
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
   - `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.*"`
-- [ ] **Step 3: 最小实现上述 Java 类**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 3: 最小实现上述 Java 类**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(android): 新增助手隔离开关、单调时钟锚点与待办冲突合并内核`。
+
+> **2026-12-17 完成记录（A3-1）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.*"` 编译失败（50 个错误，`MonotonicClockAnchor`/`AssistantTodoMergeEngine` 等 package 不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/` 新增 6 个类——`ElapsedRealtimeClock`（函数式接口 `elapsedRealtimeMs()`，生产 `system()` 委托 `SystemClock.elapsedRealtime()`）；`MonotonicClockAnchor`（`Source{LAPTOP,PEER_ESTIMATED,UNCALIBRATED}`，`updateFromLaptop` 总覆盖、`updateFromPeer` 仅在无有效 LAPTOP 锚点时采纳、`currentDisplayUtcMs = anchorUtc + clamp(elapsedDelta)`、`hasValidCalendarDate` 要求已校准且不早于 2000-01-01；不引用任何系统墙钟 API）；`AssistantTodoItem`（与 C++ A2-1 字段对齐 + `copy()`）；`AssistantTodoMergeEngine.merge(local, remote, baseRev, localNodeId)`（快进 / 陈旧不覆盖 / 幂等重放 / `laptop > node_a > node_b` 并行冲突、胜方 `docRev = max+1`、败方新 UUID 克隆带 `[冲突副本] ` 前缀且 `isConflictCopy=true`、`docRev=1`）；`AssistantLocalStore`（待办单一文件 `VF_ASSISTANT_STORE_V1` 文本格式、`.tmp` → `fsync` → 重命名原子替换、`upsertLocal` 逻辑版本递增、`mergeRemote` 落内存并由 `save()` 落盘、损坏文件抛 `IOException`）；`AssistantModuleConfig`（`isAssistantModeEnabled(Context)` 读取 SharedPreferences 键 `assistant_mode_enabled`，默认关闭且任何异常 fail-closed 返回 false，另提供 `setAssistantModeEnabled`）。**GREEN 实测**：`--tests "com.example.rk3288_opencv.assistant.*"` **7/7 通过**（`MonotonicClockAnchorTest` 4 条 + `AssistantTodoMergeEngineTest` 3 条含本地存储重载）；全量 `:app:testDebugUnitTest` **436/436 通过**（42 个 testsuite，0 失败/0 跳过）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
