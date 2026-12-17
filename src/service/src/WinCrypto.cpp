@@ -198,11 +198,13 @@ bool randomBytes(std::size_t n, std::vector<std::uint8_t>& out, std::string& err
 #endif
 }
 
-bool aes256gcmEncrypt(const std::vector<std::uint8_t>& key32,
-                      const std::vector<std::uint8_t>& plain,
-                      AesGcmCiphertext& out,
-                      std::string& errOut,
-                      std::string_view aad) {
+namespace {
+bool aes256gcmEncryptImpl(const std::vector<std::uint8_t>& key32,
+                          const std::vector<std::uint8_t>& explicitNonce,
+                          const std::vector<std::uint8_t>& plain,
+                          AesGcmCiphertext& out,
+                          std::string& errOut,
+                          std::string_view aad) {
 #ifdef _WIN32
     errOut.clear();
     out = {};
@@ -211,12 +213,22 @@ bool aes256gcmEncrypt(const std::vector<std::uint8_t>& key32,
         return false;
     }
 
+    if (!explicitNonce.empty()) {
+        if (explicitNonce.size() != 12) {
+            errOut = "invalid nonce length (need 12 bytes)";
+            return false;
+        }
+        out.nonce = explicitNonce;
+    } else {
 #if defined(RK_ENABLE_TEST_SEAMS)
-    if (g_testNonce.size() == 12) {
-        out.nonce = g_testNonce;
-    } else
+        if (g_testNonce.size() == 12) {
+            out.nonce = g_testNonce;
+        } else
 #endif
-    if (!randomBytes(12, out.nonce, errOut)) return false;
+        {
+            if (!randomBytes(12, out.nonce, errOut)) return false;
+        }
+    }
     out.tag.assign(16, 0);
     out.ciphertext.assign(plain.size(), 0);
 
@@ -303,16 +315,24 @@ bool aes256gcmEncrypt(const std::vector<std::uint8_t>& key32,
         errOut = "invalid key length (need 32 bytes)";
         return false;
     }
-#if defined(RK_ENABLE_TEST_SEAMS)
-    if (g_testNonce.size() == 12) {
-        out.nonce = g_testNonce;
-    } else
-#endif
-    {
-        out.nonce.resize(12);
-        if (RAND_bytes(out.nonce.data(), static_cast<int>(out.nonce.size())) != 1) {
-            errOut = "RAND_bytes(nonce) failed";
+    if (!explicitNonce.empty()) {
+        if (explicitNonce.size() != 12) {
+            errOut = "invalid nonce length (need 12 bytes)";
             return false;
+        }
+        out.nonce = explicitNonce;
+    } else {
+#if defined(RK_ENABLE_TEST_SEAMS)
+        if (g_testNonce.size() == 12) {
+            out.nonce = g_testNonce;
+        } else
+#endif
+        {
+            out.nonce.resize(12);
+            if (RAND_bytes(out.nonce.data(), static_cast<int>(out.nonce.size())) != 1) {
+                errOut = "RAND_bytes(nonce) failed";
+                return false;
+            }
         }
     }
     out.ciphertext.assign(plain.size(), 0);
@@ -357,6 +377,8 @@ bool aes256gcmEncrypt(const std::vector<std::uint8_t>& key32,
     return true;
 #endif
 }
+
+}  // namespace
 
 bool aes256gcmDecrypt(const std::vector<std::uint8_t>& key32,
                       const AesGcmCiphertext& in,
@@ -500,6 +522,28 @@ bool aes256gcmDecrypt(const std::vector<std::uint8_t>& key32,
     }
     return true;
 #endif
+}
+
+bool aes256gcmEncrypt(const std::vector<std::uint8_t>& key32,
+                      const std::vector<std::uint8_t>& plain,
+                      AesGcmCiphertext& out,
+                      std::string& errOut,
+                      std::string_view aad) {
+    return aes256gcmEncryptImpl(key32, {}, plain, out, errOut, aad);
+}
+
+bool aes256gcmEncryptWithNonce(const std::vector<std::uint8_t>& key32,
+                               const std::vector<std::uint8_t>& nonce,
+                               const std::vector<std::uint8_t>& plain,
+                               AesGcmCiphertext& out,
+                               std::string& errOut,
+                               std::string_view aad) {
+    if (nonce.size() != 12) {
+        out = {};
+        errOut = "invalid nonce length (need 12 bytes)";
+        return false;
+    }
+    return aes256gcmEncryptImpl(key32, nonce, plain, out, errOut, aad);
 }
 
 #if defined(RK_ENABLE_TEST_SEAMS)
