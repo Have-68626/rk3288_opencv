@@ -410,14 +410,16 @@ flowchart TD
   - `DeviceLockStateMachine`：状态 `LOCKED` / `UNLOCKED_ASSISTANT` / `UNLOCKED_BACKGROUND` / `UNLOCKED_MIRROR_WHITELIST`；解锁即通知停采；单调计时距 5 分钟超时前 15 秒触发 `CameraWakeCallback` 复核一次授权机主是否在座；`spacedesk` 白名单前台时暂停计时且不唤醒相机
   - `AuthCapabilitySelfCheck`：按 `AccelerationContract` 输出 `requested/effective/evidence/reason`（指纹固定报 `build_disabled`）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `OfflinePinVerifierTest`：`regularPinBackoffUsesMonotonicClockAndDoesNotBlockEmergencyPin`、`emergencyPinEmitsAuditEventAndWipesCharBuffer`、`pinVerificationWorksWhenWallClockIs2017`
   - `FaceUnlockGateTest`：`nonWhitelistedEnrolledUserCannotUnlock`、`eightRapidAuthFailCallbacksInOneWindowCountAsSingleFailure`、`strictThresholdRejectsLowScoreMatch`
   - `DeviceLockStateMachineTest`：`unlockStopsCameraAndPreTimeout15sCheckRenewsWhenOwnerPresent`、`spacedeskForegroundPausesAutoLockTimer`、`remoteLockCommandForcesLockedImmediately`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 最小实现上述 5 个纯 Java 类（零 `src/cpp` 改动）**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 最小实现上述 5 个纯 Java 类（零 `src/cpp` 改动）**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(android): 新增双级离线慢哈希 PIN、2A 扫脸窗口与 D11 设备锁状态机`。
+
+> **2026-12-18 完成记录（A4-1）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.*"` 编译失败（78 个错误，5 个目标类均不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/lock/` 新增 5 个纯 Java 类（零 `src/cpp` 改动、零新依赖）——`OfflinePinVerifier`（纯 JCE `Mac` 手写 PBKDF2-HMAC-SHA256，兼容 Android API 21/25；常量 `MIN_PBKDF2_ITERATIONS=210000` 硬底线；`PinEnvelope` 字段与 C++ `PinKdfEnvelope`/配对脚本 JSON 对齐并支持 Base64 解码与 `derive`；常规与保底通道各自独立失败计数与单调指数退避 15s→30s→60s→300s / 60s→120s→300s→600s；常规退避不阻塞保底 PIN；校验参数 `char[]` 与派生缓冲用后清零、常量时间比对；保底 PIN 每次使用写入 `AuditSink` 事件；提供 `updateRegularEnvelope` 高版本覆盖常规信封并重置计数）、`FaceUnlockGate`（10s 识别窗口、`authorizedUserIds` 白名单 + 独立严格阈值 0.85、单次窗口最多计 1 次失败、5 次失败触发 15s→30s→60s→300s 单调退避、退避期间拒绝开窗/事件）、`DeviceLockState` 枚举（`LOCKED`/`UNLOCKED_ASSISTANT`/`UNLOCKED_BACKGROUND`/`UNLOCKED_MIRROR_WHITELIST`）、`DeviceLockStateMachine`（解锁即 `onStopCamera`；5 分钟单调无操作超时，前 15 秒调用 `CameraWakeCallback.onPresenceCheck()` 复核一次，命中则重置计时并立即停采，未命中/超时立即回锁；`spacedesk` 白名单前台暂停计时且不唤醒相机，切离后恢复完整计时；`onRemoteLockCommand` 任意状态立即锁定）、`AuthCapabilitySelfCheck`（沿用 `AccelerationContract` 的 `requested/effective/evidence/reason` + `ACCEL_SELF_CHECK` 行格式；指纹固定 `build_disabled`；人脸/常规 PIN/保底 PIN 如实报告配置状态）。所有锁类源码经测试扫描确认不含 `System.currentTimeMillis`/`currentTimeMillis`/`new Date(`/`Calendar.getInstance`。**GREEN 实测**：lock 过滤 **12/12 通过**（`OfflinePinVerifierTest` 5 含跨语言 PBKDF2 固定向量与 Base64 信封互通、`FaceUnlockGateTest` 4、`DeviceLockStateMachineTest` 3）；全量 `:app:testDebugUnitTest` **460/460 通过**（49 个 testsuite，0 失败/0 跳过）。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
