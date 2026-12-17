@@ -183,16 +183,18 @@ flowchart TD
   - `AssistantWsHandshake::serverRespond(...)`、`serverVerifyClientMac(...)`（严格按设计 §5.2 `"srv|..."` / `"cli|..."` 签名格式，零墙钟校验）
   - `class AssistantWsHub`：`handleUpgrade(socketFd, req)`、`sendEncryptedToNode(nodeId, jsonMsg)`、`broadcastEncrypted(jsonMsg)`、`setMessageHandler(cb)`、`getNodeConnectionSnapshots()`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_assistant_ws.cpp` 写入：
     - `Rfc6455AcceptKeyAndMaskedFrameRoundTrip`（RFC 6455 §1.3 官方 `dGhlIHNhbXBsZSBub25jZQ==` → `s3pPLMBiTxaQ9kYGzzhZRbK+xOo=` 向量 + 客户端掩码帧解码 + 超 1 MiB 帧拒绝）；
     - `MutualPskHandshakeSucceedsAndRejectsTamperedMacOrPreAuthData`（正常完成 3 步握手进入加密会话；篡改 `client_mac` 断开；握手完成前直接发业务帧立刻断开）；
     - `LoopbackEncryptedPingPongAndDisconnect`（真实本机回环 socket 升级 `/ws/assistant`、完成握手与加密业务帧往返、优雅关闭）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 RFC 6455 编解码、无墙钟 PSK 握手与 `AssistantWsHub`**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现 RFC 6455 编解码、无墙钟 PSK 握手与 `AssistantWsHub`**
   - Socket 生命周期严格复用既有 RAII 包装（确保 `scripts/check-raii-violations.py` 保持 0 违规）；握手响应同时附带权威 `server_utc_ms` 与 `protocol_version: 1`。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 跑通 `test_assistant_ws` + `scripts/check-raii-violations.py` + `scripts/check-layer-deps.py`；输出提交草案 `feat(service): 新增 RFC 6455 双向 WebSocket 与无墙钟 PSK 加密握手`。
+
+> **2026-12-17 完成记录（A1-3）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/WebSocketCodec.h` 无法打开」。**实现**：`WebSocketCodec.h/.cpp`（`computeAcceptKey` 走 BCrypt/OpenSSL SHA-1 + `base64Encode`；`encodeFrame(opcode,payload,mask)` 掩码随机 4 字节、126/127 扩展长度；`tryDecodeFrame(buffer,frameOut,consumedOut)` 拒绝 RSV 置位、未知 opcode、非最小长度编码、控制帧分片或负载 >125、超 `1 MiB` 单帧硬上限，未收齐返回 `NeedMore`）；`AssistantWsHandshake.h/.cpp`（`parseUpgradeQuery` 解析 `node_id` 与 32 位十六进制 `client_nonce`；`serverRespond` 输出 `handshake_challenge` JSON，含 `protocol_version:1`、`server_nonce`、`server_mac` 与权威 `server_utc_ms`；`serverVerifyClientMac` 恒定时间校验；MAC 输入为 `"srv|"+server_id+"|"+client_id+"|"+client_nonce_16B+"|"+server_nonce_16B` 与 `"cli|"+client_id+"|"+server_id+"|"+server_nonce_16B+"|"+client_nonce_16B`，零墙钟）；`AssistantWsHub.h/.cpp`（`handleUpgrade(socketFd,req)` 写 101 后发挑战、仅接受带掩码 Text `handshake_auth`、校验失败发 Close 1008 断开、握手前任何非认证帧发 Close 1002 断开、成功后回 `handshake_ok` 并进入会话循环：客户端帧必须掩码、Close 回显、Ping→Pong、支持分片聚合、业务帧为 WS 二进制帧 `be64(seq) || ciphertext||tag(16)` 经 `AssistantAeadSession::decryptFrame`，解密/序号非法立刻 Close 1008 断开，回调 `MessageHandler`；`sendEncryptedToNode`/`broadcastEncrypted`/`getNodeConnectionSnapshots`/`setPairKeys`/`setUtcClockForTesting`；会话方向 `c2s`/`s2c`，`pairId = server_id + "-" + client_id`，nonce 前缀 `00000001`/`00000002`）；`HttpFacesServer.h/.cpp` 新增 `WsAssistantSessionHandler` 与 `setWsAssistantSessionHandler`，`/ws/assistant` 优先由会话处理器接管 socket（未安装时保持 A1-1 的响应处理器与 503 回退）；`windows.cmake`/`linux.cmake` 源清单加入三个新实现文件。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantWs.*"` **4/4 通过**（含卡外补充用例 `LoopbackHandshakeThenGracefulClose`）；回归过滤 `HttpFacesAuth.*:HttpFacesHost.*:ScopedTokenRegistry.*:AssistantCrypto.*:AssistantWs.*` **41/41 通过**，同次运行自定义 bool 套件 **157/157 通过**（既有 flake 本次未复现）；`win_local_service` 目标构建通过；WSL GCC 13.3 + OpenSSL 3.0.13 手工编译同一 `test_assistant_ws.cpp`（链接系统 OpenCV）**4/4 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**说明**：WSL 的 `ninja linux_local_service` 因 CMake 重配触发 OpenCV 整树重编，进行到 548/662（含新文件编译通过）后由本会话手动中断，Linux 运行验证改用手工 g++ 编译链接完成。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 

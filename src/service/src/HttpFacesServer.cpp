@@ -964,6 +964,11 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
     // A1-1（auth-model.md §9.3）：/ws/assistant 走 WS 握手层（已豁免外层 Admin Bearer）；
     // 未安装 WS 引擎处理器时返回 503，不落回静态文件或匿名 API。
     if (req.path == "/ws/assistant") {
+        // A1-3：已安装 WS 枢纽时由会话处理器接管 socket（101 升级与后续帧读写均在其中完成）。
+        if (wsAssistantSessionHandler_) {
+            wsAssistantSessionHandler_(sock, req);
+            return;
+        }
         const HttpResponse resp = wsAssistantHandler_
                                       ? wsAssistantHandler_(req)
                                       : jsonErr(503, "ws_assistant_unavailable", "WebSocket 助手端点未启用");
