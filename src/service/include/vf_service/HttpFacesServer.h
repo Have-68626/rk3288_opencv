@@ -66,6 +66,11 @@ public:
     // A1-1（auth-model.md §9.3）：/ws/assistant 握手处理器（双向 PSK 握手由 WS 引擎安装）。
     using WsAssistantHandler = std::function<HttpResponse(const HttpRequest&)>;
     void setWsAssistantHandler(WsAssistantHandler handler) { wsAssistantHandler_ = std::move(handler); }
+    // A1-3：/ws/assistant 会话接管处理器（升级后直接接管 socket 读写，返回即由 handleClient 关闭）。
+    using WsAssistantSessionHandler = std::function<void(std::uintptr_t sock, const HttpRequest& req)>;
+    void setWsAssistantSessionHandler(WsAssistantSessionHandler handler) {
+        wsAssistantSessionHandler_ = std::move(handler);
+    }
 
     // ──── 有界客户端线程池（Q-CQ-B06-017）────────────────
     // 回收机制：每个客户端连接占一个 std::thread；线程体结束后置 done 标志，
@@ -192,6 +197,7 @@ private:
     // A1-1：L0/L1 作用域 Token 注册表（可为空）与 /ws/assistant 握手处理器（可为空）。
     ScopedTokenRegistry* scopedTokens_ = nullptr;
     WsAssistantHandler wsAssistantHandler_;
+    WsAssistantSessionHandler wsAssistantSessionHandler_;
 
     std::thread acceptThread_;
     std::uintptr_t listenSock_ = 0;
