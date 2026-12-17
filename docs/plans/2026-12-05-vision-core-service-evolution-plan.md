@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-12
+as_of=2026-12-17
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -124,7 +124,7 @@ flowchart TD
 | **M4（泛用与功能波）** | 服务/Web 轨：`M4-1a → M4-1b → M4-2a → M4-2b → M4-3a → M4-3c → M4-4`；Android 独立轨：`M4-3b`、`M4-5`、`M4-8（M4-3b 后续结构守卫）`、`M4-9（M4-5 后续退出语义与真机复验）`；服务端后续：`M4-10（M4-5 后续 --headless 预览禁用）` | Android 轨（`M4-3b`、`M4-5`）与服务/Web 轨文件零交集可完全并行（注意两卡不可同改 `MainActivity` / `EnrollmentAndModelUiController` 并发）；服务/Web 轨内按顺序串行避免 `config.schema.json`/`openapi.yaml`/Web 路由冲突 | `M2-4` 合入 `master`；`M4-5` 依赖 `M1-2`+`M1-3`；`M4-3c` 依赖 `M4-3a`；`M4-10` 依赖 `M4-5` | `M4-2b` 与 `M4-3a` 同改 `HttpFacesServer`，须串行；`M4-1b`～`M4-4` 均触及 Schema/Web，须串行 |
 | **条件 / 硬件轨** | `M4-6`（活体评测）、`M4-7`（`Task 5a`） | 独立立项；不阻塞主线合入 | `M2-4`；`M4-7` 须真机与摄像头就绪 | 无硬件严禁开 `M4-7` |
 
-> **合并进度（2026-12-12 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入；`M4-8`、`M4-9` 纯代码子项与 `M4-10` 已随 PR #523（squash `f0ba686`，17 项 CI 全绿）合入。`M4-9` 真机复验部分与 `M4-6`、`M4-7` 仍为条件/硬件触发项。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
+> **合并进度（2026-12-17 核对）**：`M3-1`～`M3-4` 已随 PR #519（squash `63e5555`）合入；`M4-1a`～`M4-5` 已随 PR #520（squash `88ec3eb`）合入；`M4-3c` 随 PR #521（squash `f8c182a`）、`M4-4` 随 PR #522（squash `f61cbf5`）合入；`M4-8`、`M4-9` 纯代码子项与 `M4-10` 已随 PR #523（squash `f0ba686`，17 项 CI 全绿）合入。`M4-9` 真机复验部分与 `M4-7` 仍为条件/硬件触发项；`M4-6` 已于 2026-12-12 开工（接口与门禁契约，2/5），但于 2026-12-17 按用户决定暂停且未完成（缺模型权重与 spoof 集，恢复后继续 Step 3–5）。各卡完成记录只保留当时验证读数，合并去向以本段与各卡 Step 5 备注为准。
 
 ---
 
@@ -952,7 +952,7 @@ flowchart TD
 
 ---
 
-### Task M4-6：活体检测独立准入评测门禁 `[条件项，严禁未验并入默认主线]`
+### Task M4-6：活体检测独立准入评测门禁 `[条件项，严禁未验并入默认主线]` `[⏸ 暂停 · 未完成（2026-12-17）]`
 
 - **前置依赖**：`M2-4` 已合入，且用户已指定候选模型与明确评测授权（仅限测试许可、性能与误判指标，**未通过三项准入前不得改写默认识别主链路**）。2026-12-12：用户指定 MiniFASNet 双模型（V2@2.7 + V1SE@4.0），并授权本期只做接口与门禁契约。
 - **Files / Allowlist:**
@@ -975,6 +975,10 @@ flowchart TD
   - 建议信息：`feat(core,security): 建立活体检测可选接口与独立准入评测门禁`
 
 > **2026-12-12 部分完成记录（按用户决定：只做接口与门禁契约）**：新增 `pipeline/IRealtimeLivenessChecker.h`（`LivenessResult` + `IRealtimeLivenessChecker` + 默认关闭的 `DisabledLivenessChecker` + 门禁校验桩 `GuardLivenessChecker`）；`tests/cpp/test_liveness_gate_contract.cpp` 4 条契约——默认关闭零开销且不报告生效、开启但缺模型返回 `missing_model` 且绝不 `isLive`、有模型路径但推理未接入返回 `not_implemented`、关闭时忽略模型路径。**RED 实测**：测试挂入 `core_unit_tests` 后构建报 C1083「`pipeline/IRealtimeLivenessChecker.h` 无法打开」。**GREEN 实测**：Windows VS2022 `core_unit_tests` 构建通过；`--gtest_filter=LivenessGate.*` 4/4 通过；完整 `core_unit_tests` rc=0（`HttpFacesHeadless.*` 等按既有 `RK_SKIP_OPENCV` 规则跳过）。新增 `scripts/eval_liveness_gate.py` 仅做输入门禁：缺模型清单或评测集时打印 `TEST_UNVERIFIED` 并以非 0 退出（实测 rc=2），输入齐全时仍返回 `TEST_UNVERIFIED`（评测逻辑未实现），不产出任何精度结论。`docs/security/supply-chain-ledger.md` 登记 MiniFASNet 候选（未入库、未接入、须 FP16/FP32 不用 INT8）。**未完成**：Step 3 的 FAR/FRR 与延迟评测逻辑、Step 4 的评测集回归（当前无带标注真/假集）；`AccelerationContract.h` 未改、7 个固定原因码不变。**Allowlist 偏差 1**：`cmake/core.cmake`（把新测试源挂入 `core_unit_tests`，构建必需）。
+
+> **2026-12-12 后续（数据集契约与正反例回归）**：`eval_liveness_gate.py` 扩展为模型清单 + 双类数据集契约（`--dataset` 的 `real/` 与 `spoof/`，或 `--real-dir`/`--spoof-dir` 分别指定），校验 `input_size=80`、模型文件存在且非空、两类样本非空；新增 `tests/scripts/test_eval_liveness_gate.py` 5 条正反例（无输入、仅 real 类、缺模型文件、`input_size` 非 80、输入齐全仍返回 `TEST_UNVERIFIED`），`pytest` **5/5 通过**。用户提供的 WIDER_train `4--Dancing` 子集（172 张真人照片，仓库外且被 gitignore；另有完整 WIDER_train 归档未解压）只覆盖 real 类，dry-run 输出 `real_samples=172 spoof_samples=0` 并以 rc=2 拒绝；完整 WIDER_train 同样只含真人样本，不能替代 spoof 类。模型权重与 spoof 集仍缺，FAR/FRR 与延迟评测逻辑未实现。
+
+> **2026-12-17 暂停记录（用户决定跳过，未完成）**：本卡保持 **2/5**（Step 1–2 已勾选），Step 3–5 保持未勾选。已完成部分：`IRealtimeLivenessChecker` 接口与默认关闭/缺模型校验桩、`test_liveness_gate_contract.cpp` 4 条契约（`LivenessGate.*` 4/4，完整 `core_unit_tests` rc=0）、`eval_liveness_gate.py` 输入门禁与 `tests/scripts/test_eval_liveness_gate.py` 5 条正反例（`pytest` 5/5），全程未接入默认识别主链路、不产出精度结论。**暂停原因与剩余项**：MiniFASNet 模型权重未入库、缺带标注的 spoof 类评测集（现有 WIDER_train 仅真人样本）、FAR/FRR 与延迟评测逻辑未实现；恢复本卡时需先补齐模型权重与 spoof 集，再实现评测逻辑并完成 Step 3–5。
 
 ---
 
