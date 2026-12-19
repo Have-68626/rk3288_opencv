@@ -174,10 +174,14 @@ async function mount() {
     container.render(<LocalSettingsTab />)
   })
   // 等待英文词典动态 import 完成并触发重渲染（真实定时器，确保模块加载完成）。
-  for (let i = 0; i < 10; i += 1) {
+  // 有界轮询至多 2s：并行测试下模块变换/导入偶发超过固定 50ms，避免时序抖动。
+  for (let i = 0; i < 200; i += 1) {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5))
+      await new Promise((resolve) => setTimeout(resolve, 10))
     })
+    if (h.cards.some((c) => c.title === 'App settings (local, stored in localStorage)')) {
+      break
+    }
   }
   // 探针会累积「中文首渲染 + 英文重渲染」两次记录；清空后强制再渲染一次，
   // 使断言只看到英文词典生效后的输出。
