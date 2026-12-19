@@ -96,6 +96,19 @@
                 android:resource="@xml/assistant_accessibility_config" />
         </service>
 
+        <!-- A4-3：桌面助手 1920×1080 横屏锁定态/解锁态双态界面。 -->
+        <activity
+            android:name=".assistant.ui.AssistantLockActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout" />
+
+        <activity
+            android:name=".assistant.ui.AssistantHomeActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
