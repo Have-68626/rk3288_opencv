@@ -28,6 +28,10 @@ const FacesPage = lazy(() =>
 const PersonsPage = lazy(() =>
   import('./app/pages/PersonsPage').then((m) => ({ default: m.PersonsPage })),
 )
+// A5-1：桌面助手管理页为独立懒加载分包，不进入首屏 eager 预算。
+const AssistantPage = lazy(() =>
+  import('./app/pages/AssistantPage').then((m) => ({ default: m.AssistantPage })),
+)
 
 // 首帧占位 locale：antd 的 ConfigProvider 仅在 locale 为 truthy 时才插入
 // LocaleProvider。若这里从 undefined 起步，异步语言包到达时子节点类型切换会让
@@ -105,6 +109,7 @@ function AntdAndRouteInner() {
               <Route path="/preview" element={<PreviewPage />} />
               <Route path="/faces" element={<FacesPage />} />
               <Route path="/persons" element={<PersonsPage />} />
+              <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
 

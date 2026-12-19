@@ -345,23 +345,45 @@ describe('MainLayout 侧栏「人员库」导航（M4-3c）', () => {
   })
 })
 
+// A5-1：桌面助手独立导航项与 #/assistant 高亮。
+describe('MainLayout 侧栏「桌面助手」导航（A5-1）', () => {
+  it('菜单包含「桌面助手」项，且 pathname=/assistant 时高亮 assistant', async () => {
+    h.locationPath = '/assistant'
+    const m = await mountLayout(ready, undefined)
+    root = m.root
+    const menu = h.menu.mock.calls.at(-1)?.[0] as {
+      selectedKeys?: string[]
+      items?: Array<{ key?: string; label?: unknown }>
+    }
+    expect(menu.selectedKeys).toEqual(['assistant'])
+    expect(menu.items?.find((i) => i.key === 'assistant')?.label).toBe('桌面助手')
+  })
+})
+
 // M4-4：语言为 en-US 时，侧栏菜单与顶栏徽标渲染英文（动态词典加载后）。
 describe('MainLayout 英文渲染（M4-4）', () => {
   it('prefs.language=en-US ⇒ 菜单为英文、徽标为 Connected，且不再出现中文导航文案', async () => {
     h.locationPath = '/home'
     const m = await mountLayout(ready, true, 'en-US')
     root = m.root
-    // 英文词典为动态 import：等待真实模块加载（多轮定时器）后重渲染。
-    for (let i = 0; i < 10; i += 1) {
+    // 英文词典为动态 import：有界轮询至多 2s 等待真实模块加载后重渲染
+    // （并行测试下模块导入偶发超过固定 50ms，避免时序抖动）。
+    for (let i = 0; i < 200; i += 1) {
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        await new Promise((resolve) => setTimeout(resolve, 10))
       })
+      const latest = h.menu.mock.calls.at(-1)?.[0] as
+        | { items?: Array<{ label?: unknown }> }
+        | undefined
+      if ((latest?.items ?? []).some((item) => item.label === 'Overview')) {
+        break
+      }
     }
     const menu = h.menu.mock.calls.at(-1)?.[0] as {
       items?: Array<{ key?: string; label?: unknown }>
     }
     const labels = (menu.items ?? []).map((i) => i.label)
-    expect(labels).toEqual(['Overview', 'Preview', 'Face results', 'Person library', 'Settings'])
+    expect(labels).toEqual(['Overview', 'Preview', 'Face results', 'Person library', 'Desktop assistant', 'Settings'])
     expect(labels).not.toContain('概览')
 
     const badge = h.badge.mock.calls.at(-1)?.[0] as { text?: unknown }

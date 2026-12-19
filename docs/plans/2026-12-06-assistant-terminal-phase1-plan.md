@@ -486,13 +486,15 @@ flowchart TD
 - Consumes: `Task A2-3` 的 `/api/v1/assistant/*` REST API
 - Produces: `#/assistant` 懒加载路由页，支持管理待办、查看三节点同步/锁屏状态、配置锁屏公开卡片与授权解锁 `userId` 白名单、设置/轮换常规 PIN（绝不回显明文）、按消费方签发与吊销 L0/L1 Token
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `AssistantPage.test.tsx` 写入：渲染三节点状态卡片、新增/勾选待办、触发 PIN 轮换后清空输入框不回显明文、签发/吊销 L0/L1 Token 交互。
-- [ ] **Step 2: 在 Windows PowerShell 运行 Vitest 确认变红（FAIL）**
+- [x] **Step 2: 在 Windows PowerShell 运行 Vitest 确认变红（FAIL）**
   - `pnpm -C web test -- AssistantPage`
-- [ ] **Step 3: 最小实现 `AssistantPage.tsx`（强制 `React.lazy` 分包，禁止顶层静态导入）并补齐双语 i18n 与 Cypress 用例**
-- [ ] **Step 4: 在 Windows PowerShell 验证全绿（PASS）与预算红线**
+- [x] **Step 3: 最小实现 `AssistantPage.tsx`（强制 `React.lazy` 分包，禁止顶层静态导入）并补齐双语 i18n 与 Cypress 用例**
+- [x] **Step 4: 在 Windows PowerShell 验证全绿（PASS）与预算红线**
   - 依次运行：`pnpm -C web lint`、`pnpm -C web test`、`pnpm -C web build`、`pnpm -C web bundle:check`（**必须 ≤ `700 KB`**）、`scripts/run-web-e2e.ps1`；确认 webroot 差异干净后输出提交草案 `feat(web): 新增懒加载桌面助手管理页（待办/锁屏策略/PIN/L0-L1 Token）`。
+
+> **2026-12-19 完成记录（A5-1）**：**RED 实测**：Windows PowerShell 下 `pnpm -C web test -- AssistantPage` 失败（`Cannot find module '/src/app/pages/AssistantPage'`）。**实现**：在 `web/src/app/pages/` 新建 `AssistantPage.tsx`（纯编排页）与 4 个子面板——`AssistantNodesPanel.tsx`（laptop/node_a/node_b 三节点在线状态卡片、握手与收发序号、加载失败重试）、`AssistantTodosPanel.tsx`（列表/新增/勾选完成/逻辑删除、[冲突副本] 标签、空态与校验）、`AssistantPolicyPanel.tsx`（授权 unlocked userId 白名单、可上锁屏卡片类型、投屏白名单包名、无操作回锁秒数、锁屏人脸阈值保存，常规 PIN 轮换在提交瞬间清空输入框且不回显明文）、`AssistantTokensPanel.tsx`（签发 L0 只读 / L1 读写 Token，明文仅在本次结果区显示一次，按 token_id 吊销）；配套 `AssistantApi.ts` 封装 Task A2-3 `/api/v1/assistant/*` REST（`fetchJson` 统一鉴权/超时/错误归一）。`web/src/App.tsx` 以 `React.lazy` 注册 `/assistant` 路由（不进入首屏 eager chunk）；`web/src/app/ui/MainLayout.tsx` 侧栏新增「桌面助手」入口与 `/assistant` 高亮；`zh-CN.ts`/`en-US.ts` 新增双语 `nav.assistant` 与 `assistant.*` 全部文案；`web/cypress/e2e/assistant.cy.ts` 新增 3 条 mock 冒烟（主流程含三节点/待办/ PIN 清空不回显/L0+L1 Token 签发与吊销/删除待办；策略保存、PIN 长度校验与节点错误重试；各面板错误拒绝与空输入校验）；Windows PowerShell 重新构建生成 `src/service/app/webroot/` 产物（新增独立懒加载 chunk `AssistantPage-*.js` 11.29 kB）。**GREEN 实测（Windows PowerShell）**：`pnpm -C web lint` 0 error（3 warning 均为既有 `web/coverage/lcov-report` 生成文件）；`pnpm -C web test` **184/184 通过**（17 个测试文件）；`pnpm -C web build` 成功；`pnpm -C web bundle:check` **PASS**：首屏 eager JS 669,474 字节（653.8 KB）≤ 700 KB；`scripts/run-web-e2e.ps1 -PnpmPath <本机 pnpm.CMD> -SkipInstall`（本机 PATH 无 corepack，依赖未变更故跳过安装）**40/40 通过**（app 34 + assistant 3 + persons 3），E2E 覆盖率门禁通过（Statements 90.26%、Branches 77.72%、Functions 89.24%、Lines 92.97%）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 4**：① `docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）；② `web/src/app/pages/AssistantApi.ts`（pages 目录下的 REST 适配支撑模块）；③ `web/src/app/ui/__tests__/MainLayout.test.tsx`（侧栏菜单期望纳入新「桌面助手」项并补 `/assistant` 高亮用例，同时英文动态词典等待改为有界轮询避免并行时序抖动）；④ `web/src/app/pages/__tests__/LocalSettingsTab.test.tsx`（同级英文动态词典等待改为有界轮询，未放宽任何断言）。
 
 ---
 
