@@ -463,12 +463,14 @@ flowchart TD
   - `AssistantLockActivity`：1920×1080 左栏时间/锚点状态/节假日/天气，右栏传统黄历摘要，底栏“点击开启 10s 人脸解锁” + 常规 PIN / 保底 PIN 键盘（零私人待办展示）
   - `AssistantHomeActivity`：左栏基础卡片 + 可展开完整传统黄历弹窗，右栏待办增删改勾与 `[冲突副本]` 标签 + 扩展卡片区，底栏 `[一键锁屏]`、`[切后台/原桌面]`（调用 `moveTaskToBack(true)`）、`[投屏 spacedesk]`、`[同步状态]`、`[视觉设置]`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantUiPresenterTest`：`lockedStateNeverExposesPrivateTodos`、`uncalibratedClockShowsWaitBannerAndPausesAlmanac`、`conflictCopyTodoDisplaysDistinctBadge`、`disabledAssistantModeKeepsLegacyMainFlow`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 Presenter、两个 1920×1080 横屏 Activity 与默认关闭的总开关入口**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 最小实现 Presenter、两个 1920×1080 横屏 Activity 与默认关闭的总开关入口**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 运行 `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`（验证 `checkApkFaceModels` 仍通过）；输出提交草案 `feat(android): 新增 1920x1080 桌面助手锁定/解锁双态横屏界面`。
+
+> **2026-12-19 完成记录（A4-3）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.ui.*"` 编译失败（22 个错误，`AssistantUiPresenter` 等目标类不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/ui/` 新增 3 个类——`AssistantUiPresenter`（纯 Java：`buildLockUiState()` 二次过滤仅保留 `public_lockscreen` 且排除 `todo`/私有卡片，展示时间/日期/时间来源/天气/节假日/黄历摘要；无有效锚点时输出 `WAIT_BANNER`「时间待校准」与 `ALMANAC_PAUSED_TEXT`「时间待校准，暂停翻日」，`HomeUiState.almanacPaused=true` 且无任何虚构黄历条目；`buildHomeUiState()` 生成待办行 `TodoRow`，对 `isConflictCopy` 或 `[冲突副本]` 前缀标题给出独立 `冲突副本` 徽标；有锚点时输出完整传统黄历 13 行详情；`shouldLaunchAssistant(false)=false`；显示时间经纯公历 UTC+8 换算，零系统墙钟 API）；`AssistantLockActivity`（1920×1080 横屏锁定态：`enterLockedKiosk(this)`、锚点/离线慢哈希 PIN 信封从 `assistant_runtime` SharedPreferences 读取、`FaceUnlockGate` 10s 窗口、常规/保底 `OfflinePinVerifier` 两级解锁、解锁成功 `exitLockedKiosk` + 启动 Home；全程不调用 `buildUnlockedCards`/`listTodos`）；`AssistantHomeActivity`（解锁态：公开/扩展卡片、完整黄历 `AlertDialog` 弹窗、待办增（+新增）删（删除）改（长按标题弹窗编辑）勾（CheckBox）、`[冲突副本]` 红底徽标、底栏一键锁屏/`moveTaskToBack(true)` 切后台/投屏 `spacedesk`/同步状态（消费可选 `NodeSyncCoordinator.getSyncState()`/`getLastSyncElapsedMs()` 与 `publishLocalTodoChange`）/视觉设置回 `MainActivity`、注册无障碍 `ForegroundListener` 驱动锁状态机与无操作计时）。新增 `app/src/main/res/layout/activity_assistant_lock.xml`、`activity_assistant_home.xml`、`dialog_almanac_detail.xml`；`app/src/main/AndroidManifest.xml` 注册两个 `screenOrientation="landscape"` 的 Activity；`MainActivity.java` 仅在设置面板末尾以独立 `bindAssistantModuleEntry()` 追加“桌面助手模块”默认关闭开关与“进入桌面助手”入口（绑定顺序位于既有 `bindMainScreen`/`bindBackgroundPrivacyControls` 之后，关闭时强制拦截不启动且原流程零变化）。**GREEN 实测**：`assistant.ui.*` **4/4 通过**；全量 `:app:testDebugUnitTest` **469/469 通过**（52 个 testsuite，0 失败/0 跳过）；`:app:assembleDebug` BUILD SUCCESSFUL（产出 `app-debug.apk`）；`:app:lintDebug` **0 error**；`:app:checkApkFaceModels` **OK**（APK 内无 `assets/face_models` 条目）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
