@@ -990,6 +990,8 @@ flowchart TD
 - [ ] **Step 2**: 实测 V4L2 设备枚举（无 `ENOENT` 刷屏）、MJPEG/SSE 预览、图库 CRUD、退后台/真机熄屏推流（若同时验收 Android 端）并脱敏留存日志。
 - [ ] **Step 3**: 仅针对真实通过的平台/条目，精确解除 `AGENTS.md` 与能力矩阵中的“未验收”声明（未实测项继续诚实留空），跑通 `node scripts/docs-sync-audit.js`。
 
+> **2026-12-20 实机环境核对（仍保持未开卡/未勾选）**：本机当前经有线以太网连接的是两台 **Android 7.1.2（API 25）RK3288 工控机**（`192.168.5.2:5555` / `192.168.5.3:5555`），并非本卡硬前置要求的“真实 Linux/ARM 目标板 + USB V4L2 摄像头”；WSL 为 x86_64 开发环境且无 V4L2 采集设备。故 M4-7 的 `linux_local_service` 目标机部署、systemd 单元、V4L2 设备枚举、MJPEG/SSE、图库 CRUD 与真机熄屏推流**无法在本轮执行**，保持未勾选与“未验收”声明，不以 Android 实机结果替代。
+
 ---
 
 ### Task M4-8：Android 人员重命名 UI 结构守卫（M4-3b 后续补齐）
@@ -1044,6 +1046,8 @@ flowchart TD
   - 实际提交为 `fix(android): 前台服务退出不再自动复活并补结构守卫`，已落在特性分支 `feat/m4-code-closure`（`d080f32`）并随 PR #523 合入 `master`（squash `f0ba686`）；Step 4 的真机复验仍未执行，真机记录不得由本步替代。
 
 > **2026-12-11 纯代码子项完成记录（分支 `feat/m4-code-closure` @ `d080f32`；本卡整体仍待真机复验）**：`CameraForegroundService.onStartCommand` 默认启动分支已由 `START_STICKY` 改为 `START_NOT_STICKY`；`CameraForegroundServiceTest` 新增 `onStartCommandReturnsNotStickyInBothStopAndDefaultBranches()`（剥离注释后校验 `ACTION_STOP` 与默认分支均返回 `START_NOT_STICKY` 且方法内无 `START_STICKY`）。**RED 实测**：修改生产代码前运行 `*CameraForegroundServiceTest*` 失败（`7 tests completed, 1 failed`，第 103 行默认分支断言失败）。**GREEN 自动化实测**：Gradle 桩通道（`-PRK_SKIP_OPENCV=true`）`:app:testDebugUnitTest` `429/429`（含 `CameraForegroundServiceTest` `7/7`）、`:app:assembleDebug`、`:app:checkApkFaceModels`、`:app:lintDebug` 全部通过；Node `android-boundary-contract.test.js` + `android-layout-entry-parity.test.js` `7/7` 通过；`check-log-bypass.py` 0 违规。独立任务审校 `Spec compliant` / `Task quality: Approved`。**未完成**：无 RK3288 硬件与授权，Step 4 真机后台/熄屏与 `FLAG_SECURE` 复验及 `capability-matrix.md` / `2026-10-17-rtmp-hidden-preview-design.md` 真机记录均未执行，本卡保持未完全闭合。
+
+> **2026-12-20 真机复验记录（部分通过，Step 4 保持未勾选）**：在机 A/机 B（RK3288 Android 7.1.2，`192.168.5.2:5555` / `.3`）安装真实 OpenCV+ncnn debug APK（无内置模型；`MainActivity` 首帧 Camera2 推入 ok）后实测：① 开启隐藏预览 + 禁止截屏后两机窗口均设置 `FLAG_SECURE`，`screencap -p` 输出 0 字节（基线为正常 PNG 152,627 / 143,775 字节）；② 开启后台运行并启动监控后 HOME 退后台 305s，两机进程存活、`CameraForegroundService` 持续 `isForeground=true`、`onStop` 记录「后台运行开启，保持采集与推流，已剪枝预览帧循环」、无崩溃与无 `CAMERA_INPUT_FAILED`；③ 回前台 `MainActivity` 存活无崩溃；④ `am force-stop` 后无残留 PID/服务/通知；测试后已恢复两机原始 `RK3288_Prefs.xml`。**未完成真机项**：RTMP 接收端帧数持续增长（未配置接收端）、关闭隐藏预览后的前台预览画面恢复、隐藏态两条预览路径/识别面板/状态栏文案的 UI 层级逐项取证（相机运行态 `uiautomator dump` 无法取 idle，仅由 `HiddenPreviewPrivacyTest` 等自动化覆盖）。完整记录见 `docs/guides/rk3288-device-acceptance.md` §7.2；`docs/capability-matrix.md` 与 `docs/specs/2026-10-17-rtmp-hidden-preview-design.md` 已同步边界。
 
 ---
 

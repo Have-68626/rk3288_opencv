@@ -508,16 +508,18 @@ flowchart TD
 - Consumes: Wave A1–A4 全部已落地组件
 - Produces: 可重复运行的笔记本 ↔ 模拟双机端到端集成测试 + 真机人工验收操作单
 
-- [ ] **Step 1: 编写跨端集成验证（覆盖 5 条 Review Focus 闭环）**
+- [x] **Step 1: 编写跨端集成验证（覆盖 5 条 Review Focus 闭环）**
   - 模拟笔记本 `vf_service` + 机 A + 机 B 三节点回环：完成无墙钟 PSK 握手 → AEAD 加密推送天气/节假日/PIN/策略 → 模拟笔记本断线 → 双机离线改同一待办并 P2P 互通生成 `[冲突副本]` → 笔记本重连收拢 → 验证 L0 抓笔记本帧/事件、L1 推自定义卡片与单向远程上锁、L2 全部拒接。
-- [ ] **Step 2: 补全 `docs/guides/rk3288-device-acceptance.md` Phase 1 真机人工验收清单**
+- [x] **Step 2: 补全 `docs/guides/rk3288-device-acceptance.md` Phase 1 真机人工验收清单**
   - 逐项列明需在机 A（`69d83c2ce659`）与机 B（`f09acaca146d`）真机实测并留证的条目：① TCP ADB `:5555` 前置检查与 `dpm set-device-owner`；② 物理断电重启后时钟回退态下的开机自启锁屏 + 最终保底离线 PIN 脱困 + ADB 逃生演练；③ 2A 触摸 10s 人脸解锁 + 授权白名单拒访客；④ 解锁切原桌面 + `spacedesk` 白名单暂停回锁 + 5 分钟前 15s 复核回锁；⑤ 2GB RAM 常驻峰值 ≤ `512 MB` 与机 B `/data` 余量核查；⑥ 断开笔记本双机离线改待办互通与重连合并。
-- [ ] **Step 3: 运行全套本机静态与自动化回归门禁**
+- [x] **Step 3: 运行全套本机静态与自动化回归门禁**
   - WSL（先净化 PATH）：C++ 服务构建与 CTest；
   - Windows PowerShell：VS2022 Release 服务单测（独立 TEMP）、`pnpm -C web lint/test/build/bundle:check`、Gradle `:app:testDebugUnitTest :app:lintDebug`；
   - 通用门禁：`node scripts/docs-sync-audit.js --skip-links`（必为 `high=0, medium=0`）、`python3 scripts/check-raii-violations.py`、`python3 scripts/check-layer-deps.py`、`node --test tests/scripts/openapi-mirror.test.js tests/scripts/android-boundary-contract.test.js tests/scripts/security-policy-audit.test.js`、`python3 -m unittest discover -s tests/scripts -p "test_assistant_ops*"`。
-- [ ] **Step 4: 输出总验收报告与最终提交草案**
+- [x] **Step 4: 输出总验收报告与最终提交草案**
   - 如实分开列出“本机自动化已通过项”与“待 RK3288 实机验收项”，等待用户确认提交与 PR。
+
+> **2026-12-20 完成记录（A5-2）**：**跨端集成验证**：新增 `tests/win/test_assistant_e2e_sync.cpp`（3 条 GTest，注册入 `win_unit_tests`）覆盖：① 死纽扣电池墙钟固定 2017 下双节点 PSK 握手成功、AEAD 广播天气/节假日/PIN/策略、双级 PBKDF2 信封校验、重放同序号加密帧立即断连且另一节点仍在线；② 笔记本断线后双机离线修改同一待办，经真实 `AssistantStore::mergeRemoteTodo` 按 `node_a > node_b` 产生 `[冲突副本]` 并原子落盘，笔记本重连收拢主版本与冲突副本不丢数据；③ 真实回环 `HttpFacesServer`+`AssistantWsHub`：L0 读 `/api/v1/vision/frame`（JPEG 头）/`/api/v1/vision/events`（不含 `personId`）/公开 feed/待办，L1 推自定义卡片（默认 `private_unlocked`，不进入公开 feed）与单向远程上锁（节点收到加密 `lock_command action=lock`），Admin 下发 PIN 信封推送 `pin_update` 且帧明文不含 PIN 明文、下发策略推送 `policy_update`；L0/L1 访问 Admin 端点 403，L2 敏感路径（unlock/pin export/emergency-pin/psk/faces export/escape）全部 404/403。实测 `--gtest_filter="AssistantE2E.*"` **3/3 通过**。**文档**：`docs/guides/rk3288-device-acceptance.md` 新增 §7 Phase 1 真机验收清单（六项，标明待人工实机执行）与 §7.1 2026-12-20 无人值守实机执行记录（诚实记录通过/失败/阻塞项）；`docs/capability-matrix.md` 同步 Android/Windows/Web 助手能力与实机验收边界。**Step 3 门禁实测**：WSL（PATH 净化）`linux_local_service` + `core_unit_tests` 增量构建通过，`ctest --output-on-failure -j2` **6/6 通过**（含 `linux_service_smoke` 1.82s）；Windows VS2022 Release `win_unit_tests`（独立 TEMP）自定义 bool **157/157 通过**、GTest **98 通过 / 7 既有跳过 / 0 失败**；Windows PowerShell `pnpm -C web lint` 0 error、`pnpm -C web test` **184/184**、`pnpm -C web build` 成功、`bundle:check` **653.8 KB ≤ 700 KB**；Gradle `:app:testDebugUnitTest :app:lintDebug` BUILD SUCCESSFUL（469 项全绿、lint 0 error）；`docs-sync-audit --skip-links` high=0/medium=0；`check-raii-violations.py` 0 违规、`check-layer-deps.py` 0 违规；`openapi-mirror`/`android-boundary-contract`/`security-policy-audit` **15/15**；`test_assistant_ops*` **4/4 OK**。**真机实际执行摘要（用户于 2026-12-20 授权并连接有线以太网后执行，详见验收文档 §7.1）**：两机（`192.168.5.2:5555`、`192.168.5.3:5555`，Android 7.1.2/API25/2GB/墙钟 2017）通过 `:5555` 前置核验、`provision` 开通 Device Owner 与无障碍白名单；`adb reboot` 后自动进入 `AssistantLockActivity` 且显示「时间待校准/暂停翻日」；逃生标记存在时重启跳过锁屏；无操作约 300s 均自动回锁；机 B 实测切后台回原桌面、投屏打开 spacedesk、一键锁屏进入 LockTask(`LOCKED`)；助手 UI 进程峰值约 125 MB；机 B `/data` 可用约 568–614 MB（88–89% used）。**未通过/阻塞项**：保底 PIN 因 `et_pin` 使用 `numberPassword` 无法输入字母/连字符（两机失败且无审计行）；运行时 `EXIT_KIOSK` 广播未被 App 监听；2A 人脸解锁未接入识别回调且无白名单/模板/模型；15s 前相机复核回调固定 false；双机离线 P2P 未在 App 内启动/无 PSK 导入入口；物理断电未执行（用 `adb reboot` 替代）。**Allowlist 偏差 2**：① `docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）；② `cmake/windows.cmake`（把 `tests/win/test_assistant_e2e_sync.cpp` 挂入 `win_unit_tests` 构建必需）。
 
 ---
 
