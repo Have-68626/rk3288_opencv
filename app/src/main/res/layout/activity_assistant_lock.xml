@@ -140,16 +140,20 @@
             android:text="点击开启 10s 人脸解锁" />
 
         <EditText
+            xmlns:tools="http://schemas.android.com/tools"
             android:id="@+id/et_pin"
             android:layout_width="220dp"
             android:layout_height="64dp"
             android:layout_marginStart="12dp"
             android:hint="输入 PIN"
             android:importantForAutofill="no"
-            android:inputType="numberPassword"
-            android:maxLength="32"
+            android:inputType="textPassword|textNoSuggestions"
+            android:imeOptions="actionDone|flagNoExtractUi"
+            android:maxLength="64"
+            android:maxLines="1"
             android:textColor="#FFFFFF"
-            android:textColorHint="#888888" />
+            android:textColorHint="#888888"
+            tools:ignore="TextFields" />
 
         <Button
             android:id="@+id/btn_pin_regular"
