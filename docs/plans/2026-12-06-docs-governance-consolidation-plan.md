@@ -1,14 +1,14 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-06
+as_of=2026-12-21
 -->
 
 # 全仓文档治理收口与架构标准化实施计划（两阶段 · 面向弱执行模型 SOP 版）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（运行于 Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../AGENTS.md)、上游设计文档及本卡 Allowlist 全部文件。
 >
-> **Goal:** 按已批准的 [全仓文档治理收口与架构标准化设计](../specs/2026-12-06-docs-governance-consolidation-design.md) 执行两阶段零干扰收口：在 `M2-3b` 合入后先执行**阶段一（Waves G1–G3）**——移除 9 个 Loop 脚手架文件并保留改写 `docs/safety.md`（方案 A + `1A` 归档机械脱链）、升级 `scripts/lib/docs-audit/version-freshness.js` 识别 `DOCSYNC_DOC` `as_of=`（`3A` 治本 7 天复发）、归档 12 份历史计划与 4 份十月审计报告并补充 `docs/index.md` 快捷导航、固化 `designs/` vs `specs/` 边界并建立 `docs/specs/archive/` 与 `docs/tooling/`；待 **`M4` + 两份 `2026-12-06` 计划全部合入后**再执行**阶段二（Wave G4）**——将全大写硬件参考文档 kebab-case 化并拆解 `docs/windows-web-spa/` 至 `docs/api/`、`docs/architecture/` 与 `docs/designs/`，同步更新全部契约单测、Web 单测、已批准的 `auth-model.md` 路径引用及源码注释，**全过程不打乱两份 `1206` 计划的任务与顺序**。
+> **Goal:** 按已批准的 [全仓文档治理收口与架构标准化设计](../specs/2026-12-06-docs-governance-consolidation-design.md) 执行两阶段零干扰收口：在 `M2-3b` 合入后先执行**阶段一（Waves G1–G3）**——移除 9 个 Loop 脚手架文件并保留改写 `docs/safety.md`（方案 A + `1A` 归档机械脱链）、升级 `scripts/lib/docs-audit/version-freshness.js` 识别 `DOCSYNC_DOC` `as_of=`（`3A` 治本 7 天复发）、归档 12 份历史计划与 4 份十月审计报告并补充 `docs/index.md` 快捷导航、固化 `designs/` vs `specs/` 边界并建立 `docs/specs/archive/` 与 `docs/tooling/`；待 **`M4` + 两份 `2026-12-06` 计划 + `2026-12-21` 全链路审计修复总纲（Wave 1–4）全部合入后**再执行**阶段二（Wave G4）**——将全大写硬件参考文档 kebab-case 化并拆解 `docs/windows-web-spa/` 至 `docs/api/`、`docs/architecture/` 与 `docs/designs/`，同步更新全部契约单测、Web 单测、已批准的 `auth-model.md` 路径引用及源码注释，**全过程不打乱两份 `1206` 计划与 `2026-12-21` 审计修复总纲的任务与顺序**。
 >
 > **Architecture:** 严格将“纯文档与审计器规则整理（阶段一 G1–G3）”与“触发代码/Web/契约/已锁定文档路径变更（阶段二 G4）”剥离为两批。阶段一零业务代码修改、零触碰 `M4` Allowlist 与两份 `1206` 计划；阶段二在全量演进合入后一次性原子联动 7 处脚本/测试、源码注释及全仓链接。
 >
@@ -24,8 +24,8 @@ as_of=2026-12-06
    - 必须等待 [M1–M4 演进手册](2026-12-05-vision-core-service-evolution-plan.md) 的 **`Task M2-3b`**（`src/win/` 迁至通用服务目录 `src/service/`、内部命名去 `rk` 化与文档图谱同步）已合入 `master` 后，才可启动 `Task G1-1`；
    - **阶段一绝对禁止触碰**：`2026-12-05` 手册 `M4` 6 张 Allowlist、[2026-12-06 桌面助手 Phase 1 计划](archive/2026-12-06-assistant-terminal-phase1-plan.md)、[2026-12-06 绿色便携包计划](2026-12-06-portable-bundle-plan.md)、`docs/security/auth-model.md` 及任何产品与 Web 源码。
 2. **阶段二前置硬门禁（Wave G4，缺一禁止开工）**：
-   - **严禁在 `M4`、`2026-12-06` 桌面助手 Phase 1 与 `2026-12-06` 绿色便携包三线全部落地合入 `master` 前启动 `Task G4-1` / `Task G4-2`！**
-   - 启动 `Task G4-1` 前须 `git log` 核实上述三线均已完结或本治理批次已获明确授权进入阶段二。
+   - **严禁在 `M4`、`2026-12-06` 桌面助手 Phase 1、[2026-12-21 全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md)（Wave 1–4）与 `2026-12-06` 绿色便携包全部落地合入 `master` 前启动 `Task G4-1` / `Task G4-2`！**
+   - 启动 `Task G4-1` 前须 `git log` 核实上述四线均已完结或本治理批次已获明确授权进入阶段二。
 3. **单卡 Allowlist 死锁 + RED → GREEN + 两击熔断**：每次只接 1 张卡；先读完 Allowlist 文件；先运行检查或失败单测记录红灯基线（RED）再最小修改并复验全绿（GREEN）；同错连续 2 次未过立即停止并原样上报。
 4. **Git、宿主与敏感文件铁律**：
    - **严禁使用 `git revert e062b4b` 移除 Loop**，必须用独立正向删除与改写；
@@ -64,7 +64,7 @@ flowchart TD
     G2_1 --> G2_2["G2-2: 归档 12 份计划 + 4 份审计 + 清 refpath/low + 快捷导航"]
     G2_2 --> G3_1["G3-1: 固化 designs/specs 边界 + specs/archive + tooling 目录"]
 
-    G3_1 --> NEXT["交还演进主线: M3/M4 -> 2026-12-06 助手 Phase 1 -> 2026-12-06 便携包"]
+    G3_1 --> NEXT["交还演进主线: M3/M4 -> 助手 Phase 1 -> 2026-12-21 审计修复 Wave 1-4 -> 2026-12-06 便携包"]
     NEXT --> G4_1["G4-1: RK3288_* kebab-case 化 + 审计器与单测原子同步"]
     G4_1 --> G4_2["G4-2: 拆解 windows-web-spa 至 api/architecture/designs + 本计划归档"]
 ```
@@ -178,9 +178,9 @@ flowchart TD
 
 ---
 
-## 5. 阶段二任务卡（全演进线 `M4` + 两份 `1206` 落地后执行，Wave G4）
+## 5. 阶段二任务卡（全演进线 `M4` + `1206` + `2026-12-21` 审计修复落地后执行，Wave G4）
 
-> **阶段二隔离警告**：阶段一完成后立即停手，把主线交还给 `M3`/`M4` → `2026-12-06` 桌面助手 Phase 1 → `2026-12-06` 绿色便携包实施计划。**仅当上述全部计划合入 `master` 后，才允许启动下方 `Task G4-1` 与 `Task G4-2`。**
+> **阶段二隔离警告**：阶段一完成后立即停手，把主线交还给 `M3`/`M4` → `2026-12-06` 桌面助手 Phase 1 → [2026-12-21 全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md)（Wave 1–4） → `2026-12-06` 绿色便携包实施计划。**仅当上述全部计划合入 `master` 后，才允许启动下方 `Task G4-1` 与 `Task G4-2`。**
 
 ### Task G4-1: 硬件参考文档 kebab-case 化（`RK3288_*` + 审计器、单测与注释原子同步）
 
@@ -193,7 +193,7 @@ flowchart TD
 - Produces: 全仓硬件参考文件统一使用 kebab-case 命名（`rk3288-constraints.md` / `rk3288-optimization.md`），且 `docs-sync-audit` 与单测全量对齐新文件名。
 
 - [ ] **Step 1: 阶段二前置核验与全仓引用盘点（RED）**
-  - 核实 `M4` 与两份 `1206` 计划已完结；
+  - 核实 `M4`、两份 `1206` 计划与 `2026-12-21` 全链路审计修复总纲（Wave 1–4）已完结；
   - Run: `git grep -n -E "RK3288_CONSTRAINTS|RK3288_OPTIMIZATION" -- .`
   - Expected: 生成精确命中清单（含脚本、单测、C++ 注释、`auth-model.md` 与文档）。
 - [ ] **Step 2: 更新单测预期并观察未改名/未改脚本前变红（RED）**

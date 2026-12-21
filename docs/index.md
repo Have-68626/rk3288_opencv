@@ -129,7 +129,11 @@ as_of=2026-12-21
 | 文件 | 状态 | 说明 |
 |---|---|---|
 | `plans/2026-12-05-vision-core-service-evolution-plan.md` | living | 视觉识别核心与本地服务本体演进原子化执行手册（M1–M4：架构契约闭环、方案 A 内部 `vf` 中性化与后端插件化、SoA/SIMD 与共享 JPEG 提速、通用帧源/局域网强制鉴权/全端 CRUD/真后台隐藏预览，面向弱执行模型 SOP 版） |
-| `plans/2026-12-06-portable-bundle-plan.md` | living | Windows / Linux 绿色便携包本地构建与分发实施计划（接续助手 Phase 1，不进 CI：3 波 6 张原子卡，覆盖便携双根路径、双端 COMPONENT vf_portable 与 2A ncnn、统一单入口启动器、四道硬门禁打包器、交互式体检引导向导 dev-wizard 与验收文档，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave1-plan.md` | living | 全链路审计修复 Wave 1 实施计划（7 张原子卡：流作用域与 WS 安全、Store 原子写穿与 L1 能力配额、Win/Linux 共享入口 AssistantRuntime 装配与冒烟、运维脚本 ACL 与无障碍对齐、Android 进程级锁控制器/UTC+8/WS 并发加固，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave2-plan.md` | living | 全链路审计修复 Wave 2 实施计划（4 张原子卡：选项 A Windows 专属 `vf_service_guard` 便携隔离与具名事件优雅停止、安全内嵌管理页、共享 `/api/v1/service/*` 与 Linux 503 降级、Web 懒加载 `#/service` 页与 Cypress，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave3-plan.md` | living | 全链路审计修复 Wave 3 实施计划（4 张原子卡：Web 启动页明暗对比度与侧栏受控折叠、助手表单严格校验与 API 单测、Cypress 计算样式断言、Android `Theme.VfAssistant` 与 1920x1080 双态重做，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave4-plan.md` | living | 全链路审计修复 Wave 4 实施计划（5 张原子卡：Android 2A 人脸解锁事件桥、锁前 15s 在座复核、双机 P2P 导入与同步接线、RK3288 真机验收回填、文档事实/OpenAPI/台账与生成物空白收口，面向弱执行模型 SOP 版） |
+| `plans/2026-12-06-portable-bundle-plan.md` | living | Windows / Linux 绿色便携包本地构建与分发实施计划（接续助手 Phase 1 与审计修复 Wave 1–2，不进 CI：3 波 6 张原子卡，覆盖便携双根路径、双端 COMPONENT vf_portable 与 2A ncnn、统一单入口启动器、四道硬门禁打包器、交互式体检引导向导 dev-wizard 与验收文档，面向弱执行模型 SOP 版） |
 | `plans/2026-12-06-docs-governance-consolidation-plan.md` | living | 全仓文档治理收口与架构标准化实施计划（两阶段 6 张原子卡：M2-3b 后先做 G1 Loop 方案 A + G2 归档/version-freshness 治本/导航 + G3 语义收口；全演进线落地后做 G4 命名与契约目录标准化，面向弱执行模型 SOP 版） |
 
 ### 历史计划
