@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-20
+as_of=2026-12-21
 -->
 
 # RK3288 Android 设备验收清单（人工执行）
@@ -272,3 +272,10 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 - **后台运行 5 分钟（两机）**：开启 `pref_background_run_enabled` 并启动监控后按 HOME 退后台 305s：两机进程存活（PID 保持 28275 / 22870）、`CameraForegroundService` 持续 `isForeground=true`（通知 ID 2202）、`MainActivity` 日志记录 `[onStop] 后台运行开启，保持采集与推流，已剪枝预览帧循环`、无崩溃、日志无 `CAMERA_INPUT_FAILED`。因保持隐藏预览开启且截屏被 `FLAG_SECURE` 阻断，未单独验证「关闭隐藏预览后回前台预览画面恢复」；RTMP 接收端帧数持续增长未测（未配置 RTMP 接收端）。
 - **强杀进程**：`am force-stop` 后两机 `pidof` 为空、无 `CameraForegroundService` 服务记录、无 `rk3288_camera_capture` 残留通知；测试结束已恢复两机原始 `RK3288_Prefs.xml`。
 - **结论**：M4-9 自动化部分此前已通过；真机项中「隐藏预览 `FLAG_SECURE` 拦截截屏」「后台运行 5 分钟服务存活与回前台不崩溃」「强杀无残留通知」取得两机通过证据；「RTMP 帧数增长」「前台预览恢复画面」「隐藏态 UI 文本/路径不可见」未完成实测，M4-9 Step 4 仍保持未勾选，不以本记录替代完整真机验收。
+
+### 7.3 2026-12-21 A 组锁屏 PIN/逃生修复状态（单机，真机复测阻塞）
+
+- **环境**：当前为 Windows 单机环境，`adb devices` 无在线设备，未执行 [A 组修复实施计划](../plans/2026-12-21-assistant-lock-unlock-escape-plan.md) 的 Task A-Fix-4 双机复测；§7.1 中「最终保底离线 PIN 解锁」与「运行时 `EXIT_KIOSK` 逃生广播」两行保留 2026-12-20 的失败实测记录，A 组**尚未以真机证据关闭**。
+- **已完成代码修复**：`et_pin` 改为 `textPassword|textNoSuggestions`、`maxLength=64`、`maxLines=1`、`imeOptions=actionDone|flagNoExtractUi`（不锁大写、不触发全屏 ExtractUI），PIN 校验移入后台单线程执行并防连点/处理提交被拒后的擦除与按钮恢复；`AssistantLockActivity` 存活期间通过 `ContextCompat.registerReceiver(..., ContextCompat.RECEIVER_EXPORTED)` 动态注册 `AssistantExitKioskReceiver`，校验逃生标记与锁定态后经 `exitToLauncher()` 释放 Lock Task 并回系统 Launcher，`AndroidManifest.xml` 不暴露静态导出接收器。
+- **本机自动化证据**：`./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 构建成功，Android 单测 475/475 通过（新增 `AssistantExitKioskReceiverTest` 6/6），Lint 无新增 `ExportedReceiver` 告警；`node --test tests/scripts/android-boundary-contract.test.js tests/scripts/security-policy-audit.test.js` 12/12 通过；`python -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"` 4/4 通过。
+- **待真机复测**：需在两台 RK3288 上按实施计划 Task A-Fix-4 验证保底 PIN（含大写字母与 `-`）、常规 PIN（含数字与小写字母）、无标记广播门禁、运行时逃生回 Launcher 且无障碍不回拉、非锁定态加标记门禁与清理防变砖，再回填 §7.1 对应两行与单次 PBKDF2 耗时。
