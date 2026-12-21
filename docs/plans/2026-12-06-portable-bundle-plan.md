@@ -8,13 +8,13 @@ as_of=2026-12-06
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（运行于 Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../AGENTS.md)、上游设计文档及本卡 Allowlist 全部已存在文件。
 >
-> **Goal:** 严格接续在 [个人桌面助手终端 Phase 1 实施计划](2026-12-06-assistant-terminal-phase1-plan.md) 之后（不接入 CI），为 Windows x64（`.zip`）与 Linux x86_64（`.tar.gz`）各落地一套纯本地可编译、组装、校验与分发的绿色便携包方案与配套本地环境体检引导向导：包含 `--portable` / `--data-dir` 双根相对路径契约（移动目录/换盘符不失效）、双端 `COMPONENT vf_portable` 精准安装与 Linux 2A 条件接入 `ncnn`、统一单入口启动器（`vf-launcher.bat` / `vf-launcher.sh`）、四道本地阻断门禁（禁含模型、禁含运行态/密钥、Windows PE32+ 导入表与 Linux 1A 极简系统库白名单、便携无头冒烟自检后清零复检）、双端本地一键打包入口，以及交互式 `dev-wizard.py` 向导（体检、严格 `/MT` 静态 `ncnn` 编译引导、自备模型导入校验、FFmpegKit 按需构建引导）。
+> **Goal:** 严格接续在 [个人桌面助手终端 Phase 1 实施计划](archive/2026-12-06-assistant-terminal-phase1-plan.md) 之后（不接入 CI），为 Windows x64（`.zip`）与 Linux x86_64（`.tar.gz`）各落地一套纯本地可编译、组装、校验与分发的绿色便携包方案与配套本地环境体检引导向导：包含 `--portable` / `--data-dir` 双根相对路径契约（移动目录/换盘符不失效）、双端 `COMPONENT vf_portable` 精准安装与 Linux 2A 条件接入 `ncnn`、统一单入口启动器（`vf-launcher.bat` / `vf-launcher.sh`）、四道本地阻断门禁（禁含模型、禁含运行态/密钥、Windows PE32+ 导入表与 Linux 1A 极简系统库白名单、便携无头冒烟自检后清零复检）、双端本地一键打包入口，以及交互式 `dev-wizard.py` 向导（体检、严格 `/MT` 静态 `ncnn` 编译引导、自备模型导入校验、FFmpegKit 按需构建引导）。
 >
 > **Architecture:** 复用既有 `CMakeLists.txt`、`cmake/windows.cmake`、`cmake/linux.cmake`（及 M2 迁移后的通用服务目录架构）并保持平台可执行名 `win_local_service.exe` / `linux_local_service`（B7）；服务端新增轻量双根路径解析器把只读模型/资产绑定 `<exeDir>`、把可写状态收口在 `<dataDir>` 且磁盘配置保持相对路径；CMake `COMPONENT vf_portable` 精准剥离 OpenCV 开发头文件/`.lib` 垃圾；外部仅新增零三方依赖的 Python 打包器 `package_portable.py` 与单一用户启动入口模板，将所有产物落盘于 `cache/dist/`。
 >
 > **Tech Stack:** C++17（MSVC VS2022 x64 `/MT` / GCC 13）、CMake ≥ 3.21 + Ninja / Presets、Python 3 标准库（显式 UTF-8，无第三方 pip 包）、Windows Batch（UTF-8/CRLF + `chcp 65001`）、POSIX Bash（LF）。
 >
-> **Spec:** [Windows / Linux 绿色便携包本地构建与分发设计](../specs/2026-12-06-portable-bundle-design.md)（前置衔接：[个人桌面助手终端 Phase 1 实施计划](2026-12-06-assistant-terminal-phase1-plan.md)）。
+> **Spec:** [Windows / Linux 绿色便携包本地构建与分发设计](../specs/2026-12-06-portable-bundle-design.md)（前置衔接：[个人桌面助手终端 Phase 1 实施计划](archive/2026-12-06-assistant-terminal-phase1-plan.md)）。
 
 ---
 

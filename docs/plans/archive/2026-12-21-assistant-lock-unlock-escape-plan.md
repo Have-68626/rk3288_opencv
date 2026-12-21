@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-12-21
 -->
 
 # 桌面助手锁屏 PIN 输入与运行时逃生广播修复实施计划（A 组 · 面向弱执行模型 SOP 版）
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../AGENTS.md)、上游设计规格及本卡 Allowlist 内全部已存在文件。
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../../AGENTS.md)、上游设计规格及本卡 Allowlist 内全部已存在文件。
 >
 > **Goal:** 按 2026-12-21 修订后的 A 组设计规格，修复两台 RK3288 真机暴露的锁屏保底/常规 PIN 无法正确输入与运行时 `EXIT_KIOSK` 逃生广播未处理两项可用性缺陷，并消除静态导出接收器重锁风险、主线程 210,000 轮 PBKDF2 阻塞及 Manifest 契约测试截断假绿。
 >
@@ -14,7 +14,7 @@ as_of=2026-12-21
 >
 > **Tech Stack:** Android Java 11（Gradle 9.0 + Java 21 CI，`minSdk 21` / `targetSdk 34`、`androidx.appcompat:1.6.1` / `androidx.core:1.9+`）、JUnit 4.13.2、Node.js 22（`node:test`）、Python 3（`unittest`）、ADB。
 >
-> **Spec:** [桌面助手锁屏 PIN 输入与运行时逃生广播设计（A 组）](../specs/2026-12-20-assistant-lock-unlock-escape-design.md)（真机背景与验收回填目标：[RK3288 设备验收指南](../guides/rk3288-device-acceptance.md)）。
+> **Spec:** [桌面助手锁屏 PIN 输入与运行时逃生广播设计（A 组）](../../specs/archive/2026-12-20-assistant-lock-unlock-escape-design.md)（真机背景与验收回填目标：[RK3288 设备验收指南](../../guides/rk3288-device-acceptance.md)）。
 
 ---
 

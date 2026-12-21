@@ -22,7 +22,7 @@ as_of=2026-12-06
 
 1. **阶段一前置硬门禁（Waves G1–G3，缺一禁止开工）**：
    - 必须等待 [M1–M4 演进手册](2026-12-05-vision-core-service-evolution-plan.md) 的 **`Task M2-3b`**（`src/win/` 迁至通用服务目录 `src/service/`、内部命名去 `rk` 化与文档图谱同步）已合入 `master` 后，才可启动 `Task G1-1`；
-   - **阶段一绝对禁止触碰**：`2026-12-05` 手册 `M4` 6 张 Allowlist、[2026-12-06 桌面助手 Phase 1 计划](2026-12-06-assistant-terminal-phase1-plan.md)、[2026-12-06 绿色便携包计划](2026-12-06-portable-bundle-plan.md)、`docs/security/auth-model.md` 及任何产品与 Web 源码。
+   - **阶段一绝对禁止触碰**：`2026-12-05` 手册 `M4` 6 张 Allowlist、[2026-12-06 桌面助手 Phase 1 计划](archive/2026-12-06-assistant-terminal-phase1-plan.md)、[2026-12-06 绿色便携包计划](2026-12-06-portable-bundle-plan.md)、`docs/security/auth-model.md` 及任何产品与 Web 源码。
 2. **阶段二前置硬门禁（Wave G4，缺一禁止开工）**：
    - **严禁在 `M4`、`2026-12-06` 桌面助手 Phase 1 与 `2026-12-06` 绿色便携包三线全部落地合入 `master` 前启动 `Task G4-1` / `Task G4-2`！**
    - 启动 `Task G4-1` 前须 `git log` 核实上述三线均已完结或本治理批次已获明确授权进入阶段二。
@@ -170,7 +170,7 @@ flowchart TD
   - Run: `git grep -n -E "2026-07-0[346]-|2026-10-20-test-suite-|2026-10-21-build-.*design|claude-code-permission-approval" -- docs/ README.md DEVELOP.md AGENTS.md .claude/`
 - [x] **Step 2: 执行目录迁移、语义固化与机械修链（GREEN）**
   - 执行 `git mv` 迁移 7 份历史规格至 `docs/specs/archive/`（改标 `snapshot`）与 1 份工具指南至 `docs/tooling/`；
-  - 保留尚未完全收口的 `docs/specs/2026-10-17-rtmp-hidden-preview-design.md` 及 2026-12-05/06 现行立项规格在 `docs/specs/` 根下；
+  - 保留尚未完全收口的 `2026-10-17-rtmp-hidden-preview-design.md` 及 2026-12-05/06 现行立项规格在 `docs/specs/` 根下（前者已于 2026-12-21 归档至 `docs/specs/archive/`）；
   - 同步更新 `docs/DOC_STANDARD.md`、`docs/index.md` 及 Step 1 盘点到的全部相对路径（含 `docs/plans/archive/2026-10-21-build-coordination-plan.md`）。
 - [x] **Step 3: 门禁验证、刷新图谱与提交草案（PASS）**
   - Run: `node scripts/docs-sync-audit.js`（`high=0, medium=0, refpath=0`）、`node --test tests/scripts/docs-sync-audit*.test.js`、`graphify update .`、`git diff --check`。

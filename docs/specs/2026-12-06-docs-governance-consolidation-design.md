@@ -45,7 +45,7 @@ as_of=2026-12-06
 ### 2.3 反目标（Anti-Goals · 治理红线）
 
 - **严禁使用 `git revert e062b4b` 移除 Loop**：后续 PR 已修改相关文档，`revert` 会制造合并冲突并复活过期内容，必须采用独立正向删除/改写提交。
-- **严禁阶段一破坏任何演进计划 Allowlist**：阶段一（G1–G3）严禁修改 `docs/plans/2026-12-05-vision-core-service-evolution-plan.md` `M4` Allowlist 路径、`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md` 任务路径、`docs/plans/2026-12-06-portable-bundle-plan.md`、`docs/security/auth-model.md` 或 Web 单测。
+- **严禁阶段一破坏任何演进计划 Allowlist**：阶段一（G1–G3）严禁修改 `docs/plans/2026-12-05-vision-core-service-evolution-plan.md` `M4` Allowlist 路径、`docs/plans/archive/2026-12-06-assistant-terminal-phase1-plan.md` 任务路径、`docs/plans/2026-12-06-portable-bundle-plan.md`、`docs/security/auth-model.md` 或 Web 单测。
 - **严禁孤立搬移 Wave G4 强消费路径文档**：未同步更新全部脚本、Web 单测、`auth-model.md`（在阶段二显式授权修订）与注释时，绝不提前 `git mv` `docs/RK3288_CONSTRAINTS.md` 或 `docs/windows-web-spa/` 内文件。
 - **严禁触碰既有工作区 `M CLAUDE.md` 或漏更 `graphify update .`**。
 
