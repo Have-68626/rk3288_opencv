@@ -86,7 +86,7 @@ flowchart TD
   - `AssistantWsHub` 在 `conn->txMu` 内完成断开与发送状态同步，杜绝 fd 关闭/复用竞态；
   - 更新后的 `docs/security/auth-model.md` §3.6 与 §9 权威安全规格。
 
-- [ ] **Step 1: 先更新安全规格并写失败测试（RED）**
+- [x] **Step 1: 先更新安全规格并写失败测试（RED）**
   - 在 `docs/security/auth-model.md` §3.6 补充残余风险：「非回环明文 HTTP（无 TLS）传输 Bearer Token / PIN 存在链路窃听风险」；在 §9 增补 3 条流式端点统一要求 `Admin`、`/ws/assistant` 跨站 Origin/`Sec-Fetch-Site` 拒绝与预认证并发上限、以及 L1 `allow_public_lockscreen` 能力位（默认 `false`）；
   - 在 `tests/win/test_http_faces_server.cpp` 新增用例：
     - `StreamEndpointsRejectL0AndL1Tokens`（L0 与 L1 Token 分别请求 `/api/faces/stream`、`/api/v1/faces/stream`、`/api/v1/preview.mjpeg`，断言全部返回 `403` JSON 错误体）；
@@ -95,13 +95,13 @@ flowchart TD
     - `WsHandshakeUsesJsonLiteAndRejectsUnmaskedClientFrame`（畸形 JSON/未掩码客户端帧均断开）；
     - `WsPreAuthConcurrencyLimitEnforced`（超出预认证配额的未认证升级请求被快速拒绝，不占满已认证连接配额）；
     - `WsHubConcurrentCloseAndSendSafe`（多线程反复触发 `handleUpgrade` 退出与 `sendEncryptedToNode`，无崩溃/无写入已关闭 fd）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - WSL（净化 PATH）或 VS2022 Release 编译并运行 `win_unit_tests` / 对应筛选用例（Linux 下若 `test_http_faces_server` 仅 Windows 编入，在 Windows VS2022 运行），确认新用例 FAIL。
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - `HttpFacesServer.cpp`：在 `if (stream::isStreamRequest(req.path, req.method))` 分支最前方校验 `callerScope != AuthScope::Admin` 即回 `403 forbidden`；在 `/ws/assistant` 接管前增加 Origin 与 `Sec-Fetch-Site` 校验（复用既有回环/绑定 host 判据）；删除死代码 `requestAuthorized` 与未使用的 `matchedLabel` 局部变量；
   - `AssistantWsHandshake.cpp`：将握手 JSON 帧解析从朴素字符串查找替换为 `JsonLite`，严格拒绝未掩码客户端帧与超时/超预认证配额连接；
   - `AssistantWsHub.cpp`：`handleUpgrade` 退出清理时持 `conn->txMu` 置 `connected = false` 后再 `removeConnection`；`sendEncryptedToNode` 在 `conn->txMu` 内检查 `connected` 并在发送失败时立即置断开。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release，独立 `TEMP`/`TMP`）：`ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
   - Run（WSL，净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target linux_local_service && python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`
   - 输出提交草案：`fix(service,security): 收口流作用域与 WS 跨站防护并修复 Hub 竞态`。
