@@ -5,6 +5,7 @@
 //   升级 → 101 → 握手挑战/校验 → handshake_ok → 加密二进制帧（seq 前缀 + AES-256-GCM 信封）。
 // 握手完成前的任何非 handshake_auth 帧、重放/乱序/篡改帧、未掩码客户端帧一律断开。
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -55,6 +56,10 @@ public:
     // 接管已升级的 socket（返回即由调用方关闭）；阻塞运行至连接关闭或协议错误。
     void handleUpgrade(std::uintptr_t socketFd, const HttpFacesServer::HttpRequest& req);
 
+    // R-03（auth-model.md §9.5）：预认证阶段（已进入握手但尚未完成 handshake_auth 校验）的
+    // 并发连接上限；超限在发送 101 之前返回 429 too_many_pending_handshakes。
+    static constexpr int kMaxPendingHandshakes = 8;
+
     bool sendEncryptedToNode(const std::string& nodeId, const std::string& jsonMsg);
     std::size_t broadcastEncrypted(const std::string& jsonMsg);
     std::vector<NodeConnectionSnapshot> getNodeConnectionSnapshots() const;
@@ -72,6 +77,8 @@ private:
     std::unordered_map<std::string, std::shared_ptr<Connection>> connections_;
     MessageHandler messageHandler_;
     std::function<std::uint64_t()> utcClock_;
+    // R-03：处于预认证阶段的连接数（见 kMaxPendingHandshakes）。
+    std::atomic<int> pendingHandshakes_{0};
 };
 
 }  // namespace vf_service

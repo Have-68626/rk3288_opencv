@@ -162,10 +162,8 @@ private:
     HttpResponse handleStaticOrFallback(const HttpRequest& req);
 
     // ──── HTTP 认证授权（S-SEC-B09-001，规格见 docs/security/auth-model.md）────
-    // 请求是否通过认证：未启用认证 / 匿名白名单路径 / 有效 Bearer token → true。
-    bool requestAuthorized(const HttpRequest& req) const;
     // A1-1：认证并解析作用域（Admin 环境变量 / L0-L1 注册表 / 匿名 / WsPskOnly）。
-    bool authorizeRequest(const HttpRequest& req, AuthScope& matchedScope, std::string& matchedLabel) const;
+    bool authorizeRequest(const HttpRequest& req, AuthScope& matchedScope) const;
     // 匿名白名单：非 /api 前缀（静态文件）与 /api/v1/health、/api/v1/acceleration。
     bool isAnonymousPath(const std::string& path) const;
     // 401 统一响应：与既有 jsonErr 格式一致，不发送 WWW-Authenticate（规格 §3.4）。

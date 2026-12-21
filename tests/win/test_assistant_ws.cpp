@@ -720,3 +720,353 @@ TEST(AssistantWs, LoopbackHandshakeThenGracefulClose) {
     server.stop();
     net::closeSocket(clientSock);
 }
+
+// R-15：握手帧改用 JsonLite 严格解析；畸形 JSON、仅嵌套出现 handshake_auth 的载荷、
+// 未掩码客户端帧均被拒且绝不发送 handshake_ok。
+TEST(AssistantWs, WsHandshakeUsesJsonLiteAndRejectsUnmaskedClientFrame) {
+    ASSERT_TRUE(net::ensureRuntime());
+    const CryptoBytes pairKey(32, 0x44);
+    const CryptoBytes clientNonce = fromHex("606162636465666768696a6b6c6d6e6f");
+    const std::uint64_t kUtcMs = 1700000000000ull;
+    const std::string query = "node_id=node_a&client_nonce=" + toHex(clientNonce);
+
+    enum class PayloadKind { Malformed, NestedType, UnmaskedValid };
+    struct Case {
+        PayloadKind kind;
+        const char* label;
+    };
+    const Case cases[] = {
+        {PayloadKind::Malformed, "malformed"},
+        {PayloadKind::NestedType, "nested-type"},
+        {PayloadKind::UnmaskedValid, "unmasked"},
+    };
+    for (const auto& tc : cases) {
+        HubFixture fx(pairKey);
+        net::Socket serverSock = net::kInvalidSocket;
+        net::Socket clientSock = net::kInvalidSocket;
+        ASSERT_TRUE(makeLoopbackPair(serverSock, clientSock)) << tc.label;
+        WsTestClient c;
+        c.sock = clientSock;
+        std::thread serverThread([&] {
+            fx.hub.handleUpgrade(static_cast<std::uintptr_t>(serverSock), makeUpgradeRequest(query));
+            net::closeSocket(serverSock);
+        });
+
+        std::string head;
+        ASSERT_TRUE(c.readHttpHead(head)) << tc.label << " " << head;
+        CryptoBytes serverNonce;
+        std::string challenge;
+        ASSERT_TRUE(expectChallenge(c, pairKey, "node_a", clientNonce, kUtcMs, serverNonce, challenge))
+            << tc.label << " " << challenge;
+        const std::string mac = clientMacHex(pairKey, "laptop", "node_a", clientNonce, serverNonce);
+        ASSERT_EQ(mac.size(), 64u) << tc.label;
+
+        if (tc.kind == PayloadKind::Malformed) {
+            ASSERT_TRUE(c.sendText("not-json"));
+        } else if (tc.kind == PayloadKind::NestedType) {
+            // 旧实现按子串查找会被嵌套的 type 字段骗过并接受合法 client_mac；
+            // 严格解析要求顶层 type 必须是字符串 handshake_auth。
+            ASSERT_TRUE(c.sendText("{\"note\":{\"type\":\"handshake_auth\"},\"client_mac\":\"" + mac + "\"}"));
+        } else {
+            // 未掩码的合法握手帧（RFC 6455 要求客户端帧必须掩码）。
+            const auto frame = WebSocketCodec::encodeFrame(
+                WsOpcode::Text, "{\"type\":\"handshake_auth\",\"client_mac\":\"" + mac + "\"}", false);
+            ASSERT_TRUE(sendBytes(clientSock, frame));
+        }
+
+        bool gotHandshakeOk = false;
+        bool closed = false;
+        for (int i = 0; i < 4; ++i) {
+            WsFrame f;
+            const auto out = c.readFrame(f);
+            if (out != WsTestClient::ReadOutcome::Frame) {
+                closed = (out == WsTestClient::ReadOutcome::Closed);
+                break;
+            }
+            if (f.opcode == WsOpcode::Text && f.payload.find("handshake_ok") != std::string::npos) {
+                gotHandshakeOk = true;
+                break;
+            }
+        }
+        EXPECT_FALSE(gotHandshakeOk) << tc.label;
+        EXPECT_TRUE(closed) << tc.label;
+        net::closeSocket(clientSock);
+        serverThread.join();
+    }
+}
+
+// R-03：预认证并发配额。先完成一条已认证连接并保持存活（其不得占用预认证名额），
+// 再占满 kMaxPendingHandshakes 个仅拿到 101/challenge、未发 handshake_auth 的连接，
+// 第 N+1 个连接在发送 101 之前被 429 快速拒绝；释放一个名额后可再次正常升级。
+TEST(AssistantWs, WsPreAuthConcurrencyLimitEnforced) {
+    ASSERT_TRUE(net::ensureRuntime());
+    const CryptoBytes pairKey(32, 0x35);
+    const CryptoBytes clientNonce = fromHex("707172737475767778797a7b7c7d7e7f");
+    const std::string query = "node_id=node_a&client_nonce=" + toHex(clientNonce);
+    const std::uint64_t kUtcMs = 1700000000000ull;
+    HubFixture fx(pairKey);
+
+    struct Holder {
+        net::Socket serverSock = net::kInvalidSocket;
+        net::Socket clientSock = net::kInvalidSocket;
+        std::thread thread;
+    };
+    // conns[0] = 已认证长连接（保持存活至最后）；conns[1..] = 预认证占位连接。
+    std::vector<Holder> conns;
+    // 测试中途失败也要先关客户端 socket 再 join，避免阻塞在握手读的线程导致 join 挂起。
+    struct Cleanup {
+        std::vector<Holder>& hs;
+        ~Cleanup() {
+            for (auto& h : hs) {
+                if (h.clientSock != net::kInvalidSocket) {
+                    net::closeSocket(h.clientSock);
+                    h.clientSock = net::kInvalidSocket;
+                }
+            }
+            for (auto& h : hs) {
+                if (h.thread.joinable()) h.thread.join();
+            }
+            for (auto& h : hs) {
+                if (h.serverSock != net::kInvalidSocket) {
+                    net::closeSocket(h.serverSock);
+                    h.serverSock = net::kInvalidSocket;
+                }
+            }
+        }
+    } cleanup{conns};
+
+    // 1) 已完成握手的已认证连接并保持存活：若握手成功后未释放预认证名额，它会继续占 1 个名额，
+    //    后续第 kMaxPendingHandshakes 个占位连接将提前收到 429 而被断言检出。
+    {
+        net::Socket ss = net::kInvalidSocket;
+        net::Socket cs = net::kInvalidSocket;
+        ASSERT_TRUE(makeLoopbackPair(ss, cs));
+        WsTestClient c;
+        c.sock = cs;
+        std::thread th([&fx, ss, query] {
+            fx.hub.handleUpgrade(static_cast<std::uintptr_t>(ss), makeUpgradeRequest(query));
+        });
+        std::string head;
+        const bool gotHead = c.readHttpHead(head);
+        EXPECT_TRUE(gotHead) << head;
+        EXPECT_NE(head.find("HTTP/1.1 101"), std::string::npos) << head;
+        CryptoBytes serverNonce;
+        std::string challenge;
+        const bool gotChallenge =
+            expectChallenge(c, pairKey, "node_a", clientNonce, kUtcMs, serverNonce, challenge);
+        EXPECT_TRUE(gotChallenge) << challenge;
+        if (gotChallenge) {
+            const std::string mac = clientMacHex(pairKey, "laptop", "node_a", clientNonce, serverNonce);
+            EXPECT_TRUE(c.sendText("{\"type\":\"handshake_auth\",\"client_mac\":\"" + mac + "\"}"));
+            WsFrame f;
+            const auto fr = c.readFrame(f);
+            EXPECT_EQ(fr, WsTestClient::ReadOutcome::Frame);
+            EXPECT_EQ(f.opcode, WsOpcode::Text);
+            EXPECT_NE(f.payload.find("\"type\":\"handshake_ok\""), std::string::npos) << f.payload;
+        }
+        conns.push_back(Holder{ss, cs, std::move(th)});
+    }
+    {
+        const auto authSnaps = fx.hub.getNodeConnectionSnapshots();
+        EXPECT_EQ(authSnaps.size(), 1u);
+        if (!authSnaps.empty()) EXPECT_TRUE(authSnaps[0].connected);
+    }
+
+    // 2) 在已认证连接存续期间占满预认证名额：每个占位连接都必须拿到 101 + challenge。
+    for (int i = 0; i < vf_service::AssistantWsHub::kMaxPendingHandshakes; ++i) {
+        net::Socket ss = net::kInvalidSocket;
+        net::Socket cs = net::kInvalidSocket;
+        ASSERT_TRUE(makeLoopbackPair(ss, cs)) << "pending " << i;
+        WsTestClient c;
+        c.sock = cs;
+        std::thread th([&fx, ss, query] {
+            fx.hub.handleUpgrade(static_cast<std::uintptr_t>(ss), makeUpgradeRequest(query));
+        });
+        std::string head;
+        const bool gotHead = c.readHttpHead(head);
+        EXPECT_TRUE(gotHead) << "pending " << i;
+        EXPECT_NE(head.find("HTTP/1.1 101"), std::string::npos) << "pending " << i << " " << head;
+        CryptoBytes serverNonce;
+        std::string challenge;
+        const bool gotChallenge =
+            expectChallenge(c, pairKey, "node_a", clientNonce, kUtcMs, serverNonce, challenge);
+        EXPECT_TRUE(gotChallenge) << "pending " << i << " " << challenge;
+        conns.push_back(Holder{ss, cs, std::move(th)});
+    }
+
+    // 3) 第 N+1 个预认证连接：在发送 101 之前被 429 快速拒绝。
+    {
+        net::Socket ss = net::kInvalidSocket;
+        net::Socket cs = net::kInvalidSocket;
+        ASSERT_TRUE(makeLoopbackPair(ss, cs));
+        std::thread th([&fx, ss, query] {
+            fx.hub.handleUpgrade(static_cast<std::uintptr_t>(ss), makeUpgradeRequest(query));
+        });
+        WsTestClient c;
+        c.sock = cs;
+        std::string head;
+        EXPECT_TRUE(c.readHttpHead(head)) << head;
+        EXPECT_NE(head.find("HTTP/1.1 429"), std::string::npos) << head;
+        EXPECT_EQ(head.find("101"), std::string::npos) << head;
+        if (head.find("HTTP/1.1 429") != std::string::npos) {
+            std::string body = c.buf;
+            c.buf.clear();
+            // 服务端写出 429 后线程即返回但测试尚未关闭服务端 socket，读到错误码即停，
+            // 不等待对端 EOF（否则会耗光客户端接收超时）。
+            while (body.find("too_many_pending_handshakes") == std::string::npos) {
+                if (c.recvMore() != WsTestClient::Io::Ok) break;
+                body += c.buf;
+                c.buf.clear();
+            }
+            EXPECT_NE(body.find("too_many_pending_handshakes"), std::string::npos) << body;
+        }
+        // 先关客户端 socket：429 路径服务端已返回；若实现回 101 则会阻塞在握手读，
+        // 关闭客户端使读结束，避免 join 挂起。
+        net::closeSocket(cs);
+        th.join();
+        net::closeSocket(ss);
+    }
+
+    // 4) 释放一个预认证名额（客户端断开 → 服务端握手读结束 → 守卫归还名额）。
+    if (conns.size() > 1u) {
+        Holder& h = conns[1];
+        net::closeSocket(h.clientSock);
+        h.clientSock = net::kInvalidSocket;
+        h.thread.join();
+        net::closeSocket(h.serverSock);
+        h.serverSock = net::kInvalidSocket;
+    }
+
+    // 5) 名额回收后新连接可再次升级并拿到 101 + challenge（无需完成握手）。
+    {
+        net::Socket ss = net::kInvalidSocket;
+        net::Socket cs = net::kInvalidSocket;
+        ASSERT_TRUE(makeLoopbackPair(ss, cs));
+        WsTestClient c;
+        c.sock = cs;
+        std::thread th([&fx, ss, query] {
+            fx.hub.handleUpgrade(static_cast<std::uintptr_t>(ss), makeUpgradeRequest(query));
+        });
+        std::string head;
+        const bool gotHead = c.readHttpHead(head);
+        EXPECT_TRUE(gotHead) << head;
+        EXPECT_NE(head.find("HTTP/1.1 101"), std::string::npos) << head;
+        CryptoBytes serverNonce;
+        std::string challenge;
+        const bool gotChallenge =
+            expectChallenge(c, pairKey, "node_a", clientNonce, kUtcMs, serverNonce, challenge);
+        EXPECT_TRUE(gotChallenge) << challenge;
+        net::closeSocket(cs);
+        th.join();
+        net::closeSocket(ss);
+    }
+
+    // 6) 关闭已认证连接，确认连接表清空（预认证占位连接不进入连接表）。
+    {
+        Holder& auth = conns[0];
+        net::closeSocket(auth.clientSock);
+        auth.clientSock = net::kInvalidSocket;
+        auth.thread.join();
+        net::closeSocket(auth.serverSock);
+        auth.serverSock = net::kInvalidSocket;
+    }
+    EXPECT_TRUE(fx.hub.getNodeConnectionSnapshots().empty());
+}
+
+// R-04：并发关闭与发送的安全性冒烟回归。完成真实握手后，多线程持续调用 sendEncryptedToNode
+// 的同时客户端触发 Close 使 handleUpgrade 返回并关闭 fd；断言无崩溃/无未捕获异常、
+// 一旦 sendEncryptedToNode 返回 false 后不再返回 true、关闭完成后发送恒为 false、连接表清空。
+// 如实说明：本用例是并发安全冒烟回归（旧实现下不保证确定性复现该竞态），不冒充确定性竞态复现。
+TEST(AssistantWs, WsHubConcurrentCloseAndSendSafe) {
+    ASSERT_TRUE(net::ensureRuntime());
+    const CryptoBytes pairKey(32, 0x66);
+    const CryptoBytes clientNonce = fromHex("404142434445464748494a4b4c4d4e4f");
+    const std::string query = "node_id=node_a&client_nonce=" + toHex(clientNonce);
+    const std::uint64_t kUtcMs = 1700000000000ull;
+
+    for (int round = 0; round < 3; ++round) {
+        HubFixture fx(pairKey);
+        net::Socket serverSock = net::kInvalidSocket;
+        net::Socket clientSock = net::kInvalidSocket;
+        ASSERT_TRUE(makeLoopbackPair(serverSock, clientSock)) << "round " << round;
+        WsTestClient c;
+        c.sock = clientSock;
+        std::thread serverThread([&] {
+            fx.hub.handleUpgrade(static_cast<std::uintptr_t>(serverSock), makeUpgradeRequest(query));
+            net::closeSocket(serverSock);
+        });
+
+        std::string head;
+        ASSERT_TRUE(c.readHttpHead(head)) << "round " << round << " " << head;
+        ASSERT_NE(head.find("HTTP/1.1 101"), std::string::npos) << head;
+        CryptoBytes serverNonce;
+        std::string challenge;
+        ASSERT_TRUE(expectChallenge(c, pairKey, "node_a", clientNonce, kUtcMs, serverNonce, challenge))
+            << challenge;
+        const std::string mac = clientMacHex(pairKey, "laptop", "node_a", clientNonce, serverNonce);
+        ASSERT_TRUE(c.sendText("{\"type\":\"handshake_auth\",\"client_mac\":\"" + mac + "\"}"));
+        WsFrame f;
+        ASSERT_EQ(c.readFrame(f), WsTestClient::ReadOutcome::Frame);
+        ASSERT_NE(f.payload.find("\"type\":\"handshake_ok\""), std::string::npos) << f.payload;
+
+        // 屏障对齐：所有发送线程就位后才开始发送并触发关闭。
+        constexpr int kSenders = 4;
+        std::atomic<int> ready{0};
+        std::atomic<bool> start{false};
+        std::atomic<bool> handleUpgradeDone{false};
+        std::atomic<int> sendCalls{0};
+        std::atomic<int> okAfterClose{0};
+        std::atomic<int> revivedAfterFalse{0};
+        std::vector<std::thread> senders;
+        for (int i = 0; i < kSenders; ++i) {
+            senders.emplace_back([&, round, i] {
+                ready.fetch_add(1, std::memory_order_acq_rel);
+                while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                bool sawFalse = false;
+                int afterDone = 0;
+                int k = 0;
+                // 关闭确认后仍继续发送若干轮（有界），验证断开后不会重新返回 true。
+                while (afterDone < 32 && k < 200000) {
+                    const bool ok = fx.hub.sendEncryptedToNode(
+                        "node_a", "{\"type\":\"churn\",\"r\":" + std::to_string(round) + ",\"s\":" +
+                                      std::to_string(i) + ",\"n\":" + std::to_string(k++) + "}");
+                    sendCalls.fetch_add(1, std::memory_order_relaxed);
+                    if (ok) {
+                        if (handleUpgradeDone.load(std::memory_order_acquire)) {
+                            okAfterClose.fetch_add(1, std::memory_order_relaxed);
+                        }
+                        if (sawFalse) revivedAfterFalse.fetch_add(1, std::memory_order_relaxed);
+                    } else {
+                        sawFalse = true;
+                    }
+                    if (handleUpgradeDone.load(std::memory_order_acquire)) {
+                        ++afterDone;
+                    } else {
+                        std::this_thread::yield();
+                    }
+                }
+            });
+        }
+        while (ready.load(std::memory_order_acquire) < kSenders) std::this_thread::yield();
+        start.store(true, std::memory_order_release);
+        // 让发送线程先进入发送临界区，再触发 Close，放大 close/send 交错窗口。
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        ASSERT_TRUE(c.sendClose());
+        // 持续读到对端关闭为止（不断读走并发发送的二进制帧，避免服务端发送缓冲填满阻塞）。
+        for (;;) {
+            const auto out = c.readFrame(f);
+            if (out != WsTestClient::ReadOutcome::Frame) break;
+        }
+        // 先关客户端 socket 再 join：若读循环因超时退出，关对端可使任何阻塞 send 失败返回。
+        net::closeSocket(clientSock);
+        clientSock = net::kInvalidSocket;
+        serverThread.join();
+        handleUpgradeDone.store(true, std::memory_order_release);
+        for (auto& t : senders) t.join();
+        EXPECT_GT(sendCalls.load(), 0) << "round " << round;
+        EXPECT_EQ(okAfterClose.load(), 0) << "round " << round;
+        EXPECT_EQ(revivedAfterFalse.load(), 0) << "round " << round;
+        EXPECT_FALSE(fx.hub.sendEncryptedToNode("node_a", "{\"type\":\"after_close\"}")) << "round " << round;
+        EXPECT_TRUE(fx.hub.getNodeConnectionSnapshots().empty()) << "round " << round;
+    }
+}

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-17
+as_of=2026-12-21
 -->
 
 # HTTP 认证授权模型（S-SEC-B09-001）
@@ -203,6 +203,11 @@ DNS rebinding 仍可能让浏览器报告同站来源，但无 token 无法访�
 `/api/v1/health`、`/api/v1/acceleration` 两个只读状态端点。通配绑定的 Host 集合因此放宽为
 「语法合法即可」，该放宽不适用于默认回环绑定。
 
+**明文传输边界（2026-12-21 补充）**：服务端未启用 TLS，非回环绑定的 HTTP 流量在链路上为明文；
+Bearer Token 与助手 PIN 信封等敏感字段经明文 HTTP 传输时存在链路窃听风险。该风险属当前部署边界
+（不得宣称已加密）；在受信局域网外使用时须由外部 TLS 终止（隧道或反向代理）保护，该项不在本规格
+实现范围内。
+
 **测试契约（`tests/win/test_http_faces_server.cpp`，§5 同步登记）**：无 token 非回环启动拒绝；
 有 token 非回环启动后敏感端点仍 401、health 匿名 200；指定 IP 绑定伪造 Host 403、绑定 IP Host 通过；
 默认回环无 token 兼容行为不变。
@@ -238,7 +243,7 @@ DNS rebinding 仍可能让浏览器报告同站来源，但无 token 无法访�
 | 有效 token 通过 | token=test 值 | `GET /api/v1/models` Bearer test 值 | **200** |
 | 白名单仍匿名 | token=test 值 | `GET /api/v1/health`、`/api/v1/acceleration` 无 Authorization | **200** |
 | 流需认证 | token=test 值 | `GET /api/v1/faces/stream` 无 Authorization | **401** |
-| 认证逻辑单测 | token=test 值 | `requestAuthorized()` 矩阵（有效/错误/缺失/白名单/未启用） | 见用例断言 |
+| 认证逻辑单测 | token=test 值 | 认证解析矩阵（有效/错误/缺失/白名单/未启用，经 HTTP 请求） | 见用例断言 |
 | 跨站 Origin 写拒绝（RED→GREEN） | token=test 值 | `PUT /api/v1/settings` Bearer 有效 + `Origin: https://evil.example` | **403** |
 | 跨站表单 POST 拒绝 | token=test 值 | `POST /api/v1/actions/enroll` Bearer 有效 + `Origin: https://evil.example`（表单类型） | **403** |
 | Sec-Fetch-Site 跨站拒绝 | token=test 值 | `PUT /api/v1/settings` Bearer 有效 + `Sec-Fetch-Site: cross-site` | **403** |
@@ -344,8 +349,39 @@ HttpFacesServer 构造 runner 时使用默认预算，无需改接线（配额�
 认证（Design §5.2），认证通过前拒绝任何业务帧。严禁向 RK3288 分发笔记本全局 Admin Token。
 未安装 WS 握手处理器时返回 503（`ws_assistant_unavailable`），不落回静态文件或匿名 API。
 
-### 9.4 测试契约（`tests/win/test_http_faces_server.cpp`）
+### 9.4 测试契约（`tests/win/test_http_faces_server.cpp`、`tests/win/test_assistant_ws.cpp`）
 
 - `ScopedTokenRegistry.IssueAuthenticateAndRevoke`：签发、恒定时间鉴权、列表不含明文、吊销立即生效、`saveAtomic`/`load` 往返与错误 token 拒绝。
 - `HttpFacesAuth.L0AndL1TokensForbiddenOnAdminEndpoints`：L0/L1 Token 请求 `PUT /api/v1/settings` 与 `DELETE /api/v1/persons/u1` 返回 403 JSON 错误体。
 - `HttpFacesAuth.WsAssistantExemptFromAdminBearerToken`：配置全局 Admin Token 时，未带 HTTP Bearer 的 `/ws/assistant` 升级请求进入 WS 握手处理器，普通 `/api/v1/settings` 仍 401。
+- `HttpFacesAuth.StreamEndpointsRejectL0AndL1Tokens`：L0/L1 Token 访问 `/api/faces/stream`、`/api/v1/faces/stream`、`/api/v1/preview.mjpeg` 全部返回 403 JSON 错误体（`code=forbidden`）。
+- `HttpFacesAuth.WsAssistantRejectsCrossSiteOriginAndSecFetchSite`：`Sec-Fetch-Site: cross-site` 或非法/非本机 `Origin` 的 `/ws/assistant` 升级返回 403 `cross_site_forbidden`、不回 101、不调用 WS 处理器；合法回环 `Origin` 仍进入处理器。
+- `AssistantWs.WsHandshakeUsesJsonLiteAndRejectsUnmaskedClientFrame`：畸形 JSON、`handshake_auth` 仅出现在嵌套对象中的载荷、未掩码客户端帧均被拒且不发送 `handshake_ok`。
+- `AssistantWs.WsPreAuthConcurrencyLimitEnforced`：超出预认证配额返回 429 `too_many_pending_handshakes`（不发送 101）；释放名额后新连接可正常升级。
+- `AssistantWs.WsHubConcurrentCloseAndSendSafe`：并发关闭与发送无崩溃、不写已关闭 fd，关闭后 `sendEncryptedToNode` 返回 false。
+
+### 9.5 流式端点作用域、`/ws/assistant` 来源校验与预认证配额（2026-12-21 规格变更）
+
+> 2026-12-21 全链路审计修复（R-02、R-03、R-04、R-15、R-16、R-17、D-05）先更新规格再同步实现与测试；
+> §2–§9.4 的既有边界逐条不变。
+
+- **流式端点统一要求 `Admin`**：`/api/faces/stream`、`/api/v1/faces/stream`、`/api/v1/preview.mjpeg`
+  在 `HttpFacesServer::handleClient` 的 `stream::isStreamRequest(...)` 分支入口统一校验
+  `callerScope == AuthScope::Admin`；`L0Read` / `L1Write` Token 访问一律返回 **403** JSON 错误体
+  （`code=forbidden`），不进入 `StreamSessionRunner`。未配置 token 的兼容模式按 §3.3 仍以 `Admin`
+  作用域放行，行为不变。
+- **`/ws/assistant` 升级前来源校验**：在调用 WS 处理器之前复用 §3.5 / §3.6 判据：`Sec-Fetch-Site`
+  存在时仅 `cross-site`（大小写不敏感）拒绝、其余放行；`Sec-Fetch-Site` 缺失时才校验 `Origin`——
+  缺失放行（curl/非浏览器客户端），空值或 `null` 拒绝，host 非法拒绝，回环 Origin 放行，非回环绑定
+  按绑定模式判定（回环绑定拒绝非回环 Origin；通配绑定要求与请求 Host 同源；指定 IP 绑定要求等于
+  bindHost）。拒绝统一返回 **403** `cross_site_forbidden`，绝不回 101、不调用 WS 处理器。
+- **预认证并发配额与短超时**：`AssistantWsHub::handleUpgrade` 在发送 `101` 之前占用预认证名额，
+  上限 `kMaxPendingHandshakes = 8`（已进入 `handleUpgrade` 且尚未完成 `handshake_auth` 校验的
+  连接数）；超限直接返回 **429** `too_many_pending_handshakes`，不发送 101。名额经 RAII 守卫在握手
+  成功或任何退出路径立即释放，已认证长连接不占该配额；预认证读 `handshake_auth` 帧沿用
+  `allowTimeoutRetry=false`（受 socket 5s 读超时约束，超时即断开，不重试）。握手帧改用 `JsonLite`
+  严格解析：必须是 JSON 对象、`type` 为字符串且严格等于 `handshake_auth`、`client_mac` 为字符串；
+  解析失败、类型不符或缺字段按握手失败断开且不发送 `handshake_ok`；未掩码客户端帧保持拒绝。
+- **L1 `allow_public_lockscreen` 能力位**：L1 Token 增加 `allow_public_lockscreen` 能力位，签发默认
+  `false`，仅 `Admin` 可授予；公开锁屏卡片必须由 `Admin` 或具备该能力位且来源允许的 Token 签发。
+  该条款由 W1-2 实现，本节先登记规格。
