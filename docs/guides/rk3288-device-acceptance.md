@@ -275,7 +275,7 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 
 ### 7.3 2026-12-21 A 组锁屏 PIN/逃生修复状态（单机，真机复测阻塞）
 
-- **环境**：当前为 Windows 单机环境，`adb devices` 无在线设备，未执行 [A 组修复实施计划](../plans/2026-12-21-assistant-lock-unlock-escape-plan.md) 的 Task A-Fix-4 双机复测；§7.1 中「最终保底离线 PIN 解锁」与「运行时 `EXIT_KIOSK` 逃生广播」两行保留 2026-12-20 的失败实测记录，A 组**尚未以真机证据关闭**。
+- **环境**：当前为 Windows 单机环境，`adb devices` 无在线设备，未执行 [A 组修复实施计划](../plans/archive/2026-12-21-assistant-lock-unlock-escape-plan.md) 的 Task A-Fix-4 双机复测；§7.1 中「最终保底离线 PIN 解锁」与「运行时 `EXIT_KIOSK` 逃生广播」两行保留 2026-12-20 的失败实测记录，A 组**尚未以真机证据关闭**。
 - **已完成代码修复**：`et_pin` 改为 `textPassword|textNoSuggestions`、`maxLength=64`、`maxLines=1`、`imeOptions=actionDone|flagNoExtractUi`（不锁大写、不触发全屏 ExtractUI），PIN 校验移入后台单线程执行并防连点/处理提交被拒后的擦除与按钮恢复；`AssistantLockActivity` 存活期间通过 `ContextCompat.registerReceiver(..., ContextCompat.RECEIVER_EXPORTED)` 动态注册 `AssistantExitKioskReceiver`，校验逃生标记与锁定态后经 `exitToLauncher()` 释放 Lock Task 并回系统 Launcher，`AndroidManifest.xml` 不暴露静态导出接收器。
 - **本机自动化证据**：`./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 构建成功，Android 单测 475/475 通过（新增 `AssistantExitKioskReceiverTest` 6/6），Lint 无新增 `ExportedReceiver` 告警；`node --test tests/scripts/android-boundary-contract.test.js tests/scripts/security-policy-audit.test.js` 12/12 通过；`python -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"` 4/4 通过。
 - **待真机复测**：需在两台 RK3288 上按实施计划 Task A-Fix-4 验证保底 PIN（含大写字母与 `-`）、常规 PIN（含数字与小写字母）、无标记广播门禁、运行时逃生回 Launcher 且无障碍不回拉、非锁定态加标记门禁与清理防变砖，再回填 §7.1 对应两行与单次 PBKDF2 耗时。

@@ -10,7 +10,7 @@ as_of=2026-12-06
 
 ## 1. 意图与定位
 
-本设计严格接续在 [个人桌面助手终端 Phase 1 实施计划](../plans/2026-12-06-assistant-terminal-phase1-plan.md) 之后（前提为 M1–M4 服务中性化至 `vf_service` 命名空间与桌面助手 Phase 1 已落地），为 **Windows x64** 与 **Linux x86_64** 各补齐一套**绿色免安装便携分发包（`.zip` / `.tar.gz`）**的纯本地编译、组装、校验与分发能力。
+本设计严格接续在 [个人桌面助手终端 Phase 1 实施计划](../plans/archive/2026-12-06-assistant-terminal-phase1-plan.md) 之后（前提为 M1–M4 服务中性化至 `vf_service` 命名空间与桌面助手 Phase 1 已落地），为 **Windows x64** 与 **Linux x86_64** 各补齐一套**绿色免安装便携分发包（`.zip` / `.tar.gz`）**的纯本地编译、组装、校验与分发能力。
 
 - **解决什么问题**：目前三端中仅 Android 可通过 Gradle 直接产出开箱即装的 APK；Windows 与 Linux 本地服务均只能在开发机构建目录内就地运行（Windows 脱离构建树缺 OpenCV 分离 DLL 进程无法启动，Linux 缺少 `$ORIGIN/lib` 相对 RPATH 与资产安装规则），导致人工跨机验收与他人试用成本高。
 - **定位边界**：**纯本地触发，不接入 CI**；让开发者或协作者在本地拉取源码、配置好 `OPENCV_ROOT` 后，只需一条命令即可完成编译（或复用已有构建目录）并产出解压即跑、零污染的便携验收包。

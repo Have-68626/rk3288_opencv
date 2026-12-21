@@ -1,20 +1,20 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
+status=snapshot
 as_of=2026-12-17
 -->
 
 # 个人桌面助手终端 Phase 1 实施计划（面向弱执行模型 SOP 版）
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../AGENTS.md)、上游设计文档及本卡 Allowlist 全部已存在文件。
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../../AGENTS.md)、上游设计文档及本卡 Allowlist 全部已存在文件。
 >
-> **Goal:** 按已批准的**路径 A**，在 [视觉识别核心与本地服务系统演进执行手册](2026-12-05-vision-core-service-evolution-plan.md)（M1–M4：`vf_service` 迁移、M3-2 共享 JPEG 缓存、M4-2b 局域网强制鉴权、M4-5 Android `CameraForegroundService`）之上，交付个人桌面助手终端 Phase 1：三节点（笔记本 + `.2` + `.3`）无墙钟加密双向 WebSocket 与离线待办同步（`[冲突副本]`）、4 类基础信息流（待办、天气、节假日、完整传统电子黄历）、Android App 内可独立开关的高控制力自研设备锁（Device Owner + Lock Task + 无障碍 + 解锁回原桌面 + 2A 触摸识别窗口 + 3A 开机自启含 ADB `:5555` 与最终保底离线 PIN）、笔记本 Web SPA 管理页，以及面向大模型/工业视觉模型的 L0–L2 能力开放接缝。
+> **Goal:** 按已批准的**路径 A**，在 [视觉识别核心与本地服务系统演进执行手册](../2026-12-05-vision-core-service-evolution-plan.md)（M1–M4：`vf_service` 迁移、M3-2 共享 JPEG 缓存、M4-2b 局域网强制鉴权、M4-5 Android `CameraForegroundService`）之上，交付个人桌面助手终端 Phase 1：三节点（笔记本 + `.2` + `.3`）无墙钟加密双向 WebSocket 与离线待办同步（`[冲突副本]`）、4 类基础信息流（待办、天气、节假日、完整传统电子黄历）、Android App 内可独立开关的高控制力自研设备锁（Device Owner + Lock Task + 无障碍 + 解锁回原桌面 + 2A 触摸识别窗口 + 3A 开机自启含 ADB `:5555` 与最终保底离线 PIN）、笔记本 Web SPA 管理页，以及面向大模型/工业视觉模型的 L0–L2 能力开放接缝。
 >
 > **Architecture:** 笔记本侧复用 M2 中性化后的通用服务 `vf_service`（`HttpFacesServer` + `EndpointRegistry` + `WinCrypto` + `JsonLite`）扩展多级作用域 Token 注册表、RFC 6455 加密双向 WebSocket 枢纽、逻辑版本号持久化、天气/节假日数据源与 L0/L1 开放接口；Android 侧在现有 `com.example.rk3288_opencv` App 内新增默认关闭的隔离 `assistant` 子包（零侵入 `src/cpp`），内置单调时钟锚点、嵌入式轻量 WS 服务端、MIT 传统黄历引擎与高控自研锁屏状态机；Web SPA 以懒加载路由新增 `#/assistant` 管理页，严守 `700 KB` 首屏预算。
 >
 > **Tech Stack:** C++17（MSVC VS2022 x64 `/MT` / GCC 13 / OpenSSL + Windows CNG BCrypt）、CMake + Ninja / Presets、Android Java 11（Gradle 9.0 + Java 21 CI，`minSdk 21` / `targetSdk 34`，MIT `6tail/tyme4j` 或 `lunar-java`）、React 18 + TypeScript 5.9 + Ant Design 5 + Vite 8 + Vitest 4 + Cypress 13（`pnpm 10.33.0`）、Python 3、Node.js 22。
 >
-> **Spec:** [个人桌面助手终端 Phase 1 设计](../specs/2026-12-06-assistant-terminal-phase1-design.md)（前置衔接：[M1–M4 演进设计](../specs/2026-12-05-vision-core-service-evolution-design.md) 与 [M1–M4 执行手册](2026-12-05-vision-core-service-evolution-plan.md)）。
+> **Spec:** [个人桌面助手终端 Phase 1 设计](../../specs/2026-12-06-assistant-terminal-phase1-design.md)（前置衔接：[M1–M4 演进设计](../../specs/2026-12-05-vision-core-service-evolution-design.md) 与 [M1–M4 执行手册](../2026-12-05-vision-core-service-evolution-plan.md)）。
 
 ---
 
@@ -33,7 +33,7 @@ as_of=2026-12-17
 
 - **彻底无墙钟（免疫死纽扣电池）**：RK3288 认证防重放、数据冲突裁决、退避计时、无操作自动回锁与缓存老化一律禁用 `System.currentTimeMillis()` / `time()`，必须使用 `SystemClock.elapsedRealtime()` / `std::chrono::steady_clock` 与单调逻辑版本号。
 - **双机一致性（不依赖 Magisk）**：机 A（`.2`）有 Magisk、机 B（`.3`）无 Magisk；锁屏高控架构严禁依赖 App 内 `su`，统一采用 `adb shell` 一次性授权的 Device Owner + Lock Task Mode + `AccessibilityService`。
-- **零新增重型依赖**：C++ 侧不引入第三方 JSON 库（复用 `JsonLite`）与外部 TLS 服务端库（WS 保密走 `WinCrypto` + Android JCE 应用层 AES-256-GCM 强制加密）；Android 侧传统黄历引入 MIT 零依赖库 `6tail/tyme4j`（或兼容回退 `6tail/lunar-java`），同步登记至 [供应链账本](../security/supply-chain-ledger.md)。
+- **零新增重型依赖**：C++ 侧不引入第三方 JSON 库（复用 `JsonLite`）与外部 TLS 服务端库（WS 保密走 `WinCrypto` + Android JCE 应用层 AES-256-GCM 强制加密）；Android 侧传统黄历引入 MIT 零依赖库 `6tail/tyme4j`（或兼容回退 `6tail/lunar-java`），同步登记至 [供应链账本](../../security/supply-chain-ledger.md)。
 - **安全隔离与协议红线**：PIN（含常规 PIN 与最终保底 PIN）明文永不离开笔记本、永不落盘；人脸模板沿用 `FeatureTemplateEncryptedStore`；`/ws/assistant` 不复用全局 Admin Bearer Token；L0/L1 Token 访问既有管理端点必返 `403`；L2 能力在协议层零暴露；不破坏 `tests/scripts/openapi-mirror.test.js` `SEMANTIC_PINS`（`/api/v1/faces` 不泄露 `personId`）；Web 首屏 eager JS ≤ `700 KB`（`web/scripts/check-bundle-budget.mjs`）；APK 严禁内置人脸模型（保留 `checkApkFaceModels`）。
 - **零侵入视觉核心**：桌面助手业务逻辑严禁写入 `src/cpp/` 核心算法库；不修改 `src/cpp/include/InferenceThrottle.h` 的 `[80, 500]` ms 节流范围。
 - **诚实验收口径**：本机单测、循环联调与 RK3288 真机实测分开报告；未在机 A/B 实测前绝不宣称 Device Owner、开机自启锁屏、2GB RAM 峰值或断网双机互通已真机通过。
