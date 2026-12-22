@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import getpass
 import hashlib
 import json
 import os
 import secrets
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 PBKDF2_ITERATIONS = 210000
@@ -99,40 +102,77 @@ def build_artifacts(psks: dict, emergency_envelope: dict, version: int = 1) -> d
     }
 
 
-def _write_secret_file(path: Path, payload: dict) -> None:
-    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _restrict_windows_acl(path: Path) -> None:
+    """Windows 下用 icacls 移除继承并仅授予当前用户完全控制；失败即抛错。"""
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        try:
-            os.chmod(str(path), 0o600)
-        except OSError:
-            pass
-    except Exception:
-        try:
-            os.unlink(str(path))
-        except OSError:
-            pass
-        raise
+        username = os.environ.get("USERNAME") or getpass.getuser()
+        argv = ["icacls", str(path), "/inheritance:r", "/grant:r", f"{username}:F"]
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+    except (OSError, KeyError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"icacls 收紧 ACL 失败（{path}）：{exc}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"icacls 收紧 ACL 失败（{path}，rc={proc.returncode}）：{(proc.stderr or '').strip()}"
+        )
+
+
+def _secure_permissions(path: Path) -> None:
+    if _is_windows():
+        _restrict_windows_acl(path)
+    else:
+        os.chmod(str(path), 0o600)
 
 
 def write_artifacts(out_dir: Path, artifacts: dict, force: bool = False) -> list:
     out_dir.mkdir(parents=True, exist_ok=True)
-    paths = [out_dir / name for name in artifacts]
-    existing = [p for p in paths if p.exists()]
+    targets = [out_dir / name for name in artifacts]
+    existing = [p for p in targets if p.exists()]
     if existing and not force:
         raise FileExistsError(
             "输出文件已存在（避免误轮换导致设备失联）：" + "、".join(p.name for p in existing)
         )
-    for p in existing:
-        p.unlink()
-    written = []
-    for name, payload in artifacts.items():
-        target = out_dir / name
-        _write_secret_file(target, payload)
-        written.append(target)
-    return written
+    # 两阶段提交：先全部落到同目录临时文件并收窄权限，再原子替换目标，避免半成品或宽权限残留。
+    staged = []
+    try:
+        for name, payload in artifacts.items():
+            target = out_dir / name
+            text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            fd, tmp_str = tempfile.mkstemp(prefix=".pairing-", suffix=".tmp", dir=str(out_dir))
+            tmp = Path(tmp_str)
+            staged.append((tmp, target))
+            try:
+                handle = os.fdopen(fd, "w", encoding="utf-8")
+            except Exception:
+                # fdopen 失败时 fd 尚未交给文件对象，需显式关闭避免描述符泄漏。
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+            with handle:
+                handle.write(text)
+            _secure_permissions(tmp)
+        for tmp, target in staged:
+            os.replace(str(tmp), str(target))
+    except Exception:
+        for tmp, _ in staged:
+            try:
+                os.unlink(str(tmp))
+            except OSError:
+                pass
+        raise
+    return targets
 
 
 def main(argv=None) -> int:

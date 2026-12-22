@@ -200,18 +200,18 @@ flowchart TD
   - `assistant_adb_ops.py` 的 `ACCESSIBILITY_COMPONENT` 与 `AndroidManifest.xml` 精确一致（`.assistant.lock.AssistantLockAccessibilityService`），且 `provision_device_owner` 先读取已有 `enabled_accessibility_services` 追加去重，不覆盖用户既有服务；
   - `.gitignore` 忽略 `laptop_assistant_pairing.json`、`node_a_import.json`、`node_b_import.json`。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `tests/scripts/test_assistant_ops_scripts.py` 新增用例：
     - `test_accessibility_component_matches_android_manifest`（直接解析 `app/src/main/AndroidManifest.xml` 提取绑定 `BIND_ACCESSIBILITY_SERVICE` 的组件名，断言等于 `assistant_adb_ops.ACCESSIBILITY_COMPONENT`）；
     - `test_provision_appends_accessibility_service_without_overwriting_existing`（桩 runner 返回已有 `com.other/.Svc`，断言写入值为 `com.other/.Svc:<ACCESSIBILITY_COMPONENT>` 且重复执行不产生重复项）；
     - `test_pair_nodes_force_replaces_atomically_and_invokes_icacls_on_windows`（模拟 `os.name == "nt"` 断言调用 `icacls` 且异常中断时保留原文件）；
     - `test_gitignore_ignores_pairing_artifacts`（检查 `.gitignore` 涵盖三份配对 JSON 文件名）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `python3 -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"`
   - Expected: 4 项新用例 FAIL（当前常量缺 `Lock`、覆盖已有列表、未调用 `icacls`、`.gitignore` 缺条目）。
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 修订 `scripts/assistant_pair_nodes.py`、`scripts/assistant_adb_ops.py` 与 `.gitignore`（保留既有 `.gitignore` 规则不删改）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `LC_ALL=C PYTHONUTF8=0 python3 -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"`
   - 输出提交草案：`fix(scripts): 对齐无障碍组件名并加固配对脚本 Windows ACL 与原子替换`。
 
