@@ -27,13 +27,13 @@ import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockAccessibilityService;
+import com.example.rk3288_opencv.assistant.lock.AssistantLockController;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockState;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockStateMachine;
 import com.example.rk3288_opencv.assistant.sync.NodeSyncCoordinator;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -53,20 +53,17 @@ public class AssistantHomeActivity extends AppCompatActivity {
     private AssistantLocalStore store;
     private FeedCardViewModel feed;
     private AssistantUiPresenter presenter;
-    private DeviceLockStateMachine lockMachine;
+    private AssistantLockController controller;
     private NodeSyncCoordinator syncCoordinator;
     private boolean resumed;
 
+    // 仅负责本 Activity 的界面刷新；自动回锁与锁屏拉起统一由进程级控制器完成。
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            if (lockMachine != null) {
-                lockMachine.tick();
-                if (lockMachine.getState() == DeviceLockState.LOCKED) {
-                    startActivity(new Intent(AssistantHomeActivity.this, AssistantLockActivity.class));
-                    finish();
-                    return;
-                }
+            if (controller != null && controller.getState() == DeviceLockState.LOCKED) {
+                finish();
+                return;
             }
             render();
             if (resumed) {
@@ -93,7 +90,9 @@ public class AssistantHomeActivity extends AppCompatActivity {
             Log.w(TAG, "load: 读取本地待办失败: " + e.getMessage());
         }
         feed = new FeedCardViewModel(store, clock);
-        lockMachine = new DeviceLockStateMachine(clock, new DeviceLockStateMachine.CameraWakeCallback() {
+        controller = AssistantLockController.getInstance();
+        controller.bindContext(this);
+        controller.setCameraWakeCallback(new DeviceLockStateMachine.CameraWakeCallback() {
             @Override
             public void onStopCamera() {
                 try {
@@ -107,21 +106,40 @@ public class AssistantHomeActivity extends AppCompatActivity {
             public boolean onPresenceCheck() {
                 return false;
             }
-        }, Collections.singleton("ph.spacedesk.beta"));
-        lockMachine.unlockToAssistant();
-        presenter = new AssistantUiPresenter(feed, anchor, lockMachine);
-        AssistantLockAccessibilityService.setForegroundListener(new AssistantLockAccessibilityService.ForegroundListener() {
-            @Override
-            public void onForegroundPackage(String packageName, boolean mirrorWhitelisted) {
-                if (lockMachine != null) {
-                    lockMachine.onForegroundPackageChanged(packageName);
-                }
-            }
         });
+        // 解锁只由 AssistantLockActivity.unlockAndEnterHome() 负责；Home 若在 LOCKED 态被创建
+        // （例如锁屏页异常重建）必须立即结束且绝不渲染私人待办。
+        if (controller.getState() == DeviceLockState.LOCKED) {
+            finish();
+            return;
+        }
+        presenter = new AssistantUiPresenter(feed, anchor, controller.getStateMachine());
 
         wireBottomBar();
         wireTodoInput();
         render();
+    }
+
+    /**
+     * 无无障碍权限或进程被回收后重建时由 onStart/onResume 补做：确保后台定时器在跑、
+     * 补推进状态机并重新绑定前台监听器。诚实边界：没有无障碍授权时仍需依赖 Activity
+     * 生命周期与定时拉起，无法假装持续强控。
+     */
+    private void startControllerAndBindListener() {
+        if (controller == null) {
+            return;
+        }
+        controller.start();
+        controller.tick();
+        AssistantLockAccessibilityService.setForegroundListener(
+                new AssistantLockAccessibilityService.ForegroundListener() {
+                    @Override
+                    public void onForegroundPackage(String packageName, boolean mirrorWhitelisted) {
+                        if (controller != null) {
+                            controller.onForegroundPackage(packageName, mirrorWhitelisted);
+                        }
+                    }
+                });
     }
 
     public void setSyncCoordinator(NodeSyncCoordinator coordinator) {
@@ -131,8 +149,8 @@ public class AssistantHomeActivity extends AppCompatActivity {
     @Override
     public void onUserInteraction() {
         super.onUserInteraction();
-        if (lockMachine != null) {
-            lockMachine.onUserActivity();
+        if (controller != null) {
+            controller.onUserActivity();
         }
     }
 
@@ -140,14 +158,21 @@ public class AssistantHomeActivity extends AppCompatActivity {
         Button lockButton = findViewById(R.id.btn_lock_now);
         if (lockButton != null) {
             lockButton.setOnClickListener(v -> {
-                lockMachine.lockNow();
-                startActivity(new Intent(this, AssistantLockActivity.class));
+                // 一键锁屏由控制器统一递增锁屏引用计数并拉起锁屏页，同时结束 Home 防止私人内容残留。
+                if (controller != null) {
+                    controller.lockNow();
+                }
                 finish();
             });
         }
         Button backgroundButton = findViewById(R.id.btn_background);
         if (backgroundButton != null) {
-            backgroundButton.setOnClickListener(v -> moveTaskToBack(true));
+            backgroundButton.setOnClickListener(v -> {
+                if (controller != null) {
+                    controller.onAppMovedToBackground();
+                }
+                moveTaskToBack(true);
+            });
         }
         Button mirrorButton = findViewById(R.id.btn_mirror_spacedesk);
         if (mirrorButton != null) {
@@ -423,15 +448,36 @@ public class AssistantHomeActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (controller != null && controller.getState() == DeviceLockState.LOCKED) {
+            finish();
+            return;
+        }
+        startControllerAndBindListener();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (presenter == null || controller == null
+                || controller.getState() == DeviceLockState.LOCKED) {
+            finish();
+            return;
+        }
         resumed = true;
         handler.removeCallbacks(ticker);
+        startControllerAndBindListener();
+        if (controller.getState() == DeviceLockState.LOCKED) {
+            finish();
+            return;
+        }
         ticker.run();
     }
 
     @Override
     protected void onPause() {
+        // 只停本 Activity 的界面刷新；进程级锁控制器定时器不得随 Home 暂停/销毁而取消。
         resumed = false;
         handler.removeCallbacks(ticker);
         super.onPause();

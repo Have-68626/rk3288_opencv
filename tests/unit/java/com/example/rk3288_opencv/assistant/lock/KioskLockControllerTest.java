@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ public class KioskLockControllerTest {
         final String pkg = "com.example.rk3288_opencv";
         final boolean deviceOwner;
         boolean lockTaskPackagesSet;
+        boolean setPackagesResult = true;
         final List<String> events = new ArrayList<String>();
         int startCalls;
         int stopCalls;
@@ -40,8 +42,11 @@ public class KioskLockControllerTest {
 
         @Override
         public boolean setLockTaskPackages(String... packages) {
-            lockTaskPackagesSet = true;
             events.add("setLockTaskPackages:" + Arrays.toString(packages));
+            if (!setPackagesResult) {
+                return false;
+            }
+            lockTaskPackagesSet = true;
             return true;
         }
 
@@ -71,6 +76,11 @@ public class KioskLockControllerTest {
             fallbackReason = reason;
             events.add("accessibilityFallback:" + reason);
         }
+    }
+
+    @Before
+    public void setUp() {
+        KioskLockController.resetLockScreenActiveForTesting();
     }
 
     @Test
@@ -118,5 +128,23 @@ public class KioskLockControllerTest {
         // 降级后退出也不得崩溃。
         KioskLockController.Outcome exited = KioskLockController.exitLockedKiosk(host);
         assertFalse(exited.kioskActive);
+    }
+
+    @Test
+    public void doesNotStartLockTaskWhenSetPackagesFails() {
+        FakeHost host = new FakeHost(true);
+        host.setPackagesResult = false;
+        KioskLockController.Outcome outcome = KioskLockController.enterLockedKiosk(host);
+        assertEquals("setLockTaskPackages 失败时绝不调用 startLockTask", 0, host.startCalls);
+        assertFalse(host.lockTaskPackagesSet);
+        assertTrue("必须降级到无障碍模式", host.fallbackCalls >= 1);
+        assertEquals(KioskLockController.REASON_LOCK_TASK_PACKAGES_FAILED, host.fallbackReason);
+        assertFalse("失败回退后不得保持系统栏隐藏", host.systemBarsHidden);
+        assertFalse(outcome.kioskActive);
+        assertTrue(outcome.accessibilityFallback);
+        assertEquals(KioskLockController.MODE_ACCESSIBILITY_FALLBACK, outcome.mode);
+        assertEquals(KioskLockController.REASON_LOCK_TASK_PACKAGES_FAILED, outcome.reason);
+        assertFalse("enterLockedKiosk 不得绕过令牌引用计数直接置锁屏态",
+                KioskLockController.isLockScreenActive());
     }
 }

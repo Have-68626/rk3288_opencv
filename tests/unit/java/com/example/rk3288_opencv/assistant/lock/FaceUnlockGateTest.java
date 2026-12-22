@@ -92,6 +92,30 @@ public class FaceUnlockGateTest {
     }
 
     @Test
+    public void rejectedNotAuthorizedIncrementsFailureAndTriggersBackoff() {
+        FakeClock clock = new FakeClock(600_000L);
+        FaceUnlockGate gate = newGate(clock);
+        for (int i = 0; i < 4; i++) {
+            assertTrue(gate.openRecognitionWindow());
+            assertEquals(FaceUnlockGate.Decision.REJECTED_NOT_AUTHORIZED,
+                    gate.onRecognitionEvent("visitor", 0.99, false));
+            assertEquals("白名单外已识别人脸每窗口计 1 次失败", i + 1, gate.consecutiveFailures());
+            // 同一窗口内重复事件不再重复计数。
+            assertEquals(FaceUnlockGate.Decision.FAILURE_ALREADY_COUNTED,
+                    gate.onRecognitionEvent("visitor", 0.99, false));
+            assertEquals(i + 1, gate.consecutiveFailures());
+            assertFalse(gate.isBackoffActive());
+        }
+        assertTrue(gate.openRecognitionWindow());
+        assertEquals(FaceUnlockGate.Decision.REJECTED_NOT_AUTHORIZED,
+                gate.onRecognitionEvent("visitor", 0.99, false));
+        assertEquals(5, gate.consecutiveFailures());
+        assertTrue("累计 5 次未授权识别人脸必须触发退避", gate.isBackoffActive());
+        assertEquals(15_000L, gate.remainingBackoffMs());
+        assertFalse("退避期不得开启新识别窗口", gate.openRecognitionWindow());
+    }
+
+    @Test
     public void fiveWindowFailuresTriggerMonotonicExponentialBackoff() {
         FakeClock clock = new FakeClock(500_000L);
         FaceUnlockGate gate = newGate(clock);

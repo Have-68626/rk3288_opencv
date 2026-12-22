@@ -235,7 +235,7 @@ flowchart TD
     - 未启用无障碍或进程被回收后重启时，由 `AssistantHomeActivity` `onStart`/`onResume` 补做 `tick()` 并重新绑定监听器（诚实声明降级边界，不假装无权限仍可强制拉回）。
   - `KioskLockController` 支持实例令牌/引用计数（`acquireLockScreenActive()` / `releaseLockScreenActive()`），旧实例 `onDestroy` 不误清活跃新实例标志；仅当 `setLockTaskPackages` 成功后才执行 `startLockTask()`，失败即回退状态。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantLockControllerTest`：
     - `autoLocksAfterIdleEvenWhenHomeActivityPausedOrDestroyed`（模拟 Home 切后台 300s 后调用假时钟推进，断言触发锁定、先增引用计数再触发拉起标志）；
     - `oldLockActivityDestroyDoesNotClearNewInstanceActiveFlag`（模拟新实例 acquire → 旧实例 release，断言 `isLockScreenActive()` 仍为 `true`）；
@@ -244,13 +244,13 @@ flowchart TD
   - `OfflinePinVerifierTest`：`backoffPersistsAcrossVerifierRecreationAndBootAwareAnchor`（重建实例后失败计数/退避不清零，且 PBKDF2 慢计算不在对象监控锁内阻塞只读状态查询）。
   - `KioskLockControllerTest`：`doesNotStartLockTaskWhenSetPackagesFails`（`setLockTaskPackages` 返回失败时不调用 `startLockTask` 且回退状态）。
   - `AssistantExitKioskReceiverTest`：`sanitizeReasonStripsUnicodeLineSeparators`（输入含 `\u2028`、`\u2029`、控制符均被剔除或替换）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.*"`
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 实现 `AssistantLockController` 并接入 `AssistantLockAccessibilityService` 与 `AssistantHomeActivity`（Home 仅订阅状态与转发用户活动，不在 `onPause` 停表，修复自身包名判断）；
   - 更新 `FaceUnlockGate`、`OfflinePinVerifier`（持久化接口 + 锁外执行 PBKDF2）、`KioskLockController`（引用计数 + `packagesSet` 门禁）、`AssistantExitKioskReceiver`（Unicode 行分隔符过滤与注记本地 `/data/local/tmp` 写权限风险边界）；
   - `AssistantLockActivity.readAndClearPin` 改为逐字符从 `Editable.getChars(...)` 拷入 `char[]` 后立即清零 `Editable`（避免生成不可擦除 `String` 副本）。保留 `btn_face_unlock`/`btn_pin_regular`/`btn_pin_emergency`/`buildLockUiState` 等既有 ID 与契约。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug`
   - Expected: 全部单测通过、`AssistantUiPresenterTest` 通过、`lintDebug` 无新增安全/阻断告警。
   - 输出提交草案：`fix(android): 抽离进程级锁控制器修复后台回锁并加固 PIN/Kiosk/逃生边界`。

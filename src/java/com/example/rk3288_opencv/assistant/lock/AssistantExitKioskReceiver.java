@@ -10,6 +10,10 @@ import java.io.File;
 /**
  * 运行时 EXIT_KIOSK 逃生广播接收器：仅在锁屏页存活期间动态注册，校验逃生标记与锁定态后
  * 通过回调交由 AssistantLockActivity 执行退出；绝不自行拉起新 Activity。
+ *
+ * <p>A-15 残余风险边界：逃生标记位于 {@code /data/local/tmp}，在设备上具备该目录写权限的
+ * 本地应用/调试进程可伪造逃生标记触发退出；这是平台权限边界而非本接收器可封闭的缺口，
+ * 本类保持既有逃生语义不变。</p>
  */
 public class AssistantExitKioskReceiver extends BroadcastReceiver {
 
@@ -80,7 +84,7 @@ public class AssistantExitKioskReceiver extends BroadcastReceiver {
         StringBuilder sb = new StringBuilder(rawReason.length());
         for (int i = 0; i < rawReason.length(); i++) {
             char c = rawReason.charAt(i);
-            if (c < 0x20 || c == 0x7F) {
+            if (isControlOrLineSeparator(c)) {
                 if (sb.length() > 0 && sb.charAt(sb.length() - 1) != ' ') {
                     sb.append(' ');
                 }
@@ -96,5 +100,20 @@ public class AssistantExitKioskReceiver extends BroadcastReceiver {
             cleaned = cleaned.substring(0, MAX_REASON_LENGTH).trim();
         }
         return cleaned;
+    }
+
+    /**
+     * 控制符与换行类分隔符统一视为空白：除 C0 与 DEL 外，还覆盖 C1 控制符（U+0080–U+009F）
+     * 与 Unicode 行/段分隔符（如 U+2028/U+2029），防止日志注入伪造换行。
+     */
+    private static boolean isControlOrLineSeparator(char c) {
+        if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
+            return true;
+        }
+        if (c == '\u2028' || c == '\u2029') {
+            return true;
+        }
+        int type = Character.getType(c);
+        return type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
     }
 }
