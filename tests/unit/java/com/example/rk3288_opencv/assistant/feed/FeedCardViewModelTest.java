@@ -191,6 +191,39 @@ public class FeedCardViewModelTest {
         assertFalse(text.contains("Calendar.getInstance"));
     }
 
+    @Test
+    public void unknownReceivedTimestampDoesNotFakeJustNow() throws Exception {
+        FakeClock clock = new FakeClock(100_000L);
+        AssistantLocalStore store = new AssistantLocalStore(new File(tmp.newFolder("store4"), "store.txt"));
+        FeedCardViewModel vm = new FeedCardViewModel(store, clock);
+        AssistantFeedCard weather = card("weather:default", "weather", "public_lockscreen", "今日天气", "12.0°C 多云");
+        weather.ttlSec = 900;
+
+        // 直接经 setCards 注入：从未登记接收时刻，不得伪造“刚刚更新”。
+        vm.setCards(Arrays.asList(weather));
+        FeedCardViewModel.ViewCard unknown = findType(vm.buildLockedCards(), "weather");
+        assertNotNull(unknown);
+        assertEquals("未知接收时刻必须保持空新鲜度文本", "", unknown.freshnessText);
+        assertFalse(unknown.freshnessStale);
+        assertEquals("今日天气", unknown.title);
+        assertEquals("12.0°C 多云", unknown.summary);
+        assertTrue(unknown.keyValues.isEmpty());
+
+        // setWeatherCard 登记接收时刻后恢复既有新鲜度语义。
+        vm.setWeatherCard(weather);
+        FeedCardViewModel.ViewCard fresh = findType(vm.buildLockedCards(), "weather");
+        assertNotNull(fresh);
+        assertEquals("刚刚更新", fresh.freshnessText);
+        assertFalse(fresh.freshnessStale);
+
+        // 再次整体替换卡片集必须清空旧观测映射，避免沿用过期接收时刻。
+        vm.setCards(Arrays.asList(weather));
+        FeedCardViewModel.ViewCard afterReplace = findType(vm.buildLockedCards(), "weather");
+        assertNotNull(afterReplace);
+        assertEquals("", afterReplace.freshnessText);
+        assertFalse(afterReplace.freshnessStale);
+    }
+
     private static FeedCardViewModel.ViewCard findType(List<FeedCardViewModel.ViewCard> cards, String type) {
         for (FeedCardViewModel.ViewCard vc : cards) {
             if (type.equals(vc.cardType)) return vc;

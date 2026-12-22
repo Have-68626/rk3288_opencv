@@ -15,15 +15,26 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 /** A3-2：无墙钟加密 WS 客户端/嵌入式服务端与离线 P2P 故障转移。 */
@@ -401,5 +412,457 @@ public class NodeSyncCoordinatorTest {
 
         coordinatorB.stop();
         laptopServer.stop();
+    }
+
+    @Test
+    public void wsProtocolRoundTripsEscapedQuotesBackslashNewlineAndUnicode() {
+        String[] values = {
+                "a\"b\\c\n中",
+                "结尾反斜杠\\",
+                "制表\t回车\r混合",
+                "引号\"中\\反斜杠",
+                "控制\u0001字符",
+        };
+        for (String value : values) {
+            String json = "{\"title\":\"" + AssistantWsProtocol.escapeJson(value) + "\"}";
+            assertEquals("JSON 字符串往返必须无损", value,
+                    AssistantWsProtocol.extractJsonString(json, "title"));
+        }
+
+        // 字面 Unicode 转义（四个十六进制位）解码为对应字符。
+        assertEquals("中文", AssistantWsProtocol.extractJsonString("{\"title\":\"\\u4e2d\\u6587\"}", "title"));
+        // 值内的 \" 不得被当作结束引号。
+        assertEquals("a\"b", AssistantWsProtocol.extractJsonString("{\"title\":\"a\\\"b\"}", "title"));
+        // \/、\b、\f 标准转义。
+        assertEquals("a/b\b\f", AssistantWsProtocol.extractJsonString("{\"title\":\"a\\/b\\b\\f\"}", "title"));
+        // 未知转义按字面保留被转义字符（不静默丢弃）。
+        assertEquals("xq", AssistantWsProtocol.extractJsonString("{\"title\":\"x\\q\"}", "title"));
+
+        // 未闭合、非法 Unicode 转义、缺少 key 均返回 null（不静默损坏）。
+        assertNull(AssistantWsProtocol.extractJsonString("{\"title\":\"abc", "title"));
+        assertNull(AssistantWsProtocol.extractJsonString("{\"title\":\"\\u12\"}", "title"));
+        assertNull(AssistantWsProtocol.extractJsonString("{\"title\":\"\\uZZZZ\"}", "title"));
+        assertNull(AssistantWsProtocol.extractJsonString("{\"other\":\"x\"}", "title"));
+        assertNull(AssistantWsProtocol.extractJsonString(null, "title"));
+    }
+
+    @Test
+    public void concurrentSendAndClosePreservesSeqAndThrowsNoUncaughtNpe() throws Exception {
+        final byte[] pairKey = filledKey(0x5A);
+        AssistantEmbeddedWsServer.Config serverCfg = new AssistantEmbeddedWsServer.Config();
+        serverCfg.serverId = "node_a";
+        serverCfg.bindHost = "127.0.0.1";
+        serverCfg.port = 0;
+        serverCfg.pairKeys.put("node_b", pairKey);
+        serverCfg.utcClockMs = () -> 0L;
+        final AssistantEmbeddedWsServer server = new AssistantEmbeddedWsServer(serverCfg);
+        final List<String> received = Collections.synchronizedList(new ArrayList<>());
+        server.setMessageHandler((clientNodeId, json) -> received.add(json));
+        server.start();
+        final int port = server.getBoundPort();
+        AssistantWsClient sender = null;
+        try {
+            // (a) 多线程并发 sendJson：写锁必须覆盖「加密递增序号 + socket 写出」，
+            // 否则对端会因序号乱序触发 replay_or_out_of_order 断链并丢失消息。
+            AssistantWsClient.Config cc = new AssistantWsClient.Config();
+            cc.host = "127.0.0.1";
+            cc.port = port;
+            cc.clientId = "node_b";
+            cc.expectedServerId = "node_a";
+            cc.pairKey32 = pairKey;
+            cc.connectTimeoutMs = 2000;
+            cc.handshakeTimeoutMs = 2000;
+            sender = new AssistantWsClient(cc);
+            assertTrue("前置：客户端应完成握手", sender.connectAndHandshake());
+            sender.startReader(new AssistantWsClient.Listener() {
+                @Override public void onMessage(String json) {}
+
+                @Override public void onHeartbeat() {}
+
+                @Override public void onDisconnected(String reason) {}
+            });
+
+            final int threads = 6;
+            final int perThread = 30;
+            final int total = threads * perThread;
+            final AssistantWsClient sendClient = sender;
+            final List<Throwable> sendFailures = Collections.synchronizedList(new ArrayList<>());
+            final CountDownLatch go = new CountDownLatch(1);
+            List<Thread> workers = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                final int tid = t;
+                Thread w = new Thread(() -> {
+                    try {
+                        go.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    for (int k = 0; k < perThread; k++) {
+                        try {
+                            sendClient.sendJson("{\"type\":\"stress\",\"payload\":\"t" + tid + "-" + k + "\"}");
+                        } catch (IOException | RuntimeException e) {
+                            sendFailures.add(e);
+                        }
+                    }
+                }, "send-stress-" + tid);
+                w.setUncaughtExceptionHandler((th, e) -> sendFailures.add(e));
+                workers.add(w);
+                w.start();
+            }
+            go.countDown();
+            for (Thread w : workers) {
+                w.join(10_000L);
+            }
+            assertTrue("并发发送不得出现失败: " + sendFailures, sendFailures.isEmpty());
+            assertTrue("服务端应完整收到全部并发消息: " + received.size() + "/" + total,
+                    waitUntil(() -> received.size() >= total, 5000));
+            Set<String> seen = new HashSet<>();
+            synchronized (received) {
+                for (String json : received) {
+                    String payload = AssistantWsProtocol.extractJsonString(json, "payload");
+                    if (payload != null) {
+                        seen.add(payload);
+                    }
+                }
+            }
+            assertEquals("全部唯一 payload 都必须无损送达", total, seen.size());
+            sender.close();
+
+            // (b) 发送与 close 并发：只允许 IOException，不得有未捕获 RuntimeException/NPE。
+            final List<Throwable> uncaught = Collections.synchronizedList(new ArrayList<>());
+            for (int round = 0; round < 3; round++) {
+                final AssistantWsClient racer = new AssistantWsClient(cc);
+                assertTrue("前置：racer 应完成握手", racer.connectAndHandshake());
+                racer.startReader(new AssistantWsClient.Listener() {
+                    @Override public void onMessage(String json) {}
+
+                    @Override public void onHeartbeat() {}
+
+                    @Override public void onDisconnected(String reason) {}
+                });
+                List<Thread> raceThreads = new ArrayList<>();
+                for (int t = 0; t < 4; t++) {
+                    final int tid = t;
+                    Thread w = new Thread(() -> {
+                        for (int k = 0; k < 120; k++) {
+                            try {
+                                racer.sendJson("{\"type\":\"race\",\"payload\":\"r" + tid + "-" + k + "\"}");
+                            } catch (IOException ignored) {
+                                // 连接已关闭属预期。
+                            } catch (RuntimeException e) {
+                                uncaught.add(e);
+                            }
+                        }
+                    }, "race-send-" + round + "-" + t);
+                    w.setUncaughtExceptionHandler((th, e) -> uncaught.add(e));
+                    raceThreads.add(w);
+                    w.start();
+                }
+                Thread closer = new Thread(() -> {
+                    for (int k = 0; k < 40; k++) {
+                        racer.close();
+                        Thread.yield();
+                    }
+                }, "race-close-" + round);
+                closer.setUncaughtExceptionHandler((th, e) -> uncaught.add(e));
+                closer.start();
+                for (Thread w : raceThreads) {
+                    w.join(10_000L);
+                }
+                closer.join(10_000L);
+                racer.close();
+            }
+            assertTrue("并发 close/sendJson 不得抛出未捕获异常: " + uncaught, uncaught.isEmpty());
+        } finally {
+            if (sender != null) {
+                sender.close();
+            }
+            server.stop();
+        }
+    }
+
+    @Test
+    public void embeddedServerRejectsConnectionsAboveMaxLimit() throws Exception {
+        final byte[] kPair = filledKey(0x9A);
+        AssistantEmbeddedWsServer.Config cfg = new AssistantEmbeddedWsServer.Config();
+        cfg.serverId = "node_a";
+        cfg.bindHost = "127.0.0.1";
+        cfg.port = 0;
+        cfg.pairKeys.put("node_b", kPair);
+        cfg.utcClockMs = () -> 0L;
+        final AssistantEmbeddedWsServer server = new AssistantEmbeddedWsServer(cfg);
+        server.start();
+        final int port = server.getBoundPort();
+        final List<Socket> rawSockets = Collections.synchronizedList(new ArrayList<>());
+        final AtomicBoolean keepRawAlive = new AtomicBoolean(true);
+        // 裸连接周期性发送空白字节，保持服务端 readHttpHead 的 3 秒读超时不触发，避免慢机 flake。
+        Thread rawFeeder = new Thread(() -> {
+            while (keepRawAlive.get()) {
+                synchronized (rawSockets) {
+                    for (Socket s : rawSockets) {
+                        try {
+                            s.getOutputStream().write(' ');
+                            s.getOutputStream().flush();
+                        } catch (IOException | RuntimeException ignored) {
+                            // 连接已关闭
+                        }
+                    }
+                }
+                try {
+                    Thread.sleep(250L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "raw-keepalive");
+        rawFeeder.setDaemon(true);
+        rawFeeder.start();
+        AssistantWsClient client = null;
+        try {
+            for (int i = 0; i < AssistantEmbeddedWsServer.MAX_CONNECTIONS; i++) {
+                Socket s = new Socket();
+                s.connect(new InetSocketAddress("127.0.0.1", port), 2000);
+                synchronized (rawSockets) {
+                    rawSockets.add(s);
+                }
+            }
+            assertTrue("服务端应接受满额连接",
+                    waitUntil(() -> server.activeConnectionCount()
+                            == AssistantEmbeddedWsServer.MAX_CONNECTIONS, 5000));
+
+            Socket overflow = new Socket();
+            overflow.connect(new InetSocketAddress("127.0.0.1", port), 2000);
+            try {
+                overflow.setSoTimeout(2000);
+                InputStream in = overflow.getInputStream();
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                int b;
+                while ((b = in.read()) >= 0) {
+                    buf.write(b);
+                }
+                String resp = new String(buf.toByteArray(), StandardCharsets.UTF_8);
+                assertTrue("超过上限的连接必须被拒绝并关闭: " + resp, resp.contains("503"));
+                assertFalse("被拒绝连接不得升级为 WebSocket", resp.contains("101"));
+            } finally {
+                try {
+                    overflow.close();
+                } catch (IOException ignored) {
+                    // ignore
+                }
+            }
+            assertTrue("拒绝分支不得占用活跃槽",
+                    waitUntil(() -> server.activeConnectionCount()
+                            == AssistantEmbeddedWsServer.MAX_CONNECTIONS, 2000));
+
+            // 释放一条旧连接后计数回退，新握手应成功（证明上限不是永久锁死）。
+            Socket released;
+            synchronized (rawSockets) {
+                released = rawSockets.remove(0);
+            }
+            released.close();
+            assertTrue("关闭旧连接后活跃计数应下降",
+                    waitUntil(() -> server.activeConnectionCount()
+                            < AssistantEmbeddedWsServer.MAX_CONNECTIONS, 3000));
+
+            AssistantWsClient.Config cc = new AssistantWsClient.Config();
+            cc.host = "127.0.0.1";
+            cc.port = port;
+            cc.clientId = "node_b";
+            cc.expectedServerId = "node_a";
+            cc.pairKey32 = kPair;
+            cc.connectTimeoutMs = 2000;
+            cc.handshakeTimeoutMs = 2000;
+            client = new AssistantWsClient(cc);
+            assertTrue("释放容量后应允许新连接完成握手", client.connectAndHandshake());
+            final AssistantWsClient activeClient = client;
+            assertTrue("握手完成后的 WS 连接应计入活跃连接（期望满额），当前=" + server.activeConnectionCount(),
+                    waitUntil(() -> server.activeConnectionCount()
+                            == AssistantEmbeddedWsServer.MAX_CONNECTIONS, 2000));
+            assertTrue("握手完成后的 WS 连接应登记到 connections",
+                    waitUntil(() -> server.hasConnectedClient("node_b"), 2000));
+
+            // 断开已建立客户端并释放全部裸连接后，活跃计数必须归零（槽只释放一次且无泄漏）。
+            activeClient.close();
+            synchronized (rawSockets) {
+                for (Socket s : rawSockets) {
+                    try {
+                        s.close();
+                    } catch (IOException ignored) {
+                        // ignore
+                    }
+                }
+                rawSockets.clear();
+            }
+            assertTrue("全部连接关闭后活跃计数应归零，当前=" + server.activeConnectionCount(),
+                    waitUntil(() -> server.activeConnectionCount() == 0, 3000));
+
+            // 独立验证：仅一条已完成握手的 WS 连接计入活跃数，且断开后降回 0。
+            client = new AssistantWsClient(cc);
+            assertTrue("独立握手应成功", client.connectAndHandshake());
+            assertTrue("已完成握手的连接必须计入活跃连接（期望 1），当前=" + server.activeConnectionCount(),
+                    waitUntil(() -> server.activeConnectionCount() == 1, 2000));
+            client.close();
+            assertTrue("客户端断开后活跃计数应降回 0，当前=" + server.activeConnectionCount(),
+                    waitUntil(() -> server.activeConnectionCount() == 0, 3000));
+        } finally {
+            if (client != null) {
+                client.close();
+            }
+            keepRawAlive.set(false);
+            rawFeeder.interrupt();
+            synchronized (rawSockets) {
+                for (Socket s : rawSockets) {
+                    try {
+                        s.close();
+                    } catch (IOException ignored) {
+                        // ignore
+                    }
+                }
+                rawSockets.clear();
+            }
+            server.stop();
+        }
+    }
+
+    @Test
+    public void publishLocalTodoChangeDoesNotBlockOnHandshakeAndUsesBackoff() throws Exception {
+        // “吞连接不应答”的本地服务端：accept 后不读不写，迫使客户端握手超时。
+        final ServerSocket stubServer = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
+        final int stubPort = stubServer.getLocalPort();
+        final AtomicInteger acceptCount = new AtomicInteger();
+        final List<Socket> accepted = Collections.synchronizedList(new ArrayList<>());
+        final AtomicBoolean stubRun = new AtomicBoolean(true);
+        Thread acceptThread = new Thread(() -> {
+            while (stubRun.get()) {
+                try {
+                    Socket s = stubServer.accept();
+                    acceptCount.incrementAndGet();
+                    accepted.add(s);
+                } catch (IOException e) {
+                    if (!stubRun.get()) {
+                        return;
+                    }
+                }
+            }
+        }, "stub-accept");
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+
+        final FakeClock clock = new FakeClock(50_000L);
+        final MonotonicClockAnchor anchor = new MonotonicClockAnchor(clock);
+        AssistantLocalStore store =
+                new AssistantLocalStore(new File(tmp.newFolder("b-backoff"), "store.txt"));
+        store.load();
+        NodeSyncCoordinator.NodeConfig cfg = baseConfig("node_b");
+        cfg.laptopPairKey32 = filledKey(0x99);
+        cfg.laptopPort = stubPort;
+        cfg.connectTimeoutMs = 300;
+        cfg.handshakeTimeoutMs = 700;
+        cfg.tickIntervalMs = 10;
+        final NodeSyncCoordinator coordinator = new NodeSyncCoordinator(cfg, store, anchor, clock);
+        Thread starter = new Thread(() -> {
+            try {
+                coordinator.start();
+            } catch (IOException ignored) {
+                // 不应发生
+            }
+        }, "coordinator-starter");
+        try {
+            starter.start();
+            assertTrue("首次建连应被 stub 接受", waitUntil(() -> acceptCount.get() == 1, 3000));
+
+            // 握手阻塞期间 publishLocalTodoChange 只入队，不得等待全局锁/握手完成。
+            AssistantTodoItem live = store.upsertLocal(draftTodo("todo-live", "实时待办", "node_b"), "node_b");
+            long t0 = System.nanoTime();
+            coordinator.publishLocalTodoChange(live);
+            long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+            assertTrue("publishLocalTodoChange 不得被握手阻塞（实测 " + elapsedMs + "ms）", elapsedMs < 300L);
+
+            starter.join(5000L);
+            assertFalse("首次握手失败后 start() 应已返回", starter.isAlive());
+            assertEquals(1, acceptCount.get());
+
+            // 退避窗口内 tick 不得重连。
+            coordinator.tick();
+            assertEquals("退避窗口内不得发起第二次连接", 1, acceptCount.get());
+
+            // 推进 INITIAL_RECONNECT_BACKOFF_MS 后允许重连。
+            clock.nowMs += NodeSyncCoordinator.INITIAL_RECONNECT_BACKOFF_MS;
+            coordinator.tick();
+            assertEquals("退避到期后应允许重连", 2, acceptCount.get());
+
+            // 指数退避：下一次窗口翻倍为 2 * INITIAL。
+            clock.nowMs += NodeSyncCoordinator.INITIAL_RECONNECT_BACKOFF_MS;
+            coordinator.tick();
+            assertEquals("第二次失败后窗口应翻倍", 2, acceptCount.get());
+            clock.nowMs += NodeSyncCoordinator.INITIAL_RECONNECT_BACKOFF_MS;
+            coordinator.tick();
+            assertEquals("退避翻倍到期后才允许第三次连接", 3, acceptCount.get());
+        } finally {
+            coordinator.stop();
+            stubRun.set(false);
+            try {
+                stubServer.close();
+            } catch (IOException ignored) {
+                // ignore
+            }
+            synchronized (accepted) {
+                for (Socket s : accepted) {
+                    try {
+                        s.close();
+                    } catch (IOException ignored) {
+                        // ignore
+                    }
+                }
+            }
+            acceptThread.join(1000L);
+        }
+    }
+
+    @Test
+    public void defaultUtcClockFallsBackToMonotonicAnchorNotZero() throws Exception {
+        NodeSyncCoordinator.NodeConfig defaults = new NodeSyncCoordinator.NodeConfig();
+        assertNull("NodeConfig.utcClockMs 默认必须为 null 以回退单调锚点", defaults.utcClockMs);
+
+        final byte[] kPeer = filledKey(0xAB);
+        final FakeClock clockA = new FakeClock(1_000L);
+        final MonotonicClockAnchor anchorA = new MonotonicClockAnchor(clockA);
+        anchorA.updateFromLaptop(ANCHOR_A_UTC);
+        AssistantLocalStore storeA =
+                new AssistantLocalStore(new File(tmp.newFolder("a-default-utc"), "store.txt"));
+        storeA.load();
+        NodeSyncCoordinator.NodeConfig cfgA = baseConfig("node_a");
+        cfgA.peerNodeId = "node_b";
+        cfgA.peerPairKey32 = kPeer;
+        cfgA.peerListenEnabled = true;
+        cfgA.peerListenHost = "127.0.0.1";
+        cfgA.peerListenPort = 0;
+        // 不显式设置 utcClockMs：必须回退到单调锚点而非 0。
+        NodeSyncCoordinator coordinatorA = new NodeSyncCoordinator(cfgA, storeA, anchorA, clockA);
+        AssistantWsClient client = null;
+        try {
+            coordinatorA.start();
+            int port = coordinatorA.getPeerListenPort();
+            assertTrue("对端监听端口应已绑定", port > 0);
+            AssistantWsClient.Config cc = new AssistantWsClient.Config();
+            cc.host = "127.0.0.1";
+            cc.port = port;
+            cc.clientId = "node_b";
+            cc.expectedServerId = "node_a";
+            cc.pairKey32 = kPeer;
+            cc.connectTimeoutMs = 2000;
+            cc.handshakeTimeoutMs = 2000;
+            client = new AssistantWsClient(cc);
+            assertTrue("裸客户端应完成握手", client.connectAndHandshake());
+            assertEquals(anchorA.currentDisplayUtcMs(), client.getServerUtcMs());
+            assertTrue("握手返回的 UTC 必须非 0", client.getServerUtcMs() > 0L);
+        } finally {
+            if (client != null) {
+                client.close();
+            }
+            coordinatorA.stop();
+        }
     }
 }

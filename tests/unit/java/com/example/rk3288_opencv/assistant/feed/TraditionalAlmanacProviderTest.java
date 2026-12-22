@@ -2,11 +2,18 @@ package com.example.rk3288_opencv.assistant.feed;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
+import com.tyme.lunar.LunarDay;
+import com.tyme.lunar.LunarHour;
+import com.tyme.lunar.LunarMonth;
+import com.tyme.lunar.LunarYear;
+import com.tyme.sixtycycle.SixtyCycleHour;
+import com.tyme.solar.SolarTime;
 
 import org.junit.Test;
 
@@ -18,8 +25,8 @@ import java.nio.file.Paths;
 /** A3-3：传统电子黄历 Provider（tyme4j）字段完整性与零墙钟约束。 */
 public class TraditionalAlmanacProviderTest {
 
-    // 2026-02-17T12:00:00Z（农历丙午年正月初一 午时）
-    private static final long KNOWN_UTC_MS = 1_771_329_600_000L;
+    // 2026-02-17T04:00:00Z = UTC+8 2026-02-17 12:00（农历丙午年正月初一 午时）
+    private static final long KNOWN_UTC_MS = 1_771_300_800_000L;
 
     static final class FakeClock implements ElapsedRealtimeClock {
         long nowMs;
@@ -132,5 +139,46 @@ public class TraditionalAlmanacProviderTest {
         TraditionalAlmanacSnapshot calibrated = TraditionalAlmanacProvider.compute(anchor);
         assertFalse(calibrated.calibrationRequired);
         assertEquals("2026-02-17", calibrated.solarDate);
+    }
+
+    @Test
+    public void crossUtcDayBoundaryUsesUtcPlus8ForDateAndHourPillar() throws Exception {
+        FakeClock clock = new FakeClock(10_000L);
+        MonotonicClockAnchor anchor = new MonotonicClockAnchor(clock);
+        // 2026-12-20T18:00:00Z 在 UTC+8 已是 2026-12-21 02:00（丑时），跨 UTC 日界。
+        anchor.updateFromLaptop(1_797_789_600_000L);
+
+        TraditionalAlmanacSnapshot snap = TraditionalAlmanacProvider.compute(anchor);
+        assertFalse(snap.calibrationRequired);
+        assertEquals("跨 UTC 日界必须按 UTC+8 翻日", "2026-12-21", snap.solarDate);
+
+        SolarTime expectedSolar = SolarTime.fromYmdHms(2026, 12, 21, 2, 0, 0);
+        LunarHour expectedLunarHour = expectedSolar.getLunarHour();
+        LunarDay expectedLunarDay = expectedLunarHour.getLunarDay();
+        LunarMonth expectedLunarMonth = expectedLunarDay.getLunarMonth();
+        LunarYear expectedLunarYear = expectedLunarMonth.getLunarYear();
+        assertEquals("农历必须按本地 2026-12-21 计算",
+                expectedLunarYear.getName() + expectedLunarMonth.getName() + expectedLunarDay.getName(),
+                snap.lunarDate);
+
+        SixtyCycleHour expectedHour = SixtyCycleHour.fromSolarTime(expectedSolar);
+        assertEquals("日柱必须按本地 2026-12-21 计算", expectedHour.getDay().getName(), snap.ganZhiDay);
+        assertEquals("时辰柱必须对应 UTC+8 本地 02:00 丑时",
+                expectedHour.getSixtyCycle().getName(), snap.ganZhiHour);
+
+        // 与按 UTC 18:00（酉时）计算的结果区分，防止回退成 UTC 时分。
+        SixtyCycleHour wrongUtcHour = SixtyCycleHour.fromSolarTime(
+                SolarTime.fromYmdHms(2026, 12, 20, 18, 0, 0));
+        assertNotEquals("不得按 UTC 18:00 生成时辰柱",
+                wrongUtcHour.getSixtyCycle().getName(), snap.ganZhiHour);
+
+        assertEquals(12, snap.twelveHourFortune.size());
+
+        // 结构守卫：不得依赖系统默认时区。
+        Path source = sourceRoot().resolve(
+                "src/java/com/example/rk3288_opencv/assistant/feed/TraditionalAlmanacProvider.java");
+        String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+        assertFalse("黄历不得依赖系统默认时区", text.contains("TimeZone.getDefault"));
+        assertFalse(text.contains("ZoneId.systemDefault"));
     }
 }

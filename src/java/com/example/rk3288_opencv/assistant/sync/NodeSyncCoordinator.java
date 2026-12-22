@@ -6,6 +6,7 @@ import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,10 +17,17 @@ import java.util.List;
  *
  * <p>状态机通过 {@link #tick()} 推进：生产默认后台线程周期调用；测试可关闭后台线程并手动
  * 推进 {@code tick()}，配合注入的 {@link ElapsedRealtimeClock} 做确定性验证。
+ *
+ * <p>并发约定：建连握手与网络写 socket 都在全局锁 {@code lock} 之外执行（仅锁内做状态判定与
+ * 快照），避免主线程的 {@link #publishLocalTodoChange(AssistantTodoItem)} 被阻塞握手拖住；
+ * 出站消息经专用发送线程按 FIFO 送达当前活动链路，失败由断链回调/重连快照收敛；
+ * 笔记本与对端各自独立维护单调时钟指数退避重连窗口。
  */
 public final class NodeSyncCoordinator {
 
     public static final long HEARTBEAT_TIMEOUT_MS = 15_000L;
+    public static final long INITIAL_RECONNECT_BACKOFF_MS = 1000L;
+    public static final long MAX_RECONNECT_BACKOFF_MS = 30_000L;
 
     public static final class NodeConfig {
         public String localNodeId = "";
@@ -36,7 +44,8 @@ public final class NodeSyncCoordinator {
         public int peerListenPort = 0;
         public int connectTimeoutMs = 500;
         public int handshakeTimeoutMs = 2000;
-        public AssistantEmbeddedWsServer.MillisSupplier utcClockMs = () -> 0L;
+        /** 默认 null：回退到 {@link MonotonicClockAnchor#currentDisplayUtcMs()}，而非返回 0。 */
+        public AssistantEmbeddedWsServer.MillisSupplier utcClockMs = null;
         public boolean runBackgroundThread = true;
         public long tickIntervalMs = 100L;
     }
@@ -60,17 +69,17 @@ public final class NodeSyncCoordinator {
         }
     }
 
-    private interface JsonSink {
-        void send(String json) throws IOException;
-    }
-
     private final NodeConfig config;
     private final AssistantLocalStore store;
     private final MonotonicClockAnchor anchor;
     private final ElapsedRealtimeClock clock;
     private final Object lock = new Object();
+    private final Object outboundLock = new Object();
+    private final ArrayDeque<String> outboundQueue = new ArrayDeque<>();
 
-    private boolean running;
+    private volatile boolean running;
+    /** 每次 start/stop 递增：用于丢弃 stop() 后才返回的在途建连结果与旧后台线程。 */
+    private volatile long runGeneration;
     private AssistantWsClient laptopClient;
     private AssistantWsClient peerClient;
     private AssistantEmbeddedWsServer peerServer;
@@ -82,6 +91,14 @@ public final class NodeSyncCoordinator {
     private String latestPinUpdateMessage;
     private String latestPolicyUpdateMessage;
     private Thread workerThread;
+    private Thread senderThread;
+
+    private boolean laptopConnecting;
+    private long laptopBackoffMs = INITIAL_RECONNECT_BACKOFF_MS;
+    private long laptopNextAttemptElapsedMs = 0L;
+    private boolean peerConnecting;
+    private long peerBackoffMs = INITIAL_RECONNECT_BACKOFF_MS;
+    private long peerNextAttemptElapsedMs = 0L;
 
     public NodeSyncCoordinator(NodeConfig config, AssistantLocalStore store, MonotonicClockAnchor anchor,
                                ElapsedRealtimeClock clock) {
@@ -95,9 +112,18 @@ public final class NodeSyncCoordinator {
     }
 
     public void start() throws IOException {
+        final long gen;
         synchronized (lock) {
             if (running) return;
             running = true;
+            runGeneration++;
+            gen = runGeneration;
+            laptopConnecting = false;
+            laptopBackoffMs = INITIAL_RECONNECT_BACKOFF_MS;
+            laptopNextAttemptElapsedMs = 0L;
+            peerConnecting = false;
+            peerBackoffMs = INITIAL_RECONNECT_BACKOFF_MS;
+            peerNextAttemptElapsedMs = 0L;
             if (config.peerListenEnabled) {
                 AssistantEmbeddedWsServer.Config sc = new AssistantEmbeddedWsServer.Config();
                 sc.serverId = config.localNodeId;
@@ -131,13 +157,22 @@ public final class NodeSyncCoordinator {
                     throw e;
                 }
             }
+            // 发送线程独立于 runBackgroundThread：测试关闭后台 tick 线程时仍需异步送达待办。
+            Thread sender = new Thread(() -> senderLoop(gen), "AssistantSyncSender-" + config.localNodeId);
+            sender.setDaemon(true);
+            senderThread = sender;
+            sender.start();
         }
         tick();
         if (config.runBackgroundThread) {
-            Thread t = new Thread(this::workerLoop, "AssistantSyncCoordinator-" + config.localNodeId);
+            Thread t = new Thread(() -> workerLoop(gen), "AssistantSyncCoordinator-" + config.localNodeId);
             t.setDaemon(true);
-            workerThread = t;
-            t.start();
+            synchronized (lock) {
+                if (running && runGeneration == gen) {
+                    workerThread = t;
+                    t.start();
+                }
+            }
         }
     }
 
@@ -146,8 +181,12 @@ public final class NodeSyncCoordinator {
         AssistantWsClient pc;
         AssistantEmbeddedWsServer ps;
         Thread w;
+        Thread s;
         synchronized (lock) {
             running = false;
+            runGeneration++;
+            laptopConnecting = false;
+            peerConnecting = false;
             lc = laptopClient;
             laptopClient = null;
             hasLaptopHeartbeat = false;
@@ -158,10 +197,24 @@ public final class NodeSyncCoordinator {
             peerServerClientNode = null;
             w = workerThread;
             workerThread = null;
+            s = senderThread;
+            senderThread = null;
         }
+        synchronized (outboundLock) {
+            outboundQueue.clear();
+            outboundLock.notifyAll();
+        }
+        if (s != null) s.interrupt();
         if (lc != null) lc.close();
         if (pc != null) pc.close();
         if (ps != null) ps.stop();
+        if (s != null) {
+            try {
+                s.join(200L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         if (w != null) w.interrupt();
     }
 
@@ -173,22 +226,46 @@ public final class NodeSyncCoordinator {
 
     /** 推进一次状态机（连接/超时检测/故障转移）；后台线程周期调用，测试可手动调用。 */
     public void tick() {
+        AssistantWsClient.Config laptopCfg = null;
+        long laptopGen = 0L;
         synchronized (lock) {
             if (!running) return;
-            boolean timedOut = false;
+            final long now = clock.elapsedRealtimeMs();
             if (laptopClient != null && laptopClient.isConnected() && hasLaptopHeartbeat
-                    && clock.elapsedRealtimeMs() - lastLaptopHeartbeatElapsedMs >= HEARTBEAT_TIMEOUT_MS) {
+                    && now - lastLaptopHeartbeatElapsedMs >= HEARTBEAT_TIMEOUT_MS) {
                 closeLaptopLocked();
-                timedOut = true;
-            }
-            if (!timedOut && (laptopClient == null || !laptopClient.isConnected())) {
+            } else if ((laptopClient == null || !laptopClient.isConnected())
+                    && !laptopConnecting && now >= laptopNextAttemptElapsedMs) {
                 if (laptopClient != null) closeLaptopLocked();
-                attemptLaptopLocked();
+                laptopCfg = buildLaptopClientConfigLocked();
+                if (laptopCfg != null) {
+                    laptopConnecting = true;
+                    laptopGen = runGeneration;
+                }
             }
+        }
+        if (laptopCfg != null) {
+            connectLaptop(laptopCfg, laptopGen);
+        }
+
+        AssistantWsClient.Config peerCfg = null;
+        long peerGen = 0L;
+        synchronized (lock) {
+            if (!running) return;
             if (laptopClient == null || !laptopClient.isConnected()) {
                 if (peerClient != null && !peerClient.isConnected()) closePeerClientLocked();
-                if (peerClient == null) attemptPeerLocked();
+                final long now = clock.elapsedRealtimeMs();
+                if (peerClient == null && !peerConnecting && now >= peerNextAttemptElapsedMs) {
+                    peerCfg = buildPeerClientConfigLocked();
+                    if (peerCfg != null) {
+                        peerConnecting = true;
+                        peerGen = runGeneration;
+                    }
+                }
             }
+        }
+        if (peerCfg != null) {
+            connectPeer(peerCfg, peerGen);
         }
     }
 
@@ -197,23 +274,9 @@ public final class NodeSyncCoordinator {
         if (todo == null) return;
         synchronized (lock) {
             if (!running) return;
-            final String msg = buildTodoUpsertJson(todo, Math.max(0L, todo.docRev - 1L));
-            try {
-                if (laptopClient != null && laptopClient.isConnected()) {
-                    laptopClient.sendJson(msg);
-                    lastSyncElapsedMs = clock.elapsedRealtimeMs();
-                } else if (peerClient != null && peerClient.isConnected()) {
-                    peerClient.sendJson(msg);
-                    lastSyncElapsedMs = clock.elapsedRealtimeMs();
-                } else if (peerServer != null && peerServerClientNode != null) {
-                    if (peerServer.sendEncryptedToNode(peerServerClientNode, msg)) {
-                        lastSyncElapsedMs = clock.elapsedRealtimeMs();
-                    }
-                }
-            } catch (IOException ignored) {
-                // 发送失败由读线程/下一次 tick 收敛链路状态
-            }
         }
+        final String msg = buildTodoUpsertJson(todo, Math.max(0L, todo.docRev - 1L));
+        enqueueOutbound(msg);
     }
 
     public SyncState getSyncState() {
@@ -257,10 +320,10 @@ public final class NodeSyncCoordinator {
         }
     }
 
-    private void workerLoop() {
+    private void workerLoop(long gen) {
         while (true) {
             synchronized (lock) {
-                if (!running) return;
+                if (!running || runGeneration != gen) return;
             }
             try {
                 tick();
@@ -273,6 +336,70 @@ public final class NodeSyncCoordinator {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    private void senderLoop(long gen) {
+        while (true) {
+            final String msg;
+            synchronized (outboundLock) {
+                while (outboundQueue.isEmpty()) {
+                    if (!running || runGeneration != gen) return;
+                    try {
+                        outboundLock.wait(100L);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+                if (!running || runGeneration != gen) return;
+                msg = outboundQueue.pollFirst();
+            }
+            if (msg == null) continue;
+            deliverOutbound(msg, gen);
+        }
+    }
+
+    private void enqueueOutbound(String json) {
+        synchronized (outboundLock) {
+            if (!running) return;
+            outboundQueue.addLast(json);
+            outboundLock.notifyAll();
+        }
+    }
+
+    private void deliverOutbound(String msg, long gen) {
+        AssistantWsClient lc;
+        AssistantWsClient pc;
+        AssistantEmbeddedWsServer ps;
+        String psNode;
+        synchronized (lock) {
+            if (!running || runGeneration != gen) return;
+            lc = laptopClient;
+            pc = peerClient;
+            ps = peerServer;
+            psNode = peerServerClientNode;
+        }
+        try {
+            if (lc != null && lc.isConnected()) {
+                lc.sendJson(msg);
+                markSynced();
+            } else if (pc != null && pc.isConnected()) {
+                pc.sendJson(msg);
+                markSynced();
+            } else if (ps != null && psNode != null) {
+                if (ps.sendEncryptedToNode(psNode, msg)) {
+                    markSynced();
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // 发送失败忽略：断链回调与重连快照负责补差收敛。
+        }
+    }
+
+    private void markSynced() {
+        synchronized (lock) {
+            lastSyncElapsedMs = clock.elapsedRealtimeMs();
         }
     }
 
@@ -289,9 +416,9 @@ public final class NodeSyncCoordinator {
         if (c != null) c.close();
     }
 
-    private void attemptLaptopLocked() {
+    private AssistantWsClient.Config buildLaptopClientConfigLocked() {
         if (config.laptopPort <= 0 || config.laptopPairKey32 == null || config.laptopPairKey32.length != 32) {
-            return;
+            return null;
         }
         AssistantWsClient.Config cc = new AssistantWsClient.Config();
         cc.host = config.laptopHost;
@@ -301,53 +428,14 @@ public final class NodeSyncCoordinator {
         cc.pairKey32 = config.laptopPairKey32;
         cc.connectTimeoutMs = config.connectTimeoutMs;
         cc.handshakeTimeoutMs = config.handshakeTimeoutMs;
-        final AssistantWsClient client = new AssistantWsClient(cc);
-        if (!client.connectAndHandshake()) {
-            return;
-        }
-        laptopClient = client;
-        hasLaptopHeartbeat = true;
-        lastLaptopHeartbeatElapsedMs = clock.elapsedRealtimeMs();
-        if (client.getServerUtcMs() > 0L) {
-            anchor.updateFromLaptop(client.getServerUtcMs());
-        }
-        // 笔记本恢复：关闭 P2P 链路（出站与嵌入式入站）。
-        closePeerClientLocked();
-        if (peerServer != null && peerServerClientNode != null) {
-            String peerNode = peerServerClientNode;
-            peerServerClientNode = null;
-            peerServer.disconnectClient(peerNode);
-        }
-        client.startReader(new AssistantWsClient.Listener() {
-            @Override
-            public void onMessage(String json) {
-                handleInbound(true, config.laptopServerId, json);
-            }
-
-            @Override
-            public void onHeartbeat() {
-                onLaptopHeartbeat(client);
-            }
-
-            @Override
-            public void onDisconnected(String reason) {
-                onLaptopDisconnected(client);
-            }
-        });
-        sendLocalSnapshotLocked(json -> {
-            try {
-                client.sendJson(json);
-            } catch (IOException e) {
-                throw new IOException(e);
-            }
-        });
+        return cc;
     }
 
-    private void attemptPeerLocked() {
+    private AssistantWsClient.Config buildPeerClientConfigLocked() {
         if (config.peerNodeId == null || config.peerNodeId.isEmpty()
                 || config.peerHost == null || config.peerHost.isEmpty()
                 || config.peerPort <= 0 || config.peerPairKey32 == null || config.peerPairKey32.length != 32) {
-            return;
+            return null;
         }
         AssistantWsClient.Config cc = new AssistantWsClient.Config();
         cc.host = config.peerHost;
@@ -357,11 +445,120 @@ public final class NodeSyncCoordinator {
         cc.pairKey32 = config.peerPairKey32;
         cc.connectTimeoutMs = config.connectTimeoutMs;
         cc.handshakeTimeoutMs = config.handshakeTimeoutMs;
-        final AssistantWsClient client = new AssistantWsClient(cc);
-        if (!client.connectAndHandshake()) {
+        return cc;
+    }
+
+    private void connectLaptop(AssistantWsClient.Config cc, long gen) {
+        AssistantWsClient client = new AssistantWsClient(cc);
+        boolean ok;
+        try {
+            ok = client.connectAndHandshake();
+        } catch (RuntimeException e) {
+            ok = false;
+        }
+        if (!ok) {
+            client.close();
+            synchronized (lock) {
+                if (runGeneration == gen) {
+                    laptopConnecting = false;
+                    if (running) {
+                        scheduleBackoffLocked(true);
+                    }
+                }
+            }
             return;
         }
-        peerClient = client;
+        final boolean discard;
+        String peerToDisconnect = null;
+        AssistantEmbeddedWsServer ps = null;
+        synchronized (lock) {
+            if (runGeneration != gen || !running) {
+                discard = true;
+            } else {
+                discard = false;
+                laptopConnecting = false;
+                laptopClient = client;
+                hasLaptopHeartbeat = true;
+                lastLaptopHeartbeatElapsedMs = clock.elapsedRealtimeMs();
+                if (client.getServerUtcMs() > 0L) {
+                    anchor.updateFromLaptop(client.getServerUtcMs());
+                }
+                laptopBackoffMs = INITIAL_RECONNECT_BACKOFF_MS;
+                laptopNextAttemptElapsedMs = 0L;
+                // 笔记本恢复：关闭 P2P 链路（出站与嵌入式入站）。
+                closePeerClientLocked();
+                if (peerServer != null && peerServerClientNode != null) {
+                    peerToDisconnect = peerServerClientNode;
+                    peerServerClientNode = null;
+                    ps = peerServer;
+                }
+            }
+        }
+        if (discard) {
+            // stop() 期间返回的建连结果必须丢弃并关闭，避免泄漏 socket/线程。
+            client.close();
+            return;
+        }
+        if (ps != null && peerToDisconnect != null) {
+            ps.disconnectClient(peerToDisconnect);
+        }
+        final AssistantWsClient installed = client;
+        client.startReader(new AssistantWsClient.Listener() {
+            @Override
+            public void onMessage(String json) {
+                handleInbound(true, config.laptopServerId, json);
+            }
+
+            @Override
+            public void onHeartbeat() {
+                onLaptopHeartbeat(installed);
+            }
+
+            @Override
+            public void onDisconnected(String reason) {
+                onLaptopDisconnected(installed);
+            }
+        });
+        enqueueLocalSnapshot();
+    }
+
+    private void connectPeer(AssistantWsClient.Config cc, long gen) {
+        AssistantWsClient client = new AssistantWsClient(cc);
+        boolean ok;
+        try {
+            ok = client.connectAndHandshake();
+        } catch (RuntimeException e) {
+            ok = false;
+        }
+        if (!ok) {
+            client.close();
+            synchronized (lock) {
+                if (runGeneration == gen) {
+                    peerConnecting = false;
+                    if (running) {
+                        scheduleBackoffLocked(false);
+                    }
+                }
+            }
+            return;
+        }
+        final boolean discard;
+        synchronized (lock) {
+            if (runGeneration != gen || !running) {
+                discard = true;
+            } else {
+                discard = false;
+                peerConnecting = false;
+                peerClient = client;
+                peerBackoffMs = INITIAL_RECONNECT_BACKOFF_MS;
+                peerNextAttemptElapsedMs = 0L;
+            }
+        }
+        if (discard) {
+            client.close();
+            return;
+        }
+        final AssistantWsClient installed = client;
         client.startReader(new AssistantWsClient.Listener() {
             @Override
             public void onMessage(String json) {
@@ -375,11 +572,22 @@ public final class NodeSyncCoordinator {
 
             @Override
             public void onDisconnected(String reason) {
-                onPeerClientDisconnected(client);
+                onPeerClientDisconnected(installed);
             }
         });
-        sendAnchorRelayLocked(client::sendJson);
-        sendLocalSnapshotLocked(client::sendJson);
+        enqueueAnchorRelay();
+        enqueueLocalSnapshot();
+    }
+
+    private void scheduleBackoffLocked(boolean laptop) {
+        final long now = clock.elapsedRealtimeMs();
+        if (laptop) {
+            laptopNextAttemptElapsedMs = now + laptopBackoffMs;
+            laptopBackoffMs = Math.min(MAX_RECONNECT_BACKOFF_MS, laptopBackoffMs * 2L);
+        } else {
+            peerNextAttemptElapsedMs = now + peerBackoffMs;
+            peerBackoffMs = Math.min(MAX_RECONNECT_BACKOFF_MS, peerBackoffMs * 2L);
+        }
     }
 
     private void onLaptopHeartbeat(AssistantWsClient client) {
@@ -412,16 +620,11 @@ public final class NodeSyncCoordinator {
         synchronized (lock) {
             if (!running) return;
             peerServerClientNode = clientNodeId;
-            AssistantEmbeddedWsServer server = peerServer;
-            if (server == null) return;
-            JsonSink sink = json -> {
-                if (!server.sendEncryptedToNode(clientNodeId, json)) {
-                    throw new IOException("send_failed");
-                }
-            };
-            sendAnchorRelayLocked(sink);
-            sendLocalSnapshotLocked(sink);
+            if (peerServer == null) return;
         }
+        // 锁外经出站队列发送锚点中继与本地快照，不得持全局锁写 socket。
+        enqueueAnchorRelay();
+        enqueueLocalSnapshot();
     }
 
     private void onPeerServerDisconnected(String clientNodeId) {
@@ -432,25 +635,15 @@ public final class NodeSyncCoordinator {
         }
     }
 
-    private void sendAnchorRelayLocked(JsonSink sink) {
+    private void enqueueAnchorRelay() {
         final long now = anchor.currentDisplayUtcMs();
         if (now <= 0L) return;
-        final String json = "{\"type\":\"anchor_relay\",\"anchor_utc_ms\":" + now + ",\"source\":\"local\"}";
-        try {
-            sink.send(json);
-        } catch (IOException ignored) {
-            // 对端断开由回调收敛
-        }
+        enqueueOutbound("{\"type\":\"anchor_relay\",\"anchor_utc_ms\":" + now + ",\"source\":\"local\"}");
     }
 
-    private void sendLocalSnapshotLocked(JsonSink sink) {
+    private void enqueueLocalSnapshot() {
         for (AssistantTodoItem todo : store.listTodos(true)) {
-            final String json = buildTodoUpsertJson(todo, Math.max(0L, todo.docRev - 1L));
-            try {
-                sink.send(json);
-            } catch (IOException e) {
-                return;
-            }
+            enqueueOutbound(buildTodoUpsertJson(todo, Math.max(0L, todo.docRev - 1L)));
         }
     }
 

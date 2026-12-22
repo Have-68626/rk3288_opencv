@@ -275,7 +275,7 @@ flowchart TD
   - `AssistantWsClient` 与 `AssistantEmbeddedWsServer` 统一写锁覆盖「加密递增序号 + socket 发送」，`close()` 同步并捕 `RuntimeException`；嵌入式服务端限制最大并发连接数（如 `8`）；
   - `NodeSyncCoordinator` 将连接建连移出全局锁、采用单调时钟指数退避重连、异步队列发布待办、`utcClockMs` 默认回退单调锚点而非 `0L`。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantTodoMergeEngineTest`：`localEditUpdatesLastWriterToLocalNodeId`（勾选/删除/改标题后断言 `lastWriter` 变为当前节点 ID）。
   - `TraditionalAlmanacProviderTest`：`crossUtcDayBoundaryUsesUtcPlus8ForDateAndHourPillar`（输入 `2026-12-20T18:00:00Z`，断言黄历日期为 `2026-12-21` 且时辰柱匹配 `02:00`）。
   - `FeedCardViewModelTest`：`unknownReceivedTimestampDoesNotFakeJustNow`（未带接收时间时断言不退化为当前系统时间）。
@@ -285,11 +285,11 @@ flowchart TD
     - `embeddedServerRejectsConnectionsAboveMaxLimit`；
     - `publishLocalTodoChangeDoesNotBlockOnHandshakeAndUsesBackoff`；
     - `defaultUtcClockFallsBackToMonotonicAnchorNotZero`。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.*"`
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 按 Interfaces 逐文件完成最小修复，不引入新第三方依赖。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug`
   - 输出提交草案：`fix(android): 修复待办归属、UTC+8 黄历、WS 加密并发与 JSON 反转义`。
 

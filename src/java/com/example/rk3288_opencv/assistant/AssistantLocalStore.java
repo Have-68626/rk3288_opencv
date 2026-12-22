@@ -124,14 +124,20 @@ public final class AssistantLocalStore {
         }
     }
 
-    /** 本地新增/编辑：新建 docRev=1，同 ID 再编辑 docRev=既有+1；空 todoId 生成 UUID。 */
+    /**
+     * 本地新增/编辑：新建 docRev=1，同 ID 再编辑 docRev=既有+1；空 todoId 生成 UUID。
+     *
+     * <p>本地编辑的归属一律记为 {@code localNodeId}：调用方常把同步得到的旧条目（可能由 laptop
+     * 或对端写入）原样回传，若沿用旧 {@code lastWriter} 会让冲突裁决与归属失真。仅当
+     * {@code localNodeId} 非法时才回退到 {@code draft.lastWriter}。
+     */
     public AssistantTodoItem upsertLocal(AssistantTodoItem draft, String localNodeId) {
         if (draft == null) {
             throw new IllegalArgumentException("draft == null");
         }
-        String writer = AssistantTodoItem.nz(draft.lastWriter);
-        if (writer.isEmpty()) {
-            writer = AssistantTodoItem.nz(localNodeId);
+        String writer = AssistantTodoItem.nz(localNodeId);
+        if (!AssistantTodoMergeEngine.isValidNodeId(writer)) {
+            writer = AssistantTodoItem.nz(draft.lastWriter);
         }
         if (!AssistantTodoMergeEngine.isValidNodeId(writer)) {
             throw new IllegalArgumentException("invalid writer: " + writer);
