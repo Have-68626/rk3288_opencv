@@ -98,6 +98,11 @@ public class AssistantLockAccessibilityService extends AccessibilityService {
             return;
         }
         String own = getPackageName();
+        if (own != null && own.equals(pkg)) {
+            // 自身窗口切换不是切后台，仅记录最近包名且不转发给前台监听器。
+            lastForegroundPackage = pkg;
+            return;
+        }
         if (!AccessibilityPolicy.shouldPullBack(KioskLockController.isLockScreenActive(), own, pkg)) {
             lastForegroundPackage = pkg;
             boolean mirror = AccessibilityPolicy.isMirrorWhitelistPackage(pkg, DEFAULT_MIRROR_WHITELIST_PACKAGES);

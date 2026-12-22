@@ -99,6 +99,21 @@ public final class DeviceLockStateMachine {
             state = DeviceLockState.UNLOCKED_MIRROR_WHITELIST;
             return;
         }
+        enterBackgroundLocked();
+    }
+
+    /**
+     * 显式切后台（如解锁态底栏「切后台」moveTaskToBack）：不依赖无障碍包名事件也能进入
+     * 普通后台态并开始/继续无操作计时，确保 5 分钟自动回锁生效。
+     */
+    public synchronized void enterBackground() {
+        if (state == DeviceLockState.LOCKED) {
+            return;
+        }
+        enterBackgroundLocked();
+    }
+
+    private void enterBackgroundLocked() {
         if (state == DeviceLockState.UNLOCKED_MIRROR_WHITELIST) {
             state = DeviceLockState.UNLOCKED_BACKGROUND;
             lastActivityElapsedMs = clock.elapsedRealtimeMs();

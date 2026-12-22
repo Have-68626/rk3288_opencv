@@ -13,8 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** A4-1：双级离线慢哈希 PIN（常规 + 最终保底）与认证能力自检。 */
 public class OfflinePinVerifierTest {
@@ -234,6 +238,220 @@ public class OfflinePinVerifierTest {
         assertNotNull(emergency.reason);
         assertFalse(emergency.reason.isEmpty());
         assertTrue(emergency.evidence.contains("not_configured") || emergency.evidence.contains("未配置"));
+    }
+
+    @Test
+    public void backoffPersistsAcrossVerifierRecreationAndBootAwareAnchor() throws Exception {
+        final AtomicReference<String> storage = new AtomicReference<String>();
+        OfflinePinVerifier.StatePersistence persistence = new OfflinePinVerifier.StatePersistence() {
+            @Override
+            public String loadState() {
+                return storage.get();
+            }
+
+            @Override
+            public void saveState(String state) {
+                storage.set(state);
+            }
+        };
+        FakeClock clock = new FakeClock(500_000L);
+        OfflinePinVerifier a = new OfflinePinVerifier(
+                clock, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE, null, persistence);
+        for (int i = 0; i < 5; i++) {
+            assertFalse(a.verifyRegularPin("000000".toCharArray()).accepted);
+        }
+        assertEquals(5, a.regularConsecutiveFailures());
+        assertTrue(a.isRegularBackoffActive());
+        assertEquals(15_000L, a.regularRemainingBackoffMs());
+        assertNotNull("触发退避后必须写入持久化状态", storage.get());
+
+        // (a) 同一开机周期内重建实例：按保存的 elapsedRealtime 锚点扣除已流逝时间。
+        clock.advance(3_000L);
+        OfflinePinVerifier b = new OfflinePinVerifier(
+                clock, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE, null, persistence);
+        assertEquals(5, b.regularConsecutiveFailures());
+        assertTrue(b.isRegularBackoffActive());
+        assertEquals(12_000L, b.regularRemainingBackoffMs());
+        OfflinePinVerifier.VerifyResult duringB = b.verifyRegularPin(REGULAR_PIN.toCharArray());
+        assertFalse("重建后退避未到期时正确 PIN 仍必须被拒", duringB.accepted);
+        assertTrue(duringB.backoffActive);
+        assertEquals(12_000L, duringB.remainingBackoffMs);
+
+        // (b) 设备重启导致 elapsedRealtime 归零（now < 保存时锚点）：失败计数与退避保留，
+        //     剩余退避毫秒从新的 now 重新计时。
+        FakeClock rebooted = new FakeClock(1_000L);
+        OfflinePinVerifier c = new OfflinePinVerifier(
+                rebooted, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE, null, persistence);
+        assertEquals(5, c.regularConsecutiveFailures());
+        assertTrue("重启后不得清零退避", c.isRegularBackoffActive());
+        assertEquals(15_000L, c.regularRemainingBackoffMs());
+        assertFalse("重启后退避期内正确 PIN 必须被拒",
+                c.verifyRegularPin(REGULAR_PIN.toCharArray()).accepted);
+        rebooted.advance(15_000L);
+        assertFalse(c.isRegularBackoffActive());
+        assertTrue(c.verifyRegularPin(REGULAR_PIN.toCharArray()).accepted);
+        assertEquals(0, c.regularConsecutiveFailures());
+
+        // (c) 无活跃退避时重建仅恢复失败计数，不误激活退避。
+        final AtomicReference<String> plainStorage = new AtomicReference<String>();
+        OfflinePinVerifier.StatePersistence plainPersistence = new OfflinePinVerifier.StatePersistence() {
+            @Override
+            public String loadState() {
+                return plainStorage.get();
+            }
+
+            @Override
+            public void saveState(String state) {
+                plainStorage.set(state);
+            }
+        };
+        FakeClock plainClock = new FakeClock(100_000L);
+        OfflinePinVerifier d = new OfflinePinVerifier(
+                plainClock, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE, null, plainPersistence);
+        assertFalse(d.verifyRegularPin("000000".toCharArray()).accepted);
+        assertFalse(d.verifyRegularPin("000000".toCharArray()).accepted);
+        assertEquals(2, d.regularConsecutiveFailures());
+        assertFalse(d.isRegularBackoffActive());
+        OfflinePinVerifier e = new OfflinePinVerifier(
+                plainClock, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE, null, plainPersistence);
+        assertEquals(2, e.regularConsecutiveFailures());
+        assertFalse(e.isRegularBackoffActive());
+        assertEquals(0L, e.regularRemainingBackoffMs());
+
+        // 慢哈希计算（PBKDF2）不得在校验期间持有状态监控锁，只读查询必须立即返回。
+        FakeClock slowClock = new FakeClock(10_000L);
+        final OfflinePinVerifier blocking = new OfflinePinVerifier(slowClock, REGULAR_ENVELOPE, null, null);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        blocking.setKdfRunnerForTesting(new OfflinePinVerifier.KdfRunner() {
+            @Override
+            public byte[] derive(byte[] password, byte[] salt, int iterations, int dkLen)
+                    throws GeneralSecurityException {
+                entered.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("kdf_release_timeout");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("kdf_interrupted", interrupted);
+                }
+                return OfflinePinVerifier.pbkdf2HmacSha256(password, salt, iterations, dkLen);
+            }
+        });
+        final OfflinePinVerifier.VerifyResult[] workerResult = new OfflinePinVerifier.VerifyResult[1];
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                workerResult[0] = blocking.verifyRegularPin("000000".toCharArray());
+            }
+        });
+        worker.start();
+        try {
+            assertTrue("后台校验线程必须进入阻塞 KDF", entered.await(3, TimeUnit.SECONDS));
+            long startNanos = System.nanoTime();
+            assertFalse(blocking.isRegularBackoffActive());
+            assertFalse(blocking.isEmergencyBackoffActive());
+            assertEquals(0, blocking.regularConsecutiveFailures());
+            assertEquals(0, blocking.emergencyConsecutiveFailures());
+            assertEquals(0L, blocking.regularRemainingBackoffMs());
+            assertEquals(0L, blocking.emergencyRemainingBackoffMs());
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            assertTrue("只读状态查询不得等待 PBKDF2 完成，实际耗时 " + elapsedMs + "ms", elapsedMs < 200L);
+        } finally {
+            release.countDown();
+            worker.join(5_000L);
+        }
+        assertFalse(worker.isAlive());
+        assertNotNull(workerResult[0]);
+        assertFalse(workerResult[0].accepted);
+        assertEquals(1, blocking.regularConsecutiveFailures());
+    }
+
+    @Test
+    public void corruptPersistedStateFailsClosedWithConservativeBackoff() {
+        String[] corruptStates = {
+                "not-a-valid-state",
+                "v1|oops",
+                "v2|0|0|0|0|0|0|0|0|0",
+                "v1|1000|-1|0|0|0|0|0|0|0",
+                "v1|1000|1|0|2|0|1|0|0|0",
+        };
+        for (String corrupt : corruptStates) {
+            final AtomicReference<String> storage = new AtomicReference<String>(corrupt);
+            List<String> audits = new ArrayList<String>();
+            OfflinePinVerifier.StatePersistence persistence = new OfflinePinVerifier.StatePersistence() {
+                @Override
+                public String loadState() {
+                    return storage.get();
+                }
+
+                @Override
+                public void saveState(String state) {
+                    storage.set(state);
+                }
+            };
+            FakeClock clock = new FakeClock(50_000L);
+            OfflinePinVerifier verifier = new OfflinePinVerifier(
+                    clock, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE,
+                    (event, detail) -> audits.add(event + ":" + detail), persistence);
+            assertTrue("损坏状态必须让常规通道进入保守退避: " + corrupt, verifier.isRegularBackoffActive());
+            assertTrue("损坏状态必须让保底通道进入保守退避: " + corrupt, verifier.isEmergencyBackoffActive());
+            assertEquals(15_000L, verifier.regularRemainingBackoffMs());
+            assertEquals(60_000L, verifier.emergencyRemainingBackoffMs());
+            assertEquals(OfflinePinVerifier.DEFAULT_MAX_FAILURES, verifier.regularConsecutiveFailures());
+            assertEquals(OfflinePinVerifier.DEFAULT_MAX_FAILURES, verifier.emergencyConsecutiveFailures());
+            assertTrue("损坏状态必须写审计事件且不含原文",
+                    audits.stream().anyMatch(s -> s.startsWith(OfflinePinVerifier.EVENT_STATE_CORRUPT)));
+            assertTrue("修复后的状态必须写回持久化", storage.get().startsWith("v1|"));
+
+            OfflinePinVerifier.VerifyResult regular = verifier.verifyRegularPin(REGULAR_PIN.toCharArray());
+            assertFalse("退避期内正确常规 PIN 必须被拒", regular.accepted);
+            assertTrue(regular.backoffActive);
+            OfflinePinVerifier.VerifyResult emergency =
+                    verifier.verifyEmergencyFallbackPin(EMERGENCY_PIN.toCharArray());
+            assertFalse("退避期内正确保底 PIN 必须被拒", emergency.accepted);
+            assertTrue(emergency.backoffActive);
+
+            clock.advance(15_000L);
+            assertFalse(verifier.isRegularBackoffActive());
+            assertTrue("常规通道退避到期后正确 PIN 可接受",
+                    verifier.verifyRegularPin(REGULAR_PIN.toCharArray()).accepted);
+            assertTrue("保底通道仍处于 60s 保守退避中", verifier.isEmergencyBackoffActive());
+            clock.advance(45_000L);
+            assertFalse(verifier.isEmergencyBackoffActive());
+            assertTrue(verifier.verifyEmergencyFallbackPin(EMERGENCY_PIN.toCharArray()).accepted);
+        }
+    }
+
+    @Test
+    public void persistenceLoadFailureFailsClosedWithConservativeBackoff() {
+        final AtomicReference<String> saved = new AtomicReference<String>();
+        OfflinePinVerifier.StatePersistence throwingPersistence = new OfflinePinVerifier.StatePersistence() {
+            @Override
+            public String loadState() {
+                throw new IllegalStateException("load_failed");
+            }
+
+            @Override
+            public void saveState(String state) {
+                saved.set(state);
+            }
+        };
+        List<String> audits = new ArrayList<String>();
+        FakeClock clock = new FakeClock(80_000L);
+        OfflinePinVerifier verifier = new OfflinePinVerifier(
+                clock, REGULAR_ENVELOPE, EMERGENCY_ENVELOPE,
+                (event, detail) -> audits.add(event + ":" + detail), throwingPersistence);
+        assertTrue("持久化 load 异常必须让常规通道进入保守退避", verifier.isRegularBackoffActive());
+        assertTrue("持久化 load 异常必须让保底通道进入保守退避", verifier.isEmergencyBackoffActive());
+        assertEquals(15_000L, verifier.regularRemainingBackoffMs());
+        assertEquals(60_000L, verifier.emergencyRemainingBackoffMs());
+        assertTrue("必须写回修复后的状态", saved.get() != null && saved.get().startsWith("v1|"));
+        assertTrue("必须记录 state_corrupt 审计事件",
+                audits.stream().anyMatch(s -> s.startsWith(OfflinePinVerifier.EVENT_STATE_CORRUPT)));
+        assertFalse(verifier.verifyRegularPin(REGULAR_PIN.toCharArray()).accepted);
+        assertFalse(verifier.verifyEmergencyFallbackPin(EMERGENCY_PIN.toCharArray()).accepted);
     }
 
     private static Path sourceRoot() {

@@ -10,6 +10,9 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * 桌面助手 Kiosk 锁定控制器（A4-2，设计规格 §6.1）：
  * <ul>
@@ -25,11 +28,15 @@ public final class KioskLockController {
     public static final String MODE_RELEASED = "released";
     public static final String REASON_OK = "ok";
     public static final String REASON_NOT_DEVICE_OWNER = "not_device_owner";
+    public static final String REASON_LOCK_TASK_PACKAGES_FAILED = "lock_task_packages_failed";
     public static final String REASON_LOCK_TASK_START_FAILED = "lock_task_start_failed";
     public static final String REASON_HOST_NULL = "host_null";
     private static final String TAG = "KioskLockController";
 
-    private static volatile boolean lockScreenActive;
+    // 锁屏活跃态改用实例令牌引用计数：锁屏页走 onCreate→onDestroy 重叠切换时，
+    // 旧实例销毁只释放自己的令牌，不会误清掉新实例仍在展示的锁屏标记。
+    private static final Set<Long> activeLockScreenTokens = new HashSet<Long>();
+    private static long nextLockScreenToken;
 
     private KioskLockController() {}
 
@@ -70,24 +77,28 @@ public final class KioskLockController {
 
     public static Outcome enterLockedKiosk(Host host) {
         if (host == null) {
-            lockScreenActive = true;
             return new Outcome(false, MODE_ACCESSIBILITY_FALLBACK, REASON_HOST_NULL, true);
         }
         if (host.isDeviceOwner()) {
             boolean packagesSet = host.setLockTaskPackages(host.packageName());
+            if (!packagesSet) {
+                // Lock Task 白名单设置失败时 startLockTask 只会立刻失败或抛出异常，
+                // 必须直接降级到无障碍强拉回并恢复系统栏。
+                host.setSystemBarsHidden(false);
+                host.requestAccessibilityFallback(REASON_LOCK_TASK_PACKAGES_FAILED);
+                return new Outcome(false, MODE_ACCESSIBILITY_FALLBACK,
+                        REASON_LOCK_TASK_PACKAGES_FAILED, true);
+            }
             boolean started = host.startLockTask();
-            if (packagesSet && started) {
+            if (started) {
                 host.setSystemBarsHidden(true);
-                lockScreenActive = true;
                 return new Outcome(true, MODE_DEVICE_OWNER, REASON_OK, false);
             }
             host.setSystemBarsHidden(false);
             host.requestAccessibilityFallback(REASON_LOCK_TASK_START_FAILED);
-            lockScreenActive = true;
             return new Outcome(false, MODE_ACCESSIBILITY_FALLBACK, REASON_LOCK_TASK_START_FAILED, true);
         }
         host.requestAccessibilityFallback(REASON_NOT_DEVICE_OWNER);
-        lockScreenActive = true;
         return new Outcome(false, MODE_ACCESSIBILITY_FALLBACK, REASON_NOT_DEVICE_OWNER, true);
     }
 
@@ -96,7 +107,6 @@ public final class KioskLockController {
     }
 
     public static Outcome exitLockedKiosk(Host host) {
-        lockScreenActive = false;
         if (host == null) {
             return new Outcome(false, MODE_RELEASED, REASON_HOST_NULL, false);
         }
@@ -106,13 +116,36 @@ public final class KioskLockController {
     }
 
     /** 当前是否处于锁定态（供无障碍防逃逸服务判断是否强拉回锁屏页）。 */
-    public static boolean isLockScreenActive() {
-        return lockScreenActive;
+    public static synchronized boolean isLockScreenActive() {
+        return !activeLockScreenTokens.isEmpty();
     }
 
-    /** 测试与进程内同步：显式标记锁定态（默认关闭的助手模块不激活时保持 false）。 */
-    public static void setLockScreenActive(boolean active) {
-        lockScreenActive = active;
+    /** 登记一个活跃锁屏实例并返回唯一令牌（token 从 1 起递增，绝不返回 0）。 */
+    public static synchronized long acquireLockScreenActive() {
+        long token = ++nextLockScreenToken;
+        if (token == 0L) {
+            token = ++nextLockScreenToken;
+        }
+        activeLockScreenTokens.add(token);
+        return token;
+    }
+
+    /** 仅释放对应实例自己的令牌；重复释放或未知 token 无副作用。 */
+    public static synchronized void releaseLockScreenActive(long token) {
+        activeLockScreenTokens.remove(token);
+    }
+
+    public static synchronized boolean isLockScreenTokenActive(long token) {
+        return activeLockScreenTokens.contains(token);
+    }
+
+    public static synchronized int activeLockScreenCount() {
+        return activeLockScreenTokens.size();
+    }
+
+    /** 仅测试用：清空进程内锁屏令牌集合，避免用例相互污染。 */
+    static synchronized void resetLockScreenActiveForTesting() {
+        activeLockScreenTokens.clear();
     }
 
     /** 生产宿主：委托 Activity / DevicePolicyManager 真实 API，所有失败均安全降级不抛异常。 */

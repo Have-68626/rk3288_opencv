@@ -109,7 +109,8 @@ public final class FaceUnlockGate {
             return recordWindowFailure(now, Decision.REJECTED_AUTH_FAIL);
         }
         if (userId == null || userId.isEmpty() || !authorizedUserIds.contains(userId)) {
-            return Decision.REJECTED_NOT_AUTHORIZED;
+            // 白名单外的已识别人脸同样消耗一次失败额度，防止反复用陌生人脸绕过退避。
+            return recordWindowFailure(now, Decision.REJECTED_NOT_AUTHORIZED);
         }
         if (!(score >= strictThreshold)) {
             return recordWindowFailure(now, Decision.REJECTED_LOW_SCORE);

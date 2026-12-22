@@ -1,11 +1,13 @@
 package com.example.rk3288_opencv.assistant.ui;
 
+import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.util.Log;
 import android.widget.Button;
 import android.widget.EditText;
@@ -23,6 +25,7 @@ import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
 import com.example.rk3288_opencv.assistant.lock.AssistantExitKioskReceiver;
+import com.example.rk3288_opencv.assistant.lock.AssistantLockController;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockStateMachine;
 import com.example.rk3288_opencv.assistant.lock.FaceUnlockGate;
 import com.example.rk3288_opencv.assistant.lock.KioskLockController;
@@ -31,7 +34,6 @@ import com.example.rk3288_opencv.assistant.lock.OfflinePinVerifier;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -49,6 +51,7 @@ public class AssistantLockActivity extends AppCompatActivity {
     private static final String KEY_ANCHOR_UTC_MS = "anchor_utc_ms";
     private static final String KEY_AUTHORIZED_USER_IDS = "authorized_user_ids";
     private static final String KEY_NODE_PRICE_PREFIX = "pin_";
+    private static final String KEY_PIN_VERIFIER_STATE = "pin_verifier_state";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pinExecutor = Executors.newSingleThreadExecutor();
@@ -56,9 +59,10 @@ public class AssistantLockActivity extends AppCompatActivity {
     private MonotonicClockAnchor anchor;
     private FeedCardViewModel feed;
     private AssistantUiPresenter presenter;
-    private DeviceLockStateMachine lockMachine;
+    private AssistantLockController controller;
     private FaceUnlockGate faceGate;
     private OfflinePinVerifier pinVerifier;
+    private long lockScreenToken;
     private boolean resumed;
     private boolean verifyingPin;
     private boolean exiting;
@@ -96,7 +100,9 @@ public class AssistantLockActivity extends AppCompatActivity {
             Log.w(TAG, "load: 读取本地待办失败: " + e.getMessage());
         }
         feed = new FeedCardViewModel(store, clock);
-        lockMachine = new DeviceLockStateMachine(clock, new DeviceLockStateMachine.CameraWakeCallback() {
+        controller = AssistantLockController.getInstance();
+        controller.bindContext(this);
+        controller.setCameraWakeCallback(new DeviceLockStateMachine.CameraWakeCallback() {
             @Override
             public void onStopCamera() {
                 try {
@@ -110,9 +116,12 @@ public class AssistantLockActivity extends AppCompatActivity {
             public boolean onPresenceCheck() {
                 return false;
             }
-        }, Collections.singleton("ph.spacedesk.beta"));
-        lockMachine.startLocked();
-        presenter = new AssistantUiPresenter(feed, anchor, lockMachine);
+        });
+        controller.start();
+        // 必须先 adopt/acquire 锁屏令牌再切 LOCKED：控制器 tick 兜底看到已有活跃令牌就不重复拉起。
+        adoptOrAcquireLockToken(getIntent());
+        controller.startLocked();
+        presenter = new AssistantUiPresenter(feed, anchor, controller.getStateMachine());
 
         Set<String> authorized = new HashSet<String>();
         String rawIds = runtimePrefs.getString(KEY_AUTHORIZED_USER_IDS, "");
@@ -132,6 +141,17 @@ public class AssistantLockActivity extends AppCompatActivity {
                     @Override
                     public void onAudit(String event, String detail) {
                         Log.w(TAG, "audit " + event + " " + detail);
+                    }
+                },
+                new OfflinePinVerifier.StatePersistence() {
+                    @Override
+                    public String loadState() {
+                        return runtimePrefs.getString(KEY_PIN_VERIFIER_STATE, null);
+                    }
+
+                    @Override
+                    public void saveState(String state) {
+                        runtimePrefs.edit().putString(KEY_PIN_VERIFIER_STATE, state).apply();
                     }
                 });
 
@@ -173,13 +193,61 @@ public class AssistantLockActivity extends AppCompatActivity {
         render();
     }
 
+    /**
+     * 接管或登记锁屏令牌引用计数：控制器主动拉起会先递增计数并下发令牌；开机直启等无令牌
+     * 路径在此自行登记。若本次 Intent 携带了另一个活跃 token，只释放本实例此前持有的旧
+     * token，避免 t1 泄漏；无活跃 token 的重复 Intent 保持现有令牌不变。
+     */
+    private void adoptOrAcquireLockToken(Intent intent) {
+        long extraToken = intent == null ? 0L
+                : intent.getLongExtra(AssistantLockController.EXTRA_LOCK_SCREEN_TOKEN, 0L);
+        if (KioskLockController.isLockScreenTokenActive(extraToken)) {
+            if (lockScreenToken != 0L && lockScreenToken != extraToken) {
+                KioskLockController.releaseLockScreenActive(lockScreenToken);
+            }
+            lockScreenToken = extraToken;
+            return;
+        }
+        if (lockScreenToken == 0L) {
+            lockScreenToken = KioskLockController.acquireLockScreenActive();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null) {
+            setIntent(intent);
+        }
+        adoptOrAcquireLockToken(intent);
+    }
+
+    @SuppressLint("MissingSuperCall")
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        // 锁屏态绝不允许返回键绕过锁屏：故意不调用父类返回处理（否则会结束锁屏页），
+        // 也不 finish、不释放锁屏。
+        Log.i(TAG, "audit back_pressed_ignored");
+    }
+
+    /**
+     * 逐字符从 Editable 拷入 char[] 并原地清空输入框，避免生成不可擦除的 String 副本
+     * 残留 PIN 明文。
+     */
     private static char[] readAndClearPin(EditText input) {
         if (input == null) {
             return new char[0];
         }
-        String text = input.getText() == null ? "" : input.getText().toString();
-        input.setText("");
-        return text.toCharArray();
+        Editable editable = input.getText();
+        if (editable == null) {
+            return new char[0];
+        }
+        int length = editable.length();
+        char[] chars = new char[length];
+        editable.getChars(0, length, chars, 0);
+        editable.clear();
+        return chars;
     }
 
     private void verifyPinAsync(EditText pinInput, Button regularButton,
@@ -282,7 +350,7 @@ public class AssistantLockActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "exitLockedKiosk: " + e.getMessage());
         }
-        lockMachine.unlockToAssistant();
+        controller.unlockToAssistant();
         startActivity(new Intent(this, AssistantHomeActivity.class));
         finish();
     }
@@ -294,7 +362,7 @@ public class AssistantLockActivity extends AppCompatActivity {
         exiting = true;
         resumed = false;
         handler.removeCallbacks(ticker);
-        lockMachine.unlockToAssistant();
+        controller.unlockToAssistant();
         KioskLockController.Outcome outcome = KioskLockController.exitLockedKiosk(this);
         Log.i(TAG, "audit exit_to_launcher reason=" + reason
                 + " mode=" + (outcome != null ? outcome.mode : "null")
@@ -384,7 +452,10 @@ public class AssistantLockActivity extends AppCompatActivity {
         resumed = false;
         handler.removeCallbacks(ticker);
         pinExecutor.shutdownNow();
-        KioskLockController.setLockScreenActive(false);
+        if (lockScreenToken != 0L) {
+            KioskLockController.releaseLockScreenActive(lockScreenToken);
+            lockScreenToken = 0L;
+        }
         super.onDestroy();
     }
 }
