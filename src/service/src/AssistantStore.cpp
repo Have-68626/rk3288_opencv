@@ -221,8 +221,32 @@ bool isValidPinEnvelope(const PinKdfEnvelope& env, std::string* errOut) {
         setErr(errOut, "iterations_below_minimum");
         return false;
     }
+    if (env.iterations > kMaxPinPbkdf2Iterations) {
+        setErr(errOut, "iterations_above_maximum");
+        return false;
+    }
     if (env.saltB64.empty() || env.hashB64.empty()) {
         setErr(errOut, "invalid_pin_envelope");
+        return false;
+    }
+    // R-13：信封内容也必须在写库前可解码且摘要为固定 32 字节 SHA-256。
+    CryptoBytes salt;
+    CryptoBytes hash;
+    if (!base64Decode(env.saltB64, salt) || !base64Decode(env.hashB64, hash) || salt.empty() ||
+        hash.size() != 32) {
+        setErr(errOut, "invalid_pin_envelope");
+        return false;
+    }
+    return true;
+}
+
+bool isValidPolicy(const LockPolicyConfig& policy, std::string* errOut) {
+    if (policy.autoLockIdleSec < 0 || policy.autoLockIdleSec > 86400) {
+        setErr(errOut, "invalid_auto_lock_idle_sec");
+        return false;
+    }
+    if (!std::isfinite(policy.faceLockThreshold) || policy.faceLockThreshold < 0.0 || policy.faceLockThreshold > 1.0) {
+        setErr(errOut, "invalid_face_lock_threshold");
         return false;
     }
     return true;
@@ -395,7 +419,7 @@ std::vector<FeedCardEnvelope> AssistantStore::listCards(bool includePrivate) con
 bool AssistantStore::setRegularPin(const PinKdfEnvelope& env, std::string* errOut) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!isValidPinEnvelope(env, errOut)) return false;
-    if (hasRegularPin_ && env.version < regularPin_.version) {
+    if (hasRegularPin_ && env.version <= regularPin_.version) {
         setErr(errOut, "pin_version_downgrade");
         return false;
     }
@@ -409,7 +433,7 @@ bool AssistantStore::setRegularPin(const PinKdfEnvelope& env, std::string* errOu
 bool AssistantStore::setEmergencyPin(const PinKdfEnvelope& env, std::string* errOut) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!isValidPinEnvelope(env, errOut)) return false;
-    if (hasEmergencyPin_ && env.version < emergencyPin_.version) {
+    if (hasEmergencyPin_ && env.version <= emergencyPin_.version) {
         setErr(errOut, "pin_version_downgrade");
         return false;
     }
@@ -441,10 +465,7 @@ LockPolicyConfig AssistantStore::getPolicy() const {
 
 bool AssistantStore::setPolicy(const LockPolicyConfig& policy, std::string* errOut) {
     std::lock_guard<std::mutex> lock(mu_);
-    if (policy.autoLockIdleSec < 0) {
-        setErr(errOut, "invalid_auto_lock_idle_sec");
-        return false;
-    }
+    if (!isValidPolicy(policy, errOut)) return false;
     policy_ = policy;
     if (errOut) errOut->clear();
     return true;
@@ -453,6 +474,267 @@ bool AssistantStore::setPolicy(const LockPolicyConfig& policy, std::string* errO
 bool AssistantStore::saveAtomic(std::string* errOut) {
     std::lock_guard<std::mutex> lock(mu_);
     return saveLocked(errOut);
+}
+
+// R-05/R-06/R-07/R-09/R-12：单锁原子复合写穿接口。
+// 每个方法在单一 mutex 内完成「校验 → 修改 → saveLocked」，任一步失败都还原修改前的内存状态，
+// 避免 handler 侧跨锁读-改-写导致丢更新，或先改内存再落盘失败导致内存/磁盘不一致。
+bool AssistantStore::createTodoAtomic(const TodoItem& todo, TodoItem& savedOut, std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (todo.title.empty()) {
+        setErr(errOut, "missing_title");
+        return false;
+    }
+    if (todo.title.size() > kMaxTodoTitleBytes) {
+        setErr(errOut, "title_too_long");
+        return false;
+    }
+    if (todo.note.size() > kMaxTodoNoteBytes) {
+        setErr(errOut, "note_too_long");
+        return false;
+    }
+    TodoItem saved = todo;
+    if (saved.todoId.empty()) {
+        saved.todoId = generateUuidV4();
+        if (saved.todoId.empty()) {
+            setErr(errOut, "uuid_generation_failed");
+            return false;
+        }
+    } else {
+        for (const auto& existing : todos_) {
+            if (existing.todoId == saved.todoId) {
+                setErr(errOut, "todo_exists");
+                return false;
+            }
+        }
+    }
+    // 配额按全部存量（含逻辑删除墓碑，待办保留冲突与同步历史）统计。
+    if (todos_.size() >= kMaxStoredTodos) {
+        setErr(errOut, "todo_quota_exceeded");
+        return false;
+    }
+    saved.docRev = 1;
+    saved.lastWriter = "laptop";
+    todos_.push_back(saved);
+    if (!saveLocked(errOut)) {
+        todos_.pop_back();
+        return false;
+    }
+    savedOut = saved;
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::patchTodoAtomic(const std::string& todoId, const TodoPatch& patch, TodoItem& savedOut,
+                                     std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = std::find_if(todos_.begin(), todos_.end(),
+                           [&](const TodoItem& t) { return t.todoId == todoId; });
+    if (it == todos_.end()) {
+        setErr(errOut, "todo_not_found");
+        return false;
+    }
+    const TodoItem previous = *it;
+    TodoItem updated = previous;
+    if (patch.hasTitle) {
+        if (patch.title.empty()) {
+            setErr(errOut, "missing_title");
+            return false;
+        }
+        updated.title = patch.title;
+    }
+    if (patch.hasNote) updated.note = patch.note;
+    if (patch.hasCompleted) updated.completed = patch.completed;
+    if (patch.hasDeleted) updated.deleted = patch.deleted;
+    if (updated.title.size() > kMaxTodoTitleBytes) {
+        setErr(errOut, "title_too_long");
+        return false;
+    }
+    if (updated.note.size() > kMaxTodoNoteBytes) {
+        setErr(errOut, "note_too_long");
+        return false;
+    }
+    updated.docRev = previous.docRev + 1;
+    updated.lastWriter = "laptop";
+    *it = updated;
+    if (!saveLocked(errOut)) {
+        *it = previous;
+        return false;
+    }
+    savedOut = updated;
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::deleteTodoAtomic(const std::string& todoId, TodoItem& savedOut, std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = std::find_if(todos_.begin(), todos_.end(),
+                           [&](const TodoItem& t) { return t.todoId == todoId; });
+    if (it == todos_.end()) {
+        setErr(errOut, "todo_not_found");
+        return false;
+    }
+    const TodoItem previous = *it;
+    TodoItem updated = previous;
+    updated.deleted = true;
+    updated.docRev = previous.docRev + 1;
+    updated.lastWriter = "laptop";
+    *it = updated;
+    if (!saveLocked(errOut)) {
+        *it = previous;
+        return false;
+    }
+    savedOut = updated;
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::setPolicyAtomic(const LockPolicyConfig& policy, std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!isValidPolicy(policy, errOut)) return false;
+    const LockPolicyConfig previous = policy_;
+    policy_ = policy;
+    if (!saveLocked(errOut)) {
+        policy_ = previous;
+        return false;
+    }
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::patchPolicyAtomic(const PolicyPatch& patch, LockPolicyConfig& savedOut,
+                                       std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const LockPolicyConfig previous = policy_;
+    LockPolicyConfig merged = previous;
+    if (patch.hasAuthorizedUserIds) merged.authorizedUserIds = patch.authorizedUserIds;
+    if (patch.hasPublicLockCardTypes) merged.publicLockCardTypes = patch.publicLockCardTypes;
+    if (patch.hasMirrorWhitelistPackages) merged.mirrorWhitelistPackages = patch.mirrorWhitelistPackages;
+    if (patch.hasAutoLockIdleSec) merged.autoLockIdleSec = patch.autoLockIdleSec;
+    if (patch.hasFaceLockThreshold) merged.faceLockThreshold = patch.faceLockThreshold;
+    if (!isValidPolicy(merged, errOut)) return false;
+    policy_ = merged;
+    if (!saveLocked(errOut)) {
+        policy_ = previous;
+        return false;
+    }
+    savedOut = merged;
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::upsertCardAtomic(const FeedCardEnvelope& card, const CardWriteContext& caller,
+                                      FeedCardEnvelope& savedOut, std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (card.cardId.empty()) {
+        setErr(errOut, "empty_card_id");
+        return false;
+    }
+    if (card.source.empty()) {
+        setErr(errOut, "missing_source");
+        return false;
+    }
+    // R-06：builtin. 是服务器内置来源命名空间，非 Admin 调用方不得自报（防伪造内置卡片）。
+    if (!caller.isAdmin && card.source.rfind("builtin.", 0) == 0) {
+        setErr(errOut, "forbidden_source");
+        return false;
+    }
+    FeedCardEnvelope stored = card;
+    if (stored.visibility.empty()) stored.visibility = "private_unlocked";
+    if (stored.visibility != "private_unlocked" && stored.visibility != "public_lockscreen") {
+        setErr(errOut, "invalid_visibility");
+        return false;
+    }
+    if (stored.visibility == "public_lockscreen") {
+        // L1 需显式能力位；Admin 放行能力位但仍受 card_type 白名单约束。
+        if (!caller.isAdmin && !caller.allowPublicLockscreen) {
+            setErr(errOut, "public_capability_required");
+            return false;
+        }
+        const bool typeAllowed = std::find(policy_.publicLockCardTypes.begin(), policy_.publicLockCardTypes.end(),
+                                           stored.cardType) != policy_.publicLockCardTypes.end();
+        if (!typeAllowed) {
+            setErr(errOut, "public_visibility_not_allowed");
+            return false;
+        }
+    }
+    // R-12：doc_rev 忽略客户端输入，统一由服务端在锁内计算（新建 1，更新 existing+1），
+    // 因而不会出现客户端任意跳版本或 stale 覆盖。
+    const std::size_t missing = cards_.size();
+    std::size_t existingIdx = missing;
+    for (std::size_t i = 0; i < cards_.size(); ++i) {
+        if (cards_[i].cardId == stored.cardId) {
+            existingIdx = i;
+            break;
+        }
+    }
+    if (existingIdx != missing) {
+        stored.docRev = cards_[existingIdx].docRev + 1;
+        const FeedCardEnvelope previous = cards_[existingIdx];
+        cards_[existingIdx] = stored;
+        if (!saveLocked(errOut)) {
+            cards_[existingIdx] = previous;
+            return false;
+        }
+    } else {
+        if (cards_.size() >= kMaxStoredCards) {
+            setErr(errOut, "card_quota_exceeded");
+            return false;
+        }
+        stored.docRev = 1;
+        cards_.push_back(stored);
+        if (!saveLocked(errOut)) {
+            cards_.pop_back();
+            return false;
+        }
+    }
+    savedOut = stored;
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::setRegularPinAtomic(const PinKdfEnvelope& env, std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!isValidPinEnvelope(env, errOut)) return false;
+    if (hasRegularPin_ && env.version <= regularPin_.version) {
+        setErr(errOut, "pin_version_downgrade");
+        return false;
+    }
+    PinKdfEnvelope stored = env;
+    stored.isEmergency = false;
+    const bool hadPrevious = hasRegularPin_;
+    const PinKdfEnvelope previous = regularPin_;
+    regularPin_ = stored;
+    hasRegularPin_ = true;
+    if (!saveLocked(errOut)) {
+        regularPin_ = previous;
+        hasRegularPin_ = hadPrevious;
+        return false;
+    }
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool AssistantStore::setEmergencyPinAtomic(const PinKdfEnvelope& env, std::string* errOut) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!isValidPinEnvelope(env, errOut)) return false;
+    if (hasEmergencyPin_ && env.version <= emergencyPin_.version) {
+        setErr(errOut, "pin_version_downgrade");
+        return false;
+    }
+    PinKdfEnvelope stored = env;
+    stored.isEmergency = true;
+    const bool hadPrevious = hasEmergencyPin_;
+    const PinKdfEnvelope previous = emergencyPin_;
+    emergencyPin_ = stored;
+    hasEmergencyPin_ = true;
+    if (!saveLocked(errOut)) {
+        emergencyPin_ = previous;
+        hasEmergencyPin_ = hadPrevious;
+        return false;
+    }
+    if (errOut) errOut->clear();
+    return true;
 }
 
 bool AssistantStore::saveLocked(std::string* errOut) const {

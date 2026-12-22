@@ -114,9 +114,14 @@ ScopedTokenRegistry::ScopedTokenRegistry(std::filesystem::path storagePath)
     : path_(std::move(storagePath)) {}
 
 bool ScopedTokenRegistry::issueToken(AuthScope scope, const std::string& label, std::string& tokenPlainOut,
-                                     std::string& tokenIdOut, std::string* errOut) {
+                                     std::string& tokenIdOut, std::string* errOut, bool allowPublicLockscreen) {
     if (scope != AuthScope::L0Read && scope != AuthScope::L1Write) {
         setErr(errOut, "unsupported_scope");
+        return false;
+    }
+    // R-06：公开锁屏能力位仅 L1 写入 Token 可持有，L0 只读凭据不得被误授。
+    if (allowPublicLockscreen && scope != AuthScope::L1Write) {
+        setErr(errOut, "capability_requires_l1_write");
         return false;
     }
     std::vector<std::uint8_t> tokenBytes;
@@ -131,6 +136,7 @@ bool ScopedTokenRegistry::issueToken(AuthScope scope, const std::string& label, 
     rec.scope = scope;
     rec.label = label;
     rec.revoked = false;
+    rec.allowPublicLockscreen = allowPublicLockscreen;
     rec.digestHex = sha256Hex(bytesToHex(tokenBytes));
 
     std::lock_guard<std::mutex> lock(mu_);
@@ -179,13 +185,15 @@ std::vector<ScopedTokenInfo> ScopedTokenRegistry::listTokens() const {
         info.scope = rec.scope;
         info.label = rec.label;
         info.revoked = rec.revoked;
+        info.allowPublicLockscreen = rec.allowPublicLockscreen;
         out.push_back(std::move(info));
     }
     return out;
 }
 
 bool ScopedTokenRegistry::authenticate(const std::string& bearerToken, AuthScope& matchedScopeOut,
-                                       std::string& labelOut) const {
+                                       std::string& labelOut, std::string* tokenIdOut,
+                                       bool* allowPublicLockscreenOut) const {
     if (bearerToken.empty()) return false;
     const std::string digest = sha256Hex(bearerToken);
     std::lock_guard<std::mutex> lock(mu_);
@@ -197,6 +205,8 @@ bool ScopedTokenRegistry::authenticate(const std::string& bearerToken, AuthScope
             matched = true;
             matchedScopeOut = rec.scope;
             labelOut = rec.label;
+            if (tokenIdOut != nullptr) *tokenIdOut = rec.tokenId;
+            if (allowPublicLockscreenOut != nullptr) *allowPublicLockscreenOut = rec.allowPublicLockscreen;
         }
     }
     return matched;
@@ -231,9 +241,17 @@ bool ScopedTokenRegistry::load(std::string* errOut) {
         std::string tokenId, scopeText, revokedText, digestHex, labelB64;
         if (!std::getline(ss, tokenId, '\t') || !std::getline(ss, scopeText, '\t') ||
             !std::getline(ss, revokedText, '\t') || !std::getline(ss, digestHex, '\t') ||
-            !std::getline(ss, labelB64)) {
+            !std::getline(ss, labelB64, '\t')) {
             setErr(errOut, "malformed_line");
             return false;
+        }
+        // R-06：第 6 列 allow_public_lockscreen 为可选扩展列；旧 5 列行按 false 兼容。
+        std::string capText;
+        if (std::getline(ss, capText) && !capText.empty()) {
+            if (capText != "0" && capText != "1") {
+                setErr(errOut, "malformed_line");
+                return false;
+            }
         }
         Record rec;
         rec.tokenId = tokenId;
@@ -242,6 +260,8 @@ bool ScopedTokenRegistry::load(std::string* errOut) {
         else { setErr(errOut, "malformed_line"); return false; }
         if (revokedText != "0" && revokedText != "1") { setErr(errOut, "malformed_line"); return false; }
         rec.revoked = revokedText == "1";
+        // 纵深防御：能力位只对 l1_write 生效，非 L1 记录即使文件被写成 1 也强制降为 false。
+        rec.allowPublicLockscreen = (rec.scope == AuthScope::L1Write) && (capText == "1");
         if (tokenId.empty() || digestHex.size() != 64u) { setErr(errOut, "malformed_line"); return false; }
         rec.digestHex = digestHex;
         std::vector<std::uint8_t> labelBytes;
@@ -276,7 +296,7 @@ bool ScopedTokenRegistry::saveLocked(std::string* errOut) const {
             return false;
         }
         out << rec.tokenId << '\t' << scopeToString(rec.scope) << '\t' << (rec.revoked ? '1' : '0') << '\t'
-            << rec.digestHex << '\t' << labelB64 << '\n';
+            << rec.digestHex << '\t' << labelB64 << '\t' << (rec.allowPublicLockscreen ? '1' : '0') << '\n';
     }
     const std::string content = out.str();
 

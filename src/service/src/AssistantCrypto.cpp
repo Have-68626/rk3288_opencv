@@ -170,6 +170,10 @@ bool pbkdf2HmacSha256(std::string_view pin, const CryptoBytes& salt, std::uint32
         errOut = "iterations_below_minimum";
         return false;
     }
+    if (iterations > kMaxPinPbkdf2Iterations) {
+        errOut = "iterations_above_maximum";
+        return false;
+    }
     if (outLen == 0 || outLen > 64 * 1024) {
         errOut = "invalid_pbkdf2_output_length";
         return false;
@@ -256,14 +260,23 @@ bool verifyPinEnvelope(std::string_view pin, const PinKdfEnvelope& env, std::str
         errOut = "iterations_below_minimum";
         return false;
     }
+    if (env.iterations > kMaxPinPbkdf2Iterations) {
+        errOut = "iterations_above_maximum";
+        return false;
+    }
     CryptoBytes salt;
     CryptoBytes expected;
     if (!base64Decode(env.saltB64, salt) || !base64Decode(env.hashB64, expected)) {
         errOut = "invalid_base64";
         return false;
     }
-    if (salt.empty() || expected.empty()) {
+    if (salt.empty()) {
         errOut = "invalid_envelope";
+        return false;
+    }
+    // R-13：离线 PIN 摘要固定 SHA-256 的 32 字节；变长摘要会削弱恒定时间比较并使信封语义不确定。
+    if (expected.size() != 32) {
+        errOut = "invalid_hash_length";
         return false;
     }
     CryptoBytes derived;
@@ -318,6 +331,14 @@ AssistantAeadSession::AssistantAeadSession(std::string pairId, std::string txDir
       txNoncePrefix_(txNoncePrefix),
       rxNoncePrefix_(rxNoncePrefix) {}
 
+// R-13：会话持有双向 AES 密钥，析构时清零，避免密钥副本长期驻留堆内存。
+AssistantAeadSession::~AssistantAeadSession() {
+    if (!txKey_.empty()) secureWipe(txKey_.data(), txKey_.size());
+    if (!rxKey_.empty()) secureWipe(rxKey_.data(), rxKey_.size());
+    txKey_.clear();
+    rxKey_.clear();
+}
+
 bool AssistantAeadSession::encryptFrame(std::string_view plainJson, std::uint64_t& seqOut, CryptoBytes& frameOut,
                                         std::string* errOut) {
     std::string localErr;
@@ -335,7 +356,8 @@ bool AssistantAeadSession::encryptFrame(std::string_view plainJson, std::uint64_
     const std::uint64_t seq = lastTxSeq_ + 1;
     const CryptoBytes nonce = buildFrameNonce(txNoncePrefix_, seq);
     const std::string aad = frameAad(txDirection_, pairId_, seq);
-    const CryptoBytes plain(plainJson.begin(), plainJson.end());
+    CryptoBytes plain(plainJson.begin(), plainJson.end());
+    BufferWiper wipePlain{&plain};  // 明文副本离开作用域即清零（调用方输出不在此列）
     AesGcmCiphertext ct;
     if (!aes256gcmEncryptWithNonce(txKey_, nonce, plain, ct, err, aad)) return false;
     if (ct.ciphertext.size() != plain.size() || ct.tag.size() != 16) {
@@ -373,6 +395,7 @@ bool AssistantAeadSession::decryptFrame(std::uint64_t seq, const CryptoBytes& ci
     ct.tag.assign(cipherFrame.end() - 16, cipherFrame.end());
     const std::string aad = frameAad(rxDirection_, pairId_, seq);
     CryptoBytes plain;
+    BufferWiper wipePlain{&plain};  // 解密明文副本离开作用域即清零
     if (!aes256gcmDecrypt(rxKey_, ct, plain, err, aad)) return false;
     plainJsonOut.assign(plain.begin(), plain.end());
     lastRxSeq_ = seq;

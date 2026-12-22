@@ -26,6 +26,11 @@ struct EndpointContext {
     // A1-1：调用方经认证得到的作用域（auth-model.md §9）。默认 AuthScope::Admin
     // 保持认证关闭的兼容模式与直接 dispatch 的既有语义。
     AuthScope callerScope = AuthScope::Admin;
+    // R-06：调用方身份归属（审计日志）与 L1 allow_public_lockscreen 能力位；直接 dispatch 的
+    // 测试/兼容路径默认按 Admin 语义放行，审计回退为 admin/env。
+    std::string callerLabel;
+    std::string callerTokenId;
+    bool callerAllowPublicLockscreen = false;
     // A2-3：助手 REST API 依赖（均可为空；为空时对应端点返回 503 或空列表）。
     AssistantStore* assistantStore = nullptr;
     ScopedTokenRegistry* scopedTokens = nullptr;
