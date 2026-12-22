@@ -160,4 +160,62 @@ public class AssistantTodoMergeEngineTest {
         assertFalse("冲突副本标题不得重复加前缀",
                 copy.title.startsWith("[冲突副本] [冲突副本]"));
     }
+
+    @Test
+    public void localEditUpdatesLastWriterToLocalNodeId() throws Exception {
+        java.io.File file = new java.io.File(tmp.newFolder("assistant-last-writer"), "assistant_store_v1.txt");
+        AssistantLocalStore store = new AssistantLocalStore(file);
+        store.load();
+
+        // 先放入一条由 laptop 写入的待办，模拟从笔记本同步而来的条目。
+        AssistantTodoItem seed = todo("todo-lw", "原始标题", 0, "laptop");
+        seed.note = "原始备注";
+        AssistantTodoItem created = store.upsertLocal(seed, "laptop");
+        assertEquals("laptop", created.lastWriter);
+        assertEquals(1L, created.docRev);
+
+        // 勾选：本地编辑必须把归属改写为当前节点。
+        AssistantTodoItem checked = store.getTodo("todo-lw");
+        assertNotNull(checked);
+        checked.completed = true;
+        AssistantTodoItem afterCheck = store.upsertLocal(checked, "node_a");
+        assertEquals("node_a", afterCheck.lastWriter);
+        assertEquals(2L, afterCheck.docRev);
+        assertEquals("node_a", store.getTodo("todo-lw").lastWriter);
+
+        // 删除
+        AssistantTodoItem deleted = store.getTodo("todo-lw");
+        deleted.deleted = true;
+        AssistantTodoItem afterDelete = store.upsertLocal(deleted, "node_a");
+        assertEquals("node_a", afterDelete.lastWriter);
+        assertEquals(3L, afterDelete.docRev);
+        assertEquals("node_a", store.getTodo("todo-lw").lastWriter);
+
+        // 改标题
+        AssistantTodoItem renamed = store.getTodo("todo-lw");
+        renamed.deleted = false;
+        renamed.title = "新标题";
+        AssistantTodoItem afterRename = store.upsertLocal(renamed, "node_a");
+        assertEquals("node_a", afterRename.lastWriter);
+        assertEquals(4L, afterRename.docRev);
+        assertEquals("新标题", afterRename.title);
+
+        // 本地节点 ID 非法时回退到 draft.lastWriter（合法值）。
+        AssistantTodoItem fallback = store.getTodo("todo-lw");
+        fallback.lastWriter = "laptop";
+        AssistantTodoItem fallbackSaved = store.upsertLocal(fallback, "invalid");
+        assertEquals("laptop", fallbackSaved.lastWriter);
+        assertEquals(5L, fallbackSaved.docRev);
+
+        store.save();
+        AssistantLocalStore reloaded = new AssistantLocalStore(file);
+        reloaded.load();
+        AssistantTodoItem persisted = reloaded.getTodo("todo-lw");
+        assertNotNull(persisted);
+        assertEquals("laptop", persisted.lastWriter);
+        assertEquals(5L, persisted.docRev);
+        assertEquals("新标题", persisted.title);
+        assertTrue(persisted.completed);
+        assertFalse(persisted.deleted);
+    }
 }

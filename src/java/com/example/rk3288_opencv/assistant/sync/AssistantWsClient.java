@@ -41,9 +41,9 @@ public final class AssistantWsClient {
     private final Config config;
     private final Object writeLock = new Object();
     private final SecureRandom random = new SecureRandom();
-    private Socket socket;
-    private BufferedInputStream in;
-    private OutputStream out;
+    private volatile Socket socket;
+    private volatile BufferedInputStream in;
+    private volatile OutputStream out;
     private volatile boolean connected;
     private volatile long serverUtcMs;
     private volatile String serverId = "";
@@ -175,7 +175,9 @@ public final class AssistantWsClient {
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             connected = false;
-            closeQuietly();
+            synchronized (writeLock) {
+                closeQuietlyLocked();
+            }
             return false;
         }
     }
@@ -204,52 +206,76 @@ public final class AssistantWsClient {
     }
 
     public void sendJson(String json) throws IOException {
-        if (!connected || session == null) {
-            throw new IOException("not_connected");
-        }
-        final byte[] frameBytes;
-        try {
-            AssistantAeadCodec.EncryptedFrame enc =
-                    session.encryptFrame(json.getBytes(StandardCharsets.UTF_8));
-            byte[] payload = AssistantWsProtocol.encodeSeqPayload(enc.seq, enc.frame);
-            frameBytes = AssistantWsProtocol.encodeFrame(AssistantWsProtocol.OPCODE_BINARY, payload, true);
-        } catch (AssistantAeadCodec.AeadException e) {
-            throw new IOException(e.getMessage(), e);
-        }
+        // 加密递增序号与 socket 写出必须在同一把写锁内完成：否则多线程会先各自拿到顺序号、
+        // 再乱序写入，对端因 seq 非单调触发 replay_or_out_of_order 直接断链。
         synchronized (writeLock) {
-            if (!connected || out == null) {
+            final OutputStream o = out;
+            if (!connected || o == null || session == null) {
                 throw new IOException("not_connected");
             }
             try {
-                out.write(frameBytes);
-                out.flush();
+                AssistantAeadCodec.EncryptedFrame enc =
+                        session.encryptFrame(json.getBytes(StandardCharsets.UTF_8));
+                byte[] payload = AssistantWsProtocol.encodeSeqPayload(enc.seq, enc.frame);
+                byte[] frameBytes =
+                        AssistantWsProtocol.encodeFrame(AssistantWsProtocol.OPCODE_BINARY, payload, true);
+                o.write(frameBytes);
+                o.flush();
+            } catch (AssistantAeadCodec.AeadException e) {
+                connected = false;
+                closeQuietlyLocked();
+                throw new IOException(e.getMessage(), e);
             } catch (IOException e) {
                 connected = false;
-                closeQuietly();
+                closeQuietlyLocked();
                 throw e;
+            } catch (RuntimeException e) {
+                // 对上层只暴露 IOException，避免并发 close 竞态把 NPE 等泄漏给调用方。
+                connected = false;
+                closeQuietlyLocked();
+                throw new IOException(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
             }
         }
     }
 
+    /**
+     * 异步关闭：只置断开标志并关闭 socket，绝不等待 {@code writeLock}。
+     * socket 写可能因对端不读而长期阻塞；{@code Socket.close()} 可安全并发于阻塞写并使其抛 IOException，
+     * 若在此获取写锁会把调用方（如协调器持全局锁的断链路径）一起卡死。
+     */
     public void close() {
         connected = false;
-        closeQuietly();
+        Socket s = socket;
+        if (s != null) {
+            try {
+                s.close();
+            } catch (IOException | RuntimeException ignored) {
+                // ignore
+            }
+        }
     }
 
     private void writeRawFrame(int opcode, byte[] payload, boolean mask) throws IOException {
         byte[] frame = AssistantWsProtocol.encodeFrame(opcode, payload, mask);
         synchronized (writeLock) {
-            if (out == null) throw new IOException("not_connected");
-            out.write(frame);
-            out.flush();
+            final OutputStream o = out;
+            if (o == null) throw new IOException("not_connected");
+            o.write(frame);
+            o.flush();
         }
     }
 
     private void readLoop() {
+        // 读线程持有输入流快照：close() 只关 socket 不清字段，读阻塞会因 socket 关闭抛 IOException 收敛。
+        final BufferedInputStream reader = in;
         String reason = "closed";
         try {
+            if (reader == null) {
+                reason = "closed_locally";
+                return;
+            }
             while (connected) {
-                AssistantWsProtocol.Frame f = AssistantWsProtocol.readFrame(in);
+                AssistantWsProtocol.Frame f = AssistantWsProtocol.readFrame(reader);
                 if (f.opcode == AssistantWsProtocol.OPCODE_PING) {
                     writeRawFrame(AssistantWsProtocol.OPCODE_PONG, f.payload, true);
                 } else if (f.opcode == AssistantWsProtocol.OPCODE_PONG) {
@@ -258,7 +284,7 @@ public final class AssistantWsClient {
                 } else if (f.opcode == AssistantWsProtocol.OPCODE_CLOSE) {
                     try {
                         writeRawFrame(AssistantWsProtocol.OPCODE_CLOSE, new byte[] {0x03, (byte) 0xE8}, true);
-                    } catch (IOException ignored) {
+                    } catch (IOException | RuntimeException ignored) {
                         // 对端已断开
                     }
                     reason = "remote_close";
@@ -270,8 +296,13 @@ public final class AssistantWsClient {
                     }
                     final long seq = AssistantWsProtocol.decodeSeq(f.payload);
                     final byte[] cipherFrame = AssistantWsProtocol.decodeFrameBytes(f.payload);
+                    final AssistantAeadCodec.Session activeSession = session;
+                    if (activeSession == null) {
+                        reason = "closed_locally";
+                        break;
+                    }
                     try {
-                        byte[] plain = session.decryptFrame(seq, cipherFrame);
+                        byte[] plain = activeSession.decryptFrame(seq, cipherFrame);
                         Listener l = listener;
                         if (l != null) l.onMessage(new String(plain, StandardCharsets.UTF_8));
                     } catch (AssistantAeadCodec.AeadException e) {
@@ -285,15 +316,32 @@ public final class AssistantWsClient {
             }
         } catch (IOException e) {
             reason = connected ? ("io_eof:" + e.getMessage()) : "closed_locally";
+        } catch (RuntimeException e) {
+            reason = connected
+                    ? ("io_eof:" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()))
+                    : "closed_locally";
         } finally {
+            // finally 覆盖正常退出、异常乃至 Error 路径；不获取 writeLock：对端不读导致发送阻塞在
+            // 写锁上时，等待写锁会拖住断开通知。字段均为 volatile，用本地快照清理不引入 NPE。
             connected = false;
-            closeQuietly();
+            final Socket s = socket;
+            socket = null;
+            in = null;
+            out = null;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (IOException | RuntimeException ignored) {
+                    // ignore
+                }
+            }
             Listener l = listener;
             if (l != null) l.onDisconnected(reason);
         }
     }
 
-    private void closeQuietly() {
+    /** 必须在持有 writeLock 时调用：将字段置空并关闭 socket，吞 IOException/RuntimeException。 */
+    private void closeQuietlyLocked() {
         Socket s = socket;
         socket = null;
         in = null;
@@ -301,7 +349,7 @@ public final class AssistantWsClient {
         if (s != null) {
             try {
                 s.close();
-            } catch (IOException ignored) {
+            } catch (IOException | RuntimeException ignored) {
                 // ignore
             }
         }

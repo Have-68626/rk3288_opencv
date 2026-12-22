@@ -316,15 +316,68 @@ public final class AssistantWsProtocol {
         return out;
     }
 
+    /**
+     * 提取顶层字符串字段并执行完整 JSON 反转义（引号、反斜杠、换行、制表、Unicode 转义等）。
+     * 含转义的标题/备注经 {@link #escapeJson} 写出后可无损往返；缺少 key、未闭合或非法
+     * Unicode 转义返回 {@code null}，避免静默截断损坏数据。
+     */
     public static String extractJsonString(String json, String key) {
-        if (json == null) return null;
+        if (json == null || key == null) return null;
         String pattern = "\"" + key + "\":\"";
         int start = json.indexOf(pattern);
         if (start < 0) return null;
         start += pattern.length();
-        int end = json.indexOf('"', start);
-        if (end < 0) return null;
-        return json.substring(start, end);
+        StringBuilder out = new StringBuilder();
+        int i = start;
+        final int n = json.length();
+        while (i < n) {
+            char c = json.charAt(i++);
+            if (c == '"') {
+                return out.toString();
+            }
+            if (c != '\\') {
+                out.append(c);
+                continue;
+            }
+            if (i >= n) return null;
+            char esc = json.charAt(i++);
+            switch (esc) {
+                case '"': out.append('"'); break;
+                case '\\': out.append('\\'); break;
+                case '/': out.append('/'); break;
+                case 'b': out.append('\b'); break;
+                case 'f': out.append('\f'); break;
+                case 'n': out.append('\n'); break;
+                case 'r': out.append('\r'); break;
+                case 't': out.append('\t'); break;
+                case 'u': {
+                    if (i + 4 > n) return null;
+                    int code = 0;
+                    for (int k = 0; k < 4; k++) {
+                        char h = json.charAt(i + k);
+                        int digit;
+                        if (h >= '0' && h <= '9') {
+                            digit = h - '0';
+                        } else if (h >= 'a' && h <= 'f') {
+                            digit = h - 'a' + 10;
+                        } else if (h >= 'A' && h <= 'F') {
+                            digit = h - 'A' + 10;
+                        } else {
+                            return null;
+                        }
+                        code = (code << 4) | digit;
+                    }
+                    i += 4;
+                    out.append((char) code);
+                    break;
+                }
+                default:
+                    // 非标准转义按字面保留被转义字符，避免静默吞掉内容。
+                    out.append(esc);
+                    break;
+            }
+        }
+        return null;
     }
 
     public static Long extractJsonLong(String json, String key) {
