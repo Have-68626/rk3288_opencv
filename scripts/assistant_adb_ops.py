@@ -23,7 +23,7 @@ TCP_PORT = 5555
 ESCAPE_MARKER_PATH = "/data/local/tmp/vf_assistant_escape"
 PACKAGE_NAME = "com.example.rk3288_opencv"
 DEVICE_ADMIN_COMPONENT = PACKAGE_NAME + "/.assistant.lock.AssistantDeviceAdminReceiver"
-ACCESSIBILITY_COMPONENT = PACKAGE_NAME + "/" + PACKAGE_NAME + ".assistant.lock.AssistantAccessibilityService"
+ACCESSIBILITY_COMPONENT = PACKAGE_NAME + "/.assistant.lock.AssistantLockAccessibilityService"
 EXIT_KIOSK_ACTION = PACKAGE_NAME + ".assistant.action.EXIT_KIOSK"
 ADB_TIMEOUT_SEC = 15
 
@@ -126,29 +126,52 @@ def verify_adb_tcp_5555(
     return host
 
 
+def _merge_accessibility_services(existing_raw: str) -> str:
+    """合并既有无障碍服务列表：去空项、保序、追加本应用组件且不重复。"""
+    text = (existing_raw or "").strip()
+    if text in ("", "null", "None"):
+        services = []
+    else:
+        services = [item for item in text.split(":") if item]
+    if ACCESSIBILITY_COMPONENT not in services:
+        services.append(ACCESSIBILITY_COMPONENT)
+    return ":".join(services)
+
+
 def provision_device_owner(
     runner: Callable[[Sequence[str]], CommandResult],
     serial: str,
     tcp_probe: Optional[Callable[[str, int], bool]] = None,
 ):
-    """先跑 :5555 前置核验（fail-closed），通过后执行 Device Owner 与无障碍白名单开通命令。"""
+    """先跑 :5555 前置核验（fail-closed），通过后执行 Device Owner 与无障碍白名单开通命令。
+
+    返回命令结果列表，依次包含 dpm 变更命令、读取既有 enabled_accessibility_services 的
+    settings get 命令、合并写入该白名单的 settings put 命令，以及 accessibility_enabled put 命令。
+    """
     host = verify_adb_tcp_5555(runner, serial, tcp_probe=tcp_probe)
-    commands = [
-        ["adb", "-s", serial, "shell", "dpm", "set-device-owner", DEVICE_ADMIN_COMPONENT],
-        [
-            "adb", "-s", serial, "shell", "settings", "put", "secure",
-            "enabled_accessibility_services", ACCESSIBILITY_COMPONENT,
-        ],
-        ["adb", "-s", serial, "shell", "settings", "put", "secure", "accessibility_enabled", "1"],
-    ]
     outputs = []
-    for cmd in commands:
+
+    def run_checked(cmd):
         result = runner(cmd)
         if result.returncode != 0:
             raise AdbOpsError(
                 f"命令失败：{' '.join(cmd)}（rc={result.returncode}）：{(result.stderr or '').strip()}"
             )
         outputs.append(result)
+        return result
+
+    run_checked(["adb", "-s", serial, "shell", "dpm", "set-device-owner", DEVICE_ADMIN_COMPONENT])
+    # 先读既有无障碍服务列表，避免覆盖用户已启用的服务；读取失败即 fail-closed。
+    current = run_checked([
+        "adb", "-s", serial, "shell", "settings", "get", "secure",
+        "enabled_accessibility_services",
+    ])
+    merged = _merge_accessibility_services(current.stdout)
+    run_checked([
+        "adb", "-s", serial, "shell", "settings", "put", "secure",
+        "enabled_accessibility_services", merged,
+    ])
+    run_checked(["adb", "-s", serial, "shell", "settings", "put", "secure", "accessibility_enabled", "1"])
     print(f"Device Owner 与无障碍白名单已开通（设备 {serial}，逃生口 {host}:{TCP_PORT} 已核验）")
     return outputs
 

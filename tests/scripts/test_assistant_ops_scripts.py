@@ -1,8 +1,11 @@
 """A2-4：三节点离线配对脚本与 ADB :5555 前置检查/逃生运维脚本行为回归。"""
 
 import base64
+import contextlib
+import getpass
 import hashlib
 import importlib
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +16,8 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
@@ -112,6 +117,65 @@ class PairNodesScriptTests(unittest.TestCase):
             )
             self.assertNotEqual(second.returncode, 0)
 
+    def test_pair_nodes_force_replaces_atomically_and_invokes_icacls_on_windows(self):
+        artifacts = {
+            "laptop_assistant_pairing.json": {"k": "new-laptop"},
+            "node_a_import.json": {"k": "new-a"},
+            "node_b_import.json": {"k": "new-b"},
+        }
+        username = os.environ.get("USERNAME") or getpass.getuser()
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            for name in artifacts:
+                (out_dir / name).write_text('{"old": true}\n', encoding="utf-8")
+
+            icacls_calls = []
+
+            def fake_run(argv, *args, **kwargs):
+                icacls_calls.append(list(argv))
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with mock.patch.object(assistant_pair_nodes, "_is_windows", return_value=True), \
+                    mock.patch.object(assistant_pair_nodes.subprocess, "run", side_effect=fake_run):
+                written = assistant_pair_nodes.write_artifacts(out_dir, artifacts, force=True)
+
+            self.assertEqual([p.name for p in written], list(artifacts))
+            for name, payload in artifacts.items():
+                self.assertEqual(json.loads((out_dir / name).read_text(encoding="utf-8")), payload)
+            self.assertEqual(len(icacls_calls), len(artifacts), "每个生成文件都应调用 icacls 收紧 ACL")
+            for call in icacls_calls:
+                self.assertEqual(Path(call[0]).name.lower(), "icacls")
+                self.assertIn("/inheritance:r", call)
+                self.assertIn("/grant:r", call)
+                self.assertIn(f"{username}:F", call)
+                self.assertEqual(Path(call[1]).resolve().parent, out_dir.resolve())
+            self.assertEqual(list(out_dir.glob(".pairing-*.tmp")), [], "不得残留临时文件")
+            self.assertEqual({p.name for p in out_dir.iterdir()}, set(artifacts))
+
+            # icacls 异常中断：原目标文件必须全部保持原样，且临时文件清理干净。
+            for name in artifacts:
+                (out_dir / name).write_text('{"old": true}\n', encoding="utf-8")
+            attempts = []
+
+            def failing_run(argv, *args, **kwargs):
+                attempts.append(list(argv))
+                if len(attempts) == 2:
+                    return types.SimpleNamespace(returncode=1, stdout="", stderr="access denied")
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with mock.patch.object(assistant_pair_nodes, "_is_windows", return_value=True), \
+                    mock.patch.object(assistant_pair_nodes.subprocess, "run", side_effect=failing_run):
+                with self.assertRaises(RuntimeError):
+                    assistant_pair_nodes.write_artifacts(out_dir, artifacts, force=True)
+
+            for name in artifacts:
+                self.assertEqual(
+                    json.loads((out_dir / name).read_text(encoding="utf-8")),
+                    {"old": True},
+                    f"ACL 阶段失败不得改动原文件 {name}",
+                )
+            self.assertEqual(list(out_dir.glob(".pairing-*.tmp")), [], "异常路径不得残留临时文件")
+
 
 class AdbOpsScriptTests(unittest.TestCase):
     def test_provision_fails_closed_when_adb_tcp_5555_disabled(self):
@@ -144,11 +208,113 @@ class AdbOpsScriptTests(unittest.TestCase):
         calls = runner_ok.joined_calls()
         getprop_idx = next(i for i, c in enumerate(calls) if "getprop" in c)
         dpm_idx = next(i for i, c in enumerate(calls) if "dpm set-device-owner" in c)
-        a11y_idx = next(i for i, c in enumerate(calls) if "enabled_accessibility_services" in c)
+        a11y_idx = next(
+            i for i, c in enumerate(calls)
+            if "settings put secure enabled_accessibility_services" in c
+        )
         self.assertLess(getprop_idx, dpm_idx)
         self.assertLess(dpm_idx, a11y_idx)
         self.assertIn(assistant_adb_ops.DEVICE_ADMIN_COMPONENT, calls[dpm_idx])
         self.assertIn(assistant_adb_ops.ACCESSIBILITY_COMPONENT, calls[a11y_idx])
+
+    def test_accessibility_component_matches_android_manifest(self):
+        manifest = ROOT / "app" / "src" / "main" / "AndroidManifest.xml"
+        ns = "{http://schemas.android.com/apk/res/android}"
+        root = ElementTree.parse(manifest).getroot()
+        package = root.get("package")
+        self.assertTrue(package, "AndroidManifest 根节点必须声明 package")
+        services = []
+        for service in root.findall(".//service"):
+            if service.get(ns + "permission") != "android.permission.BIND_ACCESSIBILITY_SERVICE":
+                continue
+            actions = [
+                action.get(ns + "name")
+                for action in service.findall("intent-filter/action")
+            ]
+            if "android.accessibilityservice.AccessibilityService" in actions:
+                services.append(service.get(ns + "name"))
+        self.assertEqual(len(services), 1, f"应恰有一个无障碍服务声明: {services}")
+        name = services[0]
+        if name.startswith(package + "."):
+            component = package + "/" + name[len(package) + 1:]
+        else:
+            component = package + "/" + name
+        self.assertEqual(
+            component,
+            "com.example.rk3288_opencv/.assistant.lock.AssistantLockAccessibilityService",
+        )
+        self.assertEqual(assistant_adb_ops.ACCESSIBILITY_COMPONENT, component)
+
+    def test_provision_appends_accessibility_service_without_overwriting_existing(self):
+        state = {"value": "com.other/.Svc"}
+
+        def handler(argv):
+            if "getprop" in argv:
+                return _result(0, "5555\n")
+            if "enabled_accessibility_services" in argv and "get" in argv:
+                return _result(0, state["value"] + "\n")
+            if "enabled_accessibility_services" in argv and "put" in argv:
+                idx = argv.index("enabled_accessibility_services")
+                state["value"] = argv[idx + 1]
+                return _result(0)
+            return _result(0)
+
+        def put_values(r):
+            values = []
+            for call in r.calls:
+                if "put" in call and "enabled_accessibility_services" in call:
+                    values.append(call[call.index("enabled_accessibility_services") + 1])
+            return values
+
+        expected = "com.other/.Svc:" + assistant_adb_ops.ACCESSIBILITY_COMPONENT
+
+        def quiet_provision(r):
+            with contextlib.redirect_stdout(io.StringIO()):
+                assistant_adb_ops.provision_device_owner(
+                    r, "192.168.5.2:5555", tcp_probe=lambda host, port: True
+                )
+
+        runner = FakeRunner(handler)
+        quiet_provision(runner)
+        self.assertEqual(put_values(runner), [expected])
+        joined = runner.joined_calls()
+        get_idx = next(
+            i for i, c in enumerate(joined)
+            if "settings get secure enabled_accessibility_services" in c
+        )
+        put_idx = next(
+            i for i, c in enumerate(joined)
+            if "settings put secure enabled_accessibility_services" in c
+        )
+        self.assertLess(get_idx, put_idx, "必须先读取既有无障碍服务集合再写入合并值")
+
+        # 重复执行：设备已有合并值，不得产生重复组件。
+        runner2 = FakeRunner(handler)
+        quiet_provision(runner2)
+        self.assertEqual(put_values(runner2), [expected])
+
+        # 空值 / "null" / "None" 视为无既有服务。
+        for raw in ("", "null", "None"):
+            state["value"] = raw
+            r = FakeRunner(handler)
+            quiet_provision(r)
+            self.assertEqual(put_values(r), [assistant_adb_ops.ACCESSIBILITY_COMPONENT])
+
+        # 读取既有列表失败必须 fail-closed：不得写入覆盖。
+        def failing_get(argv):
+            if "getprop" in argv:
+                return _result(0, "5555\n")
+            if "enabled_accessibility_services" in argv and "get" in argv:
+                return _result(1, "", "denied")
+            return _result(0)
+
+        runner_fail = FakeRunner(failing_get)
+        with self.assertRaises(assistant_adb_ops.AdbOpsError):
+            quiet_provision(runner_fail)
+        self.assertFalse(
+            any("put" in c and "enabled_accessibility_services" in c for c in runner_fail.calls),
+            "读取既有无障碍列表失败时不得执行 put 覆盖",
+        )
 
     def test_emergency_unlock_writes_escape_marker_and_clears_lock(self):
         runner = FakeRunner(lambda argv: _result(0))
@@ -195,6 +361,15 @@ class AdbOpsScriptTests(unittest.TestCase):
             self.assertEqual(help_proc.returncode, 0, help_err)
             self.assertNotIn("UnicodeEncodeError", help_err)
             self.assertIn("5555", help_out)
+
+    def test_gitignore_ignores_pairing_artifacts(self):
+        lines = {
+            line.strip()
+            for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        for name in ("laptop_assistant_pairing.json", "node_a_import.json", "node_b_import.json"):
+            self.assertIn(name, lines, f".gitignore 必须忽略配对产物 {name}")
 
 
 if __name__ == "__main__":
