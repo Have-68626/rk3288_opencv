@@ -1,3 +1,4 @@
+#include "vf_service/AssistantRuntime.h"
 #include "vf_service/EventLogger.h"
 #include "vf_service/FramePipeline.h"
 #include "vf_service/HttpFacesPoster.h"
@@ -8,6 +9,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -126,6 +128,15 @@ int main(int argc, char** argv) {
 
     if (!warn.empty()) events.append("config_init_warn", warn);
 
+    // Task W1-3（R-01/W-04）：助手运行时生产装配。数据目录取 --config/默认配置所在目录，
+    // 单点失败（存储损坏、配对非法等）只 fail-closed 并记脱敏事件，不阻断主 HTTP/相机服务启动。
+    std::filesystem::path assistantDataDir = settings.configPath().parent_path();
+    if (assistantDataDir.empty()) assistantDataDir = std::filesystem::current_path();
+    vf_service::AssistantRuntime assistantRuntime;
+    if (!assistantRuntime.initialize(assistantDataDir, vf_service::platform::executableDir(), events)) {
+        events.append("assistant_runtime_init_failed", "code=initialize_failed");
+    }
+
     vf_service::FramePipeline pipe;
     pipe.setEventLogger(&events);
     // M4-10：必须在 initialize 前注入 --headless；FullRestart 复用同一实例时标志保持。
@@ -140,11 +151,15 @@ int main(int argc, char** argv) {
     vf_service::ensureCameraRunning(pipe, cfg, events);
 
     vf_service::HttpFacesServer http;
+    // 仅调用现有 setter 注入助手子能力；WS 会话处理器始终安装（无配对密钥时按未知节点 403 拒绝）。
+    assistantRuntime.attachToHttpServer(http);
+    assistantRuntime.startBackgroundRefresh();
     if (cfg.http.enable) {
         if (!http.start(&pipe, &events, cfg.http.port, &settings, bindHost)) {
             // M4-2b：非回环绑定缺 token 属启动期安全硬拒绝，进程非零退出（事件已在 start 内脱敏落盘）。
             if (http.lastStartErrorCode() == "insecure_non_loopback_without_token") {
                 http.stop();
+                assistantRuntime.stop();
                 pipe.shutdown();
                 events.close();
                 settings.stopWatching();
@@ -242,6 +257,7 @@ int main(int argc, char** argv) {
 
     poster.stop();
     http.stop();
+    assistantRuntime.stop();
     pipe.shutdown();
     events.close();
     settings.stopWatching();

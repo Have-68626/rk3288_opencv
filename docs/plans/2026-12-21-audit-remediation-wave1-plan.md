@@ -167,19 +167,19 @@ flowchart TD
     - `void attachToHttpServer(HttpFacesServer& http);`（仅调用现有 setter：`setScopedTokenRegistry`、`setAssistantStore`、`setAssistantWsHub`、`setAssistantWeatherFetcher`、`setWsAssistantSessionHandler`，**禁止新增 `setHolidayTableLoader`**）；
     - `void startBackgroundRefresh();` / `void stop();`（单调时钟驱动天气/节假日刷新，将节假日表结果写入 `AssistantStore`，析构/退出时反序停止并 join）。
 
-- [ ] **Step 1: 写失败冒烟测试（RED）**
+- [x] **Step 1: 写失败冒烟测试（RED）**
   - 扩展 `tests/scripts/linux_service_smoke.py` 与新建 `win_service_smoke.py`：在临时配置/数据目录与随机空闲端口启动真实 `linux_local_service` / `win_local_service.exe`（传 `--config`、`--port`、`--headless`，设置临时测试 Admin Bearer Token），断言：
     1. `GET /api/v1/health` 返回 `200`；
     2. 带 Admin Token 请求 `GET /api/v1/assistant/policy` 返回 `200`（**绝非 `503`**）；
     3. 请求 `/ws/assistant` 带合法 Upgrade 头（含本机 Origin）可到达 WS 握手层（非 `503 ws_assistant_unavailable`）；
     4. 优雅停止退出码为 `0` 且无临时密钥写入日志。
-- [ ] **Step 2: 运行冒烟确认变红（FAIL）**
+- [x] **Step 2: 运行冒烟确认变红（FAIL）**
   - WSL（净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && ctest --preset linux -R "linux_service_smoke" --output-on-failure`（当前未装配，`GET /api/v1/assistant/policy` 必返回 `503`）。
-- [ ] **Step 3: 实现 `AssistantRuntime` 并双端接入（GREEN）**
+- [x] **Step 3: 实现 `AssistantRuntime` 并双端接入（GREEN）**
   - 在 `src/service/include/vf_service/` 与 `src/service/src/` 新建 `AssistantRuntime.h` / `AssistantRuntime.cpp`（注意全部文件句柄/线程生命周期遵循 RAII 与析构反序 join）；
   - **同步**将 `AssistantRuntime.cpp` 加入 `cmake/windows.cmake`（`win_local_service`）与 `cmake/linux.cmake`（`linux_local_service`）；
   - 在 `src/service/app/win_local_service_main.cpp` 中，于 `events.open(...)` 之后、`http.start(...)` 之前构造并初始化 `AssistantRuntime`，调用 `attachToHttpServer(http)` 与 `startBackgroundRefresh()`；关闭阶段在 `http.stop()` 之后调用 `assistantRuntime.stop()`；存储或配对加载失败时仅将对应子能力 fail-closed 并记录脱敏事件日志，不阻断主 HTTP/相机启动。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（WSL，净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target linux_local_service core_unit_tests core_gtest_tests && ctest --preset linux -R "linux_service_smoke|unit_tests|core_gtest_tests" --output-on-failure`
   - Run（Windows VS2022 Release）：构建 `win_local_service` 后跑 `python3 tests/scripts/win_service_smoke.py <win_local_service.exe>` 与 `python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`
   - 输出提交草案：`feat(service): 在 Win/Linux 共享入口装配 AssistantRuntime 并补齐真实服务冒烟`。
