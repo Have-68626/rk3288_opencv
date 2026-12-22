@@ -157,13 +157,22 @@ private:
     bool writeResponse(std::uintptr_t sock, const HttpResponse& resp);
     bool writeRaw(std::uintptr_t sock, const void* data, std::size_t n);
 
-    HttpResponse handleRequest(const HttpRequest& req, AuthScope callerScope);
-    HttpResponse handleApi(const HttpRequest& req, AuthScope callerScope);
+    // R-06：已认证调用方身份（审计归属与 L1 能力位判定），由 authorizeRequest 填充并逐层透传。
+    struct CallerIdentity {
+        AuthScope scope = AuthScope::Admin;
+        std::string label;
+        std::string tokenId;
+        bool allowPublicLockscreen = false;
+    };
+
+    HttpResponse handleRequest(const HttpRequest& req, const CallerIdentity& caller);
+    HttpResponse handleApi(const HttpRequest& req, const CallerIdentity& caller);
     HttpResponse handleStaticOrFallback(const HttpRequest& req);
 
     // ──── HTTP 认证授权（S-SEC-B09-001，规格见 docs/security/auth-model.md）────
     // A1-1：认证并解析作用域（Admin 环境变量 / L0-L1 注册表 / 匿名 / WsPskOnly）。
-    bool authorizeRequest(const HttpRequest& req, AuthScope& matchedScope) const;
+    // R-06：同时回填调用方 label / tokenId / allowPublicLockscreen。
+    bool authorizeRequest(const HttpRequest& req, CallerIdentity& caller) const;
     // 匿名白名单：非 /api 前缀（静态文件）与 /api/v1/health、/api/v1/acceleration。
     bool isAnonymousPath(const std::string& path) const;
     // 401 统一响应：与既有 jsonErr 格式一致，不发送 WWW-Authenticate（规格 §3.4）。

@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +42,8 @@ private:
         std::map<std::pair<int, int>, std::string> adjustedWorkdays;  // (month, day) -> name
     };
     std::map<int, YearTable> years_;
+    // R-14：后台刷新线程 loadFromFile 与请求线程 evaluateDate 并发访问 years_，全部公开方法须持锁。
+    mutable std::mutex mu_;
 };
 
 }  // namespace vf_service

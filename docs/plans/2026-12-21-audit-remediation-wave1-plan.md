@@ -125,7 +125,7 @@ flowchart TD
   - `setRegularPin` / `setEmergencyPin` 拒绝 `version <= existing.version`（同版本拒绝，对齐 Android）且 HTTP 层校验 PIN 长度 `6 <= len <= 64`；
   - `HolidayTableLoader` 内部加 `mutable std::mutex mu_;` 实现并发读写安全；`AssistantAeadSession` 析构清零密钥与明文副本。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `tests/win/test_assistant_store.cpp`：
     - `AtomicWriteRollsBackMemoryOnPersistFailure`（构造不可写父目录或占用文件使落盘失败，断言返回 `false` 且内存 `listTodos`/`getPolicy`/`getRegularPin` 与失败前完全一致）；
     - `PinRejectsEqualVersionAndTooShortLength`（同版本 `version == existing.version` 返回 `false`，错误码 `pin_version_downgrade`）；
@@ -140,11 +140,11 @@ flowchart TD
     - `VerifyPinEnvelopeRejectsExcessiveIterationsAndBadOutputLen`（超出迭代上限或非 32 字节输出长度直接返回 `false`）。
   - `tests/win/test_assistant_feeds.cpp`：
     - `HolidayTableLoaderConcurrentLoadAndEvaluate`（并发 `loadFromFile` + `evaluateDate` 无竞态崩溃）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Windows VS2022 Release 运行 `ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`（或独立筛选），观察新用例 FAIL。
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 按 Interfaces 逐文件最小修改：`AssistantStore` 实现单锁“校验→暂存快照→修改→`saveLocked`→失败还原快照”；`AssistantHttpHandlers.cpp` 改调原子方法、删除重复 `saveAtomic`、注入 `callerLabel`/`callerTokenId` 审计与数值范围校验、实施 L1 能力位/来源门禁与待办配额；`AssistantCrypto.cpp` 限制 `iterations` 上限（如 `1000000`）与 `derivedKey` 32 字节长度并在 `AssistantAeadSession` 析构用安全清零擦除密钥/明文；`HolidayTableLoader` 所有公开方法持 `mu_`。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
   - Run（WSL，净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --build --preset linux -j "$(nproc)" --target linux_local_service && python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`
   - 输出提交草案：`fix(service): 加固 AssistantStore 原子写穿回滚、L1 能力配额与密码学边界`。

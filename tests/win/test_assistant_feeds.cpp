@@ -7,11 +7,13 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace vf_service;
@@ -219,4 +221,74 @@ TEST(AssistantFeeds, HolidayTableEvaluatesAdjustedWorkdayAndFlagsExpiredYear) {
     const auto sample2027 = sample.evaluateDate(2027, 1, 1);
     EXPECT_TRUE(sample2027.tableExpired);
 #endif
+}
+
+// R-14：并发 loadFromFile 与 evaluateDate/hasYear/coveredYears 无竞态崩溃，且已知日期结果稳定。
+TEST(AssistantFeeds, HolidayTableLoaderConcurrentLoadAndEvaluate) {
+    const std::string fixture2026 = R"({
+  "version": 1,
+  "years": {
+    "2026": {
+      "holidays": [
+        {"name": "元旦", "start": "2026-01-01", "end": "2026-01-03"},
+        {"name": "春节", "start": "2026-02-15", "end": "2026-02-23"}
+      ],
+      "adjusted_workdays": [
+        {"date": "2026-01-04", "name": "元旦调休补班"}
+      ]
+    }
+  }
+})";
+    const std::string fixtureWith2027 = R"({
+  "version": 1,
+  "years": {
+    "2026": {
+      "holidays": [
+        {"name": "元旦", "start": "2026-01-01", "end": "2026-01-03"},
+        {"name": "春节", "start": "2026-02-15", "end": "2026-02-23"}
+      ],
+      "adjusted_workdays": [
+        {"date": "2026-01-04", "name": "元旦调休补班"}
+      ]
+    },
+    "2027": {
+      "holidays": [
+        {"name": "元旦", "start": "2027-01-01", "end": "2027-01-03"}
+      ],
+      "adjusted_workdays": []
+    }
+  }
+})";
+    const auto pathA = writeTempFixture(L"holidays_concurrent_a.json", fixture2026);
+    const auto pathB = writeTempFixture(L"holidays_concurrent_b.json", fixtureWith2027);
+    HolidayTableLoader loader;
+    std::string err;
+    ASSERT_TRUE(loader.loadFromFile(pathA, err)) << err;
+
+    std::atomic<bool> ok{true};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&loader, &ok, &pathA, &pathB, i] {
+            for (int n = 0; n < 50; ++n) {
+                std::string localErr;
+                const std::filesystem::path& p = ((n + i) % 2 == 0) ? pathA : pathB;
+                if (!loader.loadFromFile(p, localErr)) ok.store(false);
+            }
+        });
+    }
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&loader, &ok] {
+            for (int n = 0; n < 200; ++n) {
+                const auto jan4 = loader.evaluateDate(2026, 1, 4);
+                if (jan4.dayTag != "adjusted_workday" || jan4.dayName != "元旦调休补班") ok.store(false);
+                const auto jan2 = loader.evaluateDate(2026, 1, 2);
+                if (jan2.dayTag != "holiday" || jan2.dayName != "元旦") ok.store(false);
+                if (!loader.hasYear(2026)) ok.store(false);
+                if (loader.coveredYears().empty()) ok.store(false);
+            }
+        });
+    }
+    for (auto& th : threads) th.join();
+    EXPECT_TRUE(ok.load());
+    EXPECT_TRUE(loader.hasYear(2026));
 }

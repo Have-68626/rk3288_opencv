@@ -166,11 +166,16 @@ bool HolidayTableLoader::loadFromFile(const std::filesystem::path& path, std::st
         errOut = "empty_table";
         return false;
     }
-    years_ = std::move(parsed);
+    // 解析在锁外完成（失败不触碰既有表），仅原子替换 years_ 时持锁。
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        years_ = std::move(parsed);
+    }
     return true;
 }
 
 HolidayEvaluation HolidayTableLoader::evaluateDate(int year, int month, int day) const {
+    std::lock_guard<std::mutex> lock(mu_);
     HolidayEvaluation out;
     out.dayTag = "workday";
     if (!isValidDate(year, month, day)) {
@@ -227,9 +232,13 @@ HolidayEvaluation HolidayTableLoader::evaluateDate(int year, int month, int day)
     return out;
 }
 
-bool HolidayTableLoader::hasYear(int year) const { return years_.find(year) != years_.end(); }
+bool HolidayTableLoader::hasYear(int year) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return years_.find(year) != years_.end();
+}
 
 std::vector<int> HolidayTableLoader::coveredYears() const {
+    std::lock_guard<std::mutex> lock(mu_);
     std::vector<int> out;
     out.reserve(years_.size());
     for (const auto& kv : years_) out.push_back(kv.first);
