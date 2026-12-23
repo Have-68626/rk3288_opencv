@@ -59,12 +59,17 @@ test('助手设备锁声明开机自启权限与 DeviceAdminReceiver/Accessibili
   assert.ok(boot, 'Manifest 必须声明 AssistantBootReceiver');
   assert.match(boot, /android\.intent\.action\.BOOT_COMPLETED/);
 
-  const services = [...manifest.matchAll(/<service\b[\s\S]*?\/>/g)].map(m => m[0]);
+  // 必须按完整 <service> 节点提取：自闭合的（如 CameraForegroundService）止于自身 "/>"，
+  // 带子节点的止于自身 "</service>"；不能用非贪婪 [\s\S]*?/> 截断，否则会在子节点
+  // <action ... /> 的 "/>" 处提前结束，把后续 <meta-data> 漏出服务块。
+  const services = [...manifest.matchAll(/<service\b[^>]*?(?:\/>|>[\s\S]*?<\/service>)/g)].map(m => m[0]);
   const a11y = services.find(n => n.includes('android:name=".assistant.lock.AssistantLockAccessibilityService"'));
   assert.ok(a11y, 'Manifest 必须声明 AssistantLockAccessibilityService');
   assert.match(a11y, /android:permission="android\.permission\.BIND_ACCESSIBILITY_SERVICE"/);
-  assert.match(manifest, /android\.accessibilityservice\.AccessibilityService/);
-  assert.match(manifest, /android:name="android\.accessibilityservice"[\s\S]*?android:resource="@xml\/assistant_accessibility_config"/);
+  // 无障碍动作与配置 meta-data 都必须落在该服务块内部，挪到其他 service/receiver/application
+  // 下不能算数（全文匹配会漏检这类错位）。
+  assert.match(a11y, /android\.accessibilityservice\.AccessibilityService/);
+  assert.match(a11y, /android:name="android\.accessibilityservice"[\s\S]*?android:resource="@xml\/assistant_accessibility_config"/);
   const a11yXml = read('app/src/main/res/xml/assistant_accessibility_config.xml');
   assert.match(a11yXml, /<accessibility-service\b/);
   assert.match(a11yXml, /android:accessibilityEventTypes="typeWindowStateChanged"/);

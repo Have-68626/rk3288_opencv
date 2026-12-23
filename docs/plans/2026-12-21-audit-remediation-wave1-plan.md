@@ -306,14 +306,14 @@ flowchart TD
 - Consumes: `app/src/main/AndroidManifest.xml`
 - Produces: 完整 `<service>...</service>` 块匹配并将无障碍 `<intent-filter>` / `<meta-data>` 断言收敛到 `a11y` 块内；两份 Java 单测文件头部显式标注无 Robolectric 限制边界。
 
-- [ ] **Step 1: 写/调整失败契约用例（RED）**
+- [x] **Step 1: 写/调整失败契约用例（RED）**
   - 在 `tests/scripts/android-boundary-contract.test.js` 中，将 `services` 正则改为完整匹配自闭合与带子节点 `<service\b[\s\S]*?(?:\/>|<\/service>)`，把 L66–L67 对 `manifest` 的全文断言收紧到 `a11y` 块自身，并核实若将无障碍 `<meta-data>` 挪出 `a11y` 块会报错。
-- [ ] **Step 2: 运行 Node 契约测试（检查当前行为）**
+- [x] **Step 2: 运行 Node 契约测试（检查当前行为）**
   - Run: `node --test tests/scripts/android-boundary-contract.test.js`
-- [ ] **Step 3: 完成收敛修改与 Java 注释边界标注（GREEN）**
+- [x] **Step 3: 完成收敛修改与 Java 注释边界标注（GREEN）**
   - 更新 `tests/scripts/android-boundary-contract.test.js`；
   - 在 `AssistantExitKioskReceiverTest.java` 与 `AssistantBootReceiverTest.java` 类级注释写明：“受项目未引入 Robolectric 限制，本文件仅覆盖包级逻辑与源码守卫，不替代 `onReceive` 运行时测试；真实广播验证见真机验收”。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `node --test tests/scripts/android-boundary-contract.test.js tests/scripts/security-policy-audit.test.js` 与 `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.AssistantExitKioskReceiverTest" --tests "com.example.rk3288_opencv.assistant.lock.AssistantBootReceiverTest"`
   - 输出提交草案：`test(android): 收敛 Manifest 无障碍块契约并标注无 Robolectric 边界`。
 

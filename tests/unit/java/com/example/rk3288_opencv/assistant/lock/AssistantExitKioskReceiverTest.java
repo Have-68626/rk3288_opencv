@@ -12,7 +12,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** 运行时 EXIT_KIOSK 接收器：纯 JVM 策略、脱敏与分发行为，以及源码出口约束。 */
+/**
+ * 运行时 EXIT_KIOSK 接收器：纯 JVM 策略、脱敏与分发行为，以及源码出口约束。
+ *
+ * <p>受项目未引入 Robolectric 限制，本文件仅覆盖包级逻辑与源码守卫，不替代 {@code onReceive}
+ * 运行时测试；真实广播验证见真机验收（Wave 4 Task W4-4）。
+ */
 public class AssistantExitKioskReceiverTest {
 
     @Test
