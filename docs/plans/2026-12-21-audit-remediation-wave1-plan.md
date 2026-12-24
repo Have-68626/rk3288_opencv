@@ -321,9 +321,9 @@ flowchart TD
 
 ## 5. Wave 1 交付自检 Checklist
 
-- [ ] `Task W1-1` 至 `W1-7` 全部完成，覆盖总纲全部 Wave 1 缺陷 ID 且零触碰 `CLAUDE.md` 与 Web 代码；
-- [ ] `docs/security/auth-model.md` §3.6/§9 已随 `Task W1-1` 同步更新；
-- [ ] Windows VS2022 `win_unit_tests` + `win_service_smoke.py`、WSL `linux_local_service` + `core_unit_tests` + `core_gtest_tests` + `linux_service_smoke` 全绿；
-- [ ] Gradle `:app:testDebugUnitTest :app:lintDebug` 与 Node/Python 契约测试全绿；
-- [ ] `python3 scripts/check-raii-violations.py`（0 违规）、`python3 scripts/check-layer-deps.py`（0 违规）、`node scripts/docs-sync-audit.js --skip-links`（`high=0, medium=0`）；
-- [ ] 诚实声明：RK3288 真机验证尚未执行，归属 Wave 4 `Task W4-4`。
+- [x] `Task W1-1` 至 `W1-7` 全部完成，覆盖总纲全部 Wave 1 缺陷 ID 且零触碰 `CLAUDE.md` 与 Web 代码；
+- [x] `docs/security/auth-model.md` §3.6/§9 已随 `Task W1-1` 同步更新；
+- [x] Windows VS2022 `win_unit_tests` + `win_service_smoke.py`、WSL `linux_local_service` + `core_unit_tests` + `core_gtest_tests` + `linux_service_smoke` 全绿；
+- [x] Gradle `:app:testDebugUnitTest :app:lintDebug` 与 Node/Python 契约测试全绿；
+- [x] `python3 scripts/check-raii-violations.py`（0 违规）、`python3 scripts/check-layer-deps.py`（0 违规）、`node scripts/docs-sync-audit.js --skip-links`（`high=0, medium=0`）；
+- [x] 诚实声明：RK3288 真机验证尚未执行，归属 Wave 4 `Task W4-4`。
