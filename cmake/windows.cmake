@@ -137,6 +137,30 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
             COMMENT "Copy models dir (best-effort) for Windows local service"
         )
     endif()
+
+    # ── Task W2-1：Windows 专属守护进程 vf_service_guard ──
+    # 只在此处（win_local_service 同条件）注册，严禁进入 cmake/linux.cmake：
+    # 守护进程依赖 Win32 Job Object / 具名事件 / BCrypt，非 Windows 平台由共享服务走 503 降级。
+    # 不链 OpenCV：守护只做进程托管、路径隔离与日志脱敏，体积与导入表都应保持极简（便携包 PE 校验）。
+    add_executable(vf_service_guard
+        "src/service/guard/vf_service_guard_main.cpp"
+        "src/service/guard/ServiceGuardCore.cpp"
+        "src/service/src/Platform.cpp"
+    )
+    target_include_directories(vf_service_guard PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/guard
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/include
+    )
+    target_compile_definitions(vf_service_guard PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(vf_service_guard PRIVATE /utf-8)
+    endif()
+    target_link_libraries(vf_service_guard
+        bcrypt       # BCryptGenRandom 生成 guard token
+        advapi32     # 非便携模式收紧目录/文件 ACL（SetNamedSecurityInfoW / SetEntriesInAclW）
+        shell32      # CommandLineToArgvW 保真解析宽字符命令行
+    )
+    install(TARGETS vf_service_guard RUNTIME DESTINATION bin)
 endif()
 
 # ── Windows CLI 工具 ──
@@ -383,6 +407,22 @@ target_link_libraries(win_unit_tests
     ws2_32
     shell32
 )
+# Task W2-1：守护核心（ServiceGuardCore.cpp + GTest 用例）依赖 vf_service_guard 目标存在时
+# 才编入 win_unit_tests（用例通过 GetModuleFileNameW 定位同目录 vf_service_guard.exe 作桩引擎）。
+# 门控保证 RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE=OFF 时 win_unit_tests 仍可正常构建（无悬空源/链接）。
+if(TARGET vf_service_guard)
+    target_sources(win_unit_tests PRIVATE
+        "src/service/guard/ServiceGuardCore.cpp"
+        "tests/win/test_service_guard.cpp"
+    )
+    target_include_directories(win_unit_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/service/guard
+    )
+    # ServiceGuardCore 非便携 ACL 收紧用 advapi32（与上方同用 plain 签名，CMake 禁止混用）。
+    target_link_libraries(win_unit_tests advapi32)
+    # 必须先产出同目录 vf_service_guard.exe（测试桩引擎）。
+    add_dependencies(win_unit_tests vf_service_guard)
+endif()
 add_test(NAME win_unit_tests COMMAND win_unit_tests)
 # 超时保护：win_unit_tests 内的多线程 / 真实 socket 用例若阻塞，会**无限挂起** ctest，
 # 故设一个上限把「挂起」降级为一次可观测的 Timeout 失败（**当前值见下方 `set_tests_properties`：180s**）。
