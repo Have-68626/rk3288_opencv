@@ -11,6 +11,7 @@
 // 约束：未识别参数以退出码 2 报错到 stderr；日志/错误输出绝不包含 guard token 原文。
 
 #include "ServiceGuardCore.h"
+#include "ServiceGuardHttp.h"
 #include "vf_service/Platform.h"
 
 #include <atomic>
@@ -36,6 +37,7 @@ namespace {
 
 using vf_service::guard::GuardConfig;
 using vf_service::guard::ServiceGuardCore;
+using vf_service::guard::ServiceGuardHttpServer;
 
 std::atomic<bool> g_stopRequested{false};
 
@@ -365,11 +367,31 @@ int main(int argc, char** argv) {
         std::cerr << "vf_service_guard: 初始化失败: " << err << "\n";
         return 1;
     }
+
+    // Task W2-2：回环控制 HTTP 面。只绑定 127.0.0.1；--port 缺省为 0（系统分配临时端口）。
+    vf_service::guard::GuardHttpConfig httpCfg;
+    httpCfg.bindHost = "127.0.0.1";
+    httpCfg.port = cfg.guardPort;
+    httpCfg.sessionTtlMs = 300000;
+    httpCfg.engineStopTimeoutMs = 5000;
+    ServiceGuardHttpServer httpServer(core, httpCfg);
+    std::string httpErr;
+    if (!httpServer.start(&httpErr)) {
+        // LOG_BYPASS_OK: 启动期错误，日志系统尚未随守护服务接入（错误串不含任何 token）
+        std::cerr << "vf_service_guard: 控制面启动失败: " << httpErr << "\n";
+        return 1;
+    }
+    // 控制台只打印一次性回环会话链接（含进程内存短期会话，不含磁盘持久 token）；
+    // 磁盘持久 token 仅供 X-VF-Guard-Token 头使用，绝不打印、绝不进入 HTML。
+    std::cout << "vf_service_guard: 本机管理页（仅回环 127.0.0.1）: " << httpServer.consoleSessionLink()
+              << std::endl;
+
     // W2-1 明确语义：首启失败直接以非零退出（不进入「无限等待」悬空态），
     // 是否由外部启动器重试由上层决定；异常退出后的自动重启由 core 监督线程负责。
     if (!core.startEngine()) {
         // LOG_BYPASS_OK: 启动期错误，日志系统尚未随守护服务接入
         std::cerr << "vf_service_guard: 引擎启动失败: " << core.lastError() << "\n";
+        httpServer.stop();  // 先释放回环端口再退出，避免残留监听
         return 1;
     }
 
@@ -380,6 +402,8 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 #endif
     }
+    // 退出顺序：先停控制面（释放端口、join accept 线程）再停引擎，避免停机窗口内仍有控制面请求进来。
+    httpServer.stop();
     core.stopEngine(5000);
     return 0;
 }

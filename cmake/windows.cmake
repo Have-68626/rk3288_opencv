@@ -145,7 +145,9 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
     add_executable(vf_service_guard
         "src/service/guard/vf_service_guard_main.cpp"
         "src/service/guard/ServiceGuardCore.cpp"
+        "src/service/guard/ServiceGuardHttp.cpp"
         "src/service/src/Platform.cpp"
+        "src/service/src/PlatformNet.cpp"
     )
     target_include_directories(vf_service_guard PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/service/guard
@@ -156,9 +158,10 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         target_compile_options(vf_service_guard PRIVATE /utf-8)
     endif()
     target_link_libraries(vf_service_guard
-        bcrypt       # BCryptGenRandom 生成 guard token
+        bcrypt       # BCryptGenRandom 生成 guard token 与会话 token
         advapi32     # 非便携模式收紧目录/文件 ACL（SetNamedSecurityInfoW / SetEntriesInAclW）
         shell32      # CommandLineToArgvW 保真解析宽字符命令行
+        ws2_32       # W2-2：回环控制 HTTP 面（PlatformNet.cpp 的 Winsock 调用）
     )
     install(TARGETS vf_service_guard RUNTIME DESTINATION bin)
 endif()
@@ -413,6 +416,7 @@ target_link_libraries(win_unit_tests
 if(TARGET vf_service_guard)
     target_sources(win_unit_tests PRIVATE
         "src/service/guard/ServiceGuardCore.cpp"
+        "src/service/guard/ServiceGuardHttp.cpp"
         "tests/win/test_service_guard.cpp"
     )
     target_include_directories(win_unit_tests PRIVATE
