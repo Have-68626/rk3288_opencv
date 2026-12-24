@@ -113,17 +113,17 @@ flowchart TD
   - 控制 API（全量常量时间校验 `X-VF-Guard-Token`；写操作另校验 `Host`/`Origin`/`Sec-Fetch-Site`）：`GET /api/guard/status`、`POST /api/guard/engine/start`、`POST /api/guard/engine/stop`、`POST /api/guard/engine/restart`、`GET /api/guard/logs?tail=N`；
   - `GET /` 内嵌极简管理页：仅接受进程内存短期会话 token（启动时通过控制台打印一次性回环会话链接 `?session=<short>` 换取同源会话），**绝不在 HTML/JS 中嵌入磁盘持久 `X-VF-Guard-Token`**；响应强制带 `Cache-Control: no-store`、`X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_service_guard.cpp` 补充：
     - `GuardHttpRejectsNonLoopbackBind`；
     - `GuardHttpRejectsMissingOrInvalidTokenAndCrossSiteWrites`（`401` / `403`）；
     - `GuardHttpEmbeddedPageNeverLeaksPersistentTokenAndSetsSecurityHeaders`（校验 `GET /` 响应体不含磁盘持久 token 且存在 3 项安全头）；
     - `GuardHttpControlLifecycleWithStubEngine`（验证 status/start/stop/restart/logs 全通）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（Windows VS2022 Release）：`ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
-- [ ] **Step 3: 最小实现 `ServiceGuardHttp` 并接入 `vf_service_guard_main`（GREEN）**
+- [x] **Step 3: 最小实现 `ServiceGuardHttp` 并接入 `vf_service_guard_main`（GREEN）**
   - 全部 socket 复用 RAII `SocketGuard`，日志输出前做敏感字段脱敏，限制 `tail` 上限（如 `1000` 行）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target vf_service_guard win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure && python3 scripts/check-raii-violations.py`
   - 输出提交草案：`feat(windows): 为 vf_service_guard 新增回环控制 API 与安全内嵌管理页`。
 
