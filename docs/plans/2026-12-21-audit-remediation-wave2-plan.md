@@ -81,18 +81,18 @@ flowchart TD
   - `class ServiceGuardCore`：`startEngine()`、`stopEngine(timeoutMs)`（触发具名退出事件，超时再 `TerminateProcess`）、`restartEngine()`、`snapshot()`（PID、端口、版本、运行时长、最近退出原因、健康状态）、`tailLogs(maxLines)`；
   - 异常退出按单调时钟 `1s → 2s → 5s → 10s → 30s` 退避重启；人工 `stopEngine` 后标志抑制自动重启；单实例命名互斥量防多开。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `tests/win/` 下新建 `test_service_guard.cpp` 写入核心用例：
     - `GuardPortableModeIsolatesTokenAndLogsUnderDataDir`（指定 `--data-dir` 并设伪造 `%LOCALAPPDATA%`，断言 token 与日志全在 `<dataDir>/guard/` 且伪造 `%LOCALAPPDATA%` 无任何新文件）；
     - `GuardBackoffScheduleMatchesSpec`（用假单调时钟验证 5 次异常退出依次返回 1s/2s/5s/10s/30s）；
     - `GuardManualStopSuppressesAutoRestartAndUsesNamedEvent`（桩子进程监听具名事件优雅退出后，断言退出码 0 且不自动重启）；
     - `GuardHardStopFallsBackToTerminateOnTimeout`（模拟忽略退出事件的桩子进程，超时后被终止并回收）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（Windows VS2022 Release）：`cmake --preset windows && cmake --build --preset windows --config Release --target win_unit_tests`
-- [ ] **Step 3: 最小实现 `ServiceGuardCore`、`vf_service_guard_main` 与具名停止事件监听（GREEN）**
+- [x] **Step 3: 最小实现 `ServiceGuardCore`、`vf_service_guard_main` 与具名停止事件监听（GREEN）**
   - 固定拉起同目录 `win_local_service.exe`（严禁 shell 拼接），创建 `CREATE_NEW_PROCESS_GROUP` 并挂入带 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object；
   - 重定向子进程 stdout/stderr 到受限滚动脱敏日志文件；全部 Win32 `HANDLE` 走 RAII 包装类。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target vf_service_guard win_local_service win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure && python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`
   - 输出提交草案：`feat(windows): 新增支持便携隔离与优雅停止的 vf_service_guard 守护进程`。
 
