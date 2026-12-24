@@ -60,6 +60,9 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         "src/service/src/AssistantRuntime.cpp"
         "src/service/src/EventLogger.cpp"
         "src/service/src/JsonEndpointHandlers.cpp"
+        # Task W2-3：/api/v1/service/* 管理端点与 vf_service_guard 回环客户端（Windows 真实实现）。
+        "src/service/src/ServiceGuardClient.cpp"
+        "src/service/src/ServiceManageHandlers.cpp"
         "src/cpp/src/FileHash.cpp"
         "src/cpp/src/NativeLog.cpp"
     )
@@ -335,6 +338,9 @@ add_executable(win_unit_tests
     "src/service/src/StreamSessionRunner.cpp"
     "src/service/src/StreamSession.cpp"
     "src/service/src/JsonEndpointHandlers.cpp"
+    # Task W2-3：/api/v1/service/* 管理端点与 vf_service_guard 回环客户端（Windows 真实实现）。
+    "src/service/src/ServiceGuardClient.cpp"
+    "src/service/src/ServiceManageHandlers.cpp"
     "src/service/src/FacesJson.cpp"
     "src/cpp/src/FileHash.cpp"
     "src/service/src/HttpFacesServerPath.cpp"

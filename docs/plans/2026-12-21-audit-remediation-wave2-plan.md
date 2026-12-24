@@ -145,18 +145,18 @@ flowchart TD
   - Admin 作用域路由（L0/L1 返回 `403`）：`GET /api/v1/service/status`、`POST /api/v1/service/start`、`POST /api/v1/service/stop`、`POST /api/v1/service/restart`；
   - Windows 连接守护失败或未配置，以及 **Linux 全部平台**均返回 `503` 错误码 `service_guard_unavailable`（绝不崩或挂起）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `tests/win/test_http_faces_server.cpp`：
     - `ServiceManageEndpointsRequireAdminScope`（L0/L1 请求 4 个端点全 `403`）；
     - `ServiceManageReturns503WhenGuardUnavailable`（空客户端或不可达端口返回 `503` `service_guard_unavailable`）；
     - `ServiceManageForwardsWithGuardTokenOnWindows`（指向回环桩 HTTP 校验携带 `X-VF-Guard-Token`）。
   - `tests/scripts/linux_service_smoke.py`：断言带 Admin Token 请求 `GET /api/v1/service/status` 返回 `503` 且错误码为 `service_guard_unavailable`。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（WSL 净化 PATH / Windows VS2022）：观察新用例 FAIL（404）。
-- [ ] **Step 3: 实现 `ServiceGuardClient`、`ServiceManageHandlers` 并双端接线 + 同步 OpenAPI（GREEN）**
+- [x] **Step 3: 实现 `ServiceGuardClient`、`ServiceManageHandlers` 并双端接线 + 同步 OpenAPI（GREEN）**
   - 两个新 `.cpp` 同步加入 `cmake/windows.cmake` 与 `cmake/linux.cmake`（Linux 侧 `ServiceGuardClient` 仅提供空桩/不可用返回，不链接 Win32 API）；
   - 更新 `docs/windows-web-spa/openapi.yaml` 登记 4 个端点与 `503 service_guard_unavailable` 响应，更新 `docs/windows-web-spa/feature_parity.md` 服务启停行。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target win_local_service vf_service_guard win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
   - Run（WSL，净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target linux_local_service && ctest --preset linux -R "linux_service_smoke" --output-on-failure`
   - Run: `node --test tests/scripts/openapi-mirror.test.js tests/scripts/config-contract.test.js && python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`

@@ -367,6 +367,25 @@ def main() -> int:
                 print("POLICY_BAD_BODY", file=sys.stderr)
                 return 1
 
+            # Task W2-3（W-04/D-06）：Linux 无守护进程，服务管理端点必须降级为
+            # 503 service_guard_unavailable（既非 404 也不得 200），保证跨平台契约一致。
+            svc_status, svc_body = fetch_with_bearer(port, "/api/v1/service/status", admin_token)
+            try:
+                svc_doc = json.loads(svc_body)
+            except Exception:
+                svc_doc = None
+            svc_code = None
+            if isinstance(svc_doc, dict):
+                svc_err = svc_doc.get("error")
+                if isinstance(svc_err, dict):
+                    svc_code = svc_err.get("code")
+            if svc_status != 503 or svc_code != "service_guard_unavailable":
+                print(
+                    f"SERVICE_STATUS_UNEXPECTED status={svc_status} code={svc_code}",
+                    file=sys.stderr,
+                )
+                return 1
+
             ws_status_line, ws_text = probe_ws_upgrade(port)
             if "503" in ws_status_line or "ws_assistant_unavailable" in ws_text:
                 print(f"WS_UNAVAILABLE status_line={ws_status_line!r} body={ws_text[:240]}", file=sys.stderr)

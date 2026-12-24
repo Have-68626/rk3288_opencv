@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-12
+as_of=2026-12-24
 -->
 
 ﻿# 功能对照清单（Win32 UI → 浏览器 SPA）
@@ -15,6 +15,7 @@ as_of=2026-12-12
 | 功能点 | 旧入口（Win32） | 新入口（Web） | 后端 API | 状态 | 备注/差异 |
 |---|---|---|---|---|---|
 | 启动/退出服务 | 旧版 Win32 窗口（已下线） | 运行 `win_local_service.exe` + 浏览器访问 | `GET /api/v1/health` | 已迁移 | 旧版为 Win32 窗口（已随 Task 4a-2 下线）；新版为本地服务进程 |
+| 服务启停管理 | 无（随旧窗口启停） | 服务管理页（计划 W2-4） | `GET /api/v1/service/status`、`POST /api/v1/service/start` / `stop` / `restart` | 后端已迁移（W2-3） | Admin 作用域（L0/L1 返回 403）；Windows 经 `ServiceGuardClient` 携带 `X-VF-Guard-Token` 转调 `vf_service_guard` 回环控制 API；Linux 与未配置/不可达统一返回 `503 service_guard_unavailable`（Linux 由启动器直接管理）；服务侧从 `VF_SERVICE_GUARD_PORT` + `VF_SERVICE_GUARD_TOKEN_FILE` 读取配置，守护注入该环境变量的衔接待便携包计划补齐 |
 | 健康检查 | 无单独入口 | 顶部状态区 | `GET /api/v1/health` | 已迁移 | 仅监听 127.0.0.1 |
 | OpenAPI 文档 | 无单独入口 | 直接访问接口 URL | `GET /api/v1/openapi` | 后端已迁移 | 另保留 `/openapi.json` 兼容；当前 SPA 未提供专用链接 |
 | 基础设置：主题 | 无（跟随系统/无） | 设置页 → 基础设置 |（浏览器本地） | 已迁移 | 存储于浏览器本地偏好；不写入后端配置 |
