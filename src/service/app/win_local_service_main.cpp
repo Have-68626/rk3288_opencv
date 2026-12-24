@@ -5,11 +5,14 @@
 #include "vf_service/HttpFacesServer.h"
 #include "vf_service/Platform.h"
 #include "vf_service/ServiceCliArgs.h"
+#include "vf_service/ServiceGuardClient.h"
 #include "vf_service/WinJsonConfig.h"
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -61,6 +64,62 @@ bool isValidGuardStopEventName(const std::string& name) {
                              c == '_' || c == '-' || c == '.' || c == '\\';
         if (!allowed) return false;
     }
+    return true;
+}
+
+// Task W2-3：读取守护回环配置环境变量（宽字符 → UTF-8）。仅本 TU 内部使用。
+std::string readGuardEnvUtf8(const wchar_t* name) {
+    const DWORD needed = GetEnvironmentVariableW(name, nullptr, 0);
+    if (needed == 0) return {};
+    std::wstring value(needed, L'\0');
+    const DWORD written = GetEnvironmentVariableW(name, value.data(), needed);
+    if (written == 0 || written >= needed) return {};
+    value.resize(written);
+    return vf_service::platform::utf8FromWide(value);
+}
+
+// 只接受纯十进制 1..65535；拒绝空白/符号及长度>1 的前导 '0'（避免 08080 之类歧义写法）。
+bool parseGuardPort(const std::string& text, std::uint16_t& portOut) {
+    if (text.empty() || text.size() > 5) return false;
+    if (text.size() > 1 && text.front() == '0') return false;
+    unsigned long value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + static_cast<unsigned long>(c - '0');
+        if (value > 65535) return false;
+    }
+    if (value == 0) return false;
+    portOut = static_cast<std::uint16_t>(value);
+    return true;
+}
+
+std::string trimGuardText(std::string s) {
+    auto isWs = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!s.empty() && isWs(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+    while (!s.empty() && isWs(static_cast<unsigned char>(s.back()))) s.pop_back();
+    return s;
+}
+
+// 有界读取 token 文件首行并 trim（最多读 1024 字节，避免超大首行分配）；
+// 长度须在 16..256（与 ServiceGuardClient 配置校验一致）。绝不记录文件内容或路径到日志。
+bool readGuardTokenFile(const std::string& utf8Path, std::string& tokenOut) {
+    if (utf8Path.empty()) return false;
+    const std::wstring widePath = vf_service::platform::wideFromUtf8(utf8Path);
+    if (widePath.empty()) return false;
+    std::ifstream in(std::filesystem::path(widePath), std::ios::binary);
+    if (!in) return false;
+    constexpr std::size_t kMaxReadBytes = 1024;
+    std::string content(kMaxReadBytes, '\0');
+    in.read(content.data(), static_cast<std::streamsize>(kMaxReadBytes));
+    const std::streamsize n = in.gcount();
+    if (n <= 0) return false;
+    content.resize(static_cast<std::size_t>(n));
+    const std::size_t newline = content.find('\n');
+    if (newline != std::string::npos) content.resize(newline);
+    if (!content.empty() && content.back() == '\r') content.pop_back();
+    content = trimGuardText(std::move(content));
+    if (content.size() < 16 || content.size() > 256) return false;
+    tokenOut = std::move(content);
     return true;
 }
 #endif
@@ -238,7 +297,45 @@ int main(int argc, char** argv) {
     pipe.setPreviewLayout(1280, 720, cfg.ui.previewScaleMode);
     vf_service::ensureCameraRunning(pipe, cfg, events);
 
+    // Task W2-3（W-04）：共享服务管理端点所需守护客户端。跨平台声明于 http 之前，
+    // 保证 http.stop() 执行时客户端对象仍存活；非 Windows 为空桩（恒 503 service_guard_unavailable）。
+    vf_service::ServiceGuardClient guardClient;
+#ifdef _WIN32
+    {
+        // 环境变量显式约定（不新增 CLI 参数）：端口 + token 文件；任一无效则保持未配置，
+        // 只让 /api/v1/service/* 返回 503 service_guard_unavailable，不阻断主服务启动。
+        // 注意：vf_service_guard 尚未向子进程注入这两个变量（W2-2 范围外），残留衔接见 feature_parity。
+        const std::string portText = vf_service::readGuardEnvUtf8(L"VF_SERVICE_GUARD_PORT");
+        const std::string tokenFile = vf_service::readGuardEnvUtf8(L"VF_SERVICE_GUARD_TOKEN_FILE");
+        std::uint16_t guardPort = 0;
+        std::string guardToken;
+        const char* configError = nullptr;
+        if (!vf_service::parseGuardPort(portText, guardPort)) {
+            configError = portText.empty() ? "port_missing" : "port_invalid";
+        } else if (!vf_service::readGuardTokenFile(tokenFile, guardToken)) {
+            configError = tokenFile.empty() ? "token_file_missing" : "token_file_unreadable";
+        }
+        if (configError == nullptr) {
+            vf_service::ServiceGuardClient::Config guardCfg;
+            guardCfg.host = "127.0.0.1";
+            guardCfg.port = guardPort;
+            guardCfg.token = std::move(guardToken);
+            // 7000ms = 守护 engineStopTimeoutMs(5000ms) 停止/重启等待 + 2s 余量；守护控制面
+            // 单线程串行处理请求，慢 stop/restart 或并发 status 排队时须留足预算，避免误报 503。
+            guardCfg.timeoutMs = 7000;
+            guardClient.configure(std::move(guardCfg));
+            if (!guardClient.isConfigured()) configError = "config_rejected";
+        }
+        if (configError == nullptr) {
+            events.append("service_guard_configured", "port=" + std::to_string(guardPort));
+        } else {
+            // 脱敏事件：只记原因码，绝不记录 token 内容。
+            events.append("service_guard_config_unavailable", std::string("code=") + configError);
+        }
+    }
+#endif
     vf_service::HttpFacesServer http;
+    http.setServiceGuardClient(&guardClient);
     // 仅调用现有 setter 注入助手子能力；WS 会话处理器始终安装（无配对密钥时按未知节点 403 拒绝）。
     assistantRuntime.attachToHttpServer(http);
     assistantRuntime.startBackgroundRefresh();

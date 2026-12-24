@@ -3,6 +3,7 @@
 #include "vf_service/WinConfig.h"
 #include "vf_service/JsonLite.h"  // reload 响应体按顶层键解析（断言 data.ok 存在性，见 HttpFacesRuntimeStatus ④）
 #include "vf_service/ScopedTokenRegistry.h"
+#include "vf_service/ServiceGuardClient.h"
 #include "vf_service/EndpointRegistry.h"
 
 #if defined(RK_SKIP_OPENCV) && RK_SKIP_OPENCV
@@ -2723,6 +2724,366 @@ TEST(HttpFacesRuntimeStatus, ReloadResponseKeepsReloadedStatusAndAddsOutcome) {
               degAfter.active && !degAfter.warning.empty())
         << resp.body;
 }
+
+// ── Task W2-3（W-04）：/api/v1/service/* 服务管理端点 ─────────────────────
+// 三个必填用例：
+//  1) L0/L1 访问 4 个管理端点一律 403 forbidden（Admin 作用域门槛）；
+//  2) 客户端为空或守护端口不可达时一律 503 service_guard_unavailable，且耗时受控；
+//  3) Windows 下经 ServiceGuardClient 转调回环桩，携带 X-VF-Guard-Token 与正确 Host，
+//     并把守护 JSON 的 status 字段包进统一 Envelope（不泄露 token）。
+namespace {
+
+// 大小写不敏感的 ASCII 子串匹配（仅用于校验桩收到的请求头，不用于语义解析）。
+bool containsLowerAscii(const std::string& raw, const std::string& lowerNeedle) {
+    std::string lower = raw;
+    for (auto& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return lower.find(lowerNeedle) != std::string::npos;
+}
+
+// 构造桩回环服务器的原始 HTTP/1.1 响应；Connection: close 与 Content-Length 并存，
+// 使客户端既可读满 body 即停，也能在旧逻辑下读到 EOF。
+std::string makeStubHttpResponse(int status, const std::string& reason, const std::string& body) {
+    return "HTTP/1.1 " + std::to_string(status) + " " + reason + "\r\n" +
+           "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) +
+           "\r\nConnection: close\r\n\r\n" + body;
+}
+
+// 从 RawHttpResult 的原始响应里取出 body（找不到头结束标记时返回空串）。
+std::string rawResponseBody(const RawHttpResult& r) {
+    const std::size_t headerEnd = r.response.find("\r\n\r\n");
+    if (headerEnd == std::string::npos) return {};
+    return r.response.substr(headerEnd + 4);
+}
+
+// 回环 HTTP 响应桩：监听 127.0.0.1:0，按序为每个连接读出请求头并回一条预设响应。
+// 析构/显式 stopAndJoin 负责 join 线程并关闭监听 socket，覆盖早退 ASSERT 路径不泄漏句柄。
+struct LoopbackStubServer {
+    SOCKET listenSock = INVALID_SOCKET;
+    std::uint16_t port = 0;
+    std::mutex mu;
+    std::vector<std::string> captured;
+    std::atomic<bool> stop{false};
+    std::thread thread;
+
+    LoopbackStubServer() = default;
+    LoopbackStubServer(const LoopbackStubServer&) = delete;
+    LoopbackStubServer& operator=(const LoopbackStubServer&) = delete;
+    ~LoopbackStubServer() { stopAndJoin(); }
+
+    bool open() {
+        listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listenSock == INVALID_SOCKET) return false;
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        if (bind(listenSock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) return false;
+        if (listen(listenSock, 8) != 0) return false;
+        int addrLen = sizeof(addr);
+        if (getsockname(listenSock, reinterpret_cast<sockaddr*>(&addr), &addrLen) != 0) return false;
+        port = static_cast<std::uint16_t>(ntohs(addr.sin_port));
+        return port != 0;
+    }
+
+    void start(std::vector<std::string> responses) {
+        thread = std::thread([this, responses = std::move(responses)]() {
+            for (const auto& response : responses) {
+                for (;;) {
+                    if (stop.load()) return;
+                    fd_set readSet;
+                    FD_ZERO(&readSet);
+                    FD_SET(listenSock, &readSet);
+                    timeval tv{};
+                    tv.tv_sec = 0;
+                    tv.tv_usec = 100 * 1000;
+                    const int ready = select(0, &readSet, nullptr, nullptr, &tv);
+                    if (ready <= 0 || !FD_ISSET(listenSock, &readSet)) continue;
+                    SOCKET conn = accept(listenSock, nullptr, nullptr);
+                    if (conn == INVALID_SOCKET) {
+                        if (stop.load()) return;
+                        continue;
+                    }
+                    const DWORD timeoutMs = 2000;
+                    setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs),
+                               sizeof(timeoutMs));
+                    std::string raw;
+                    char buf[2048];
+                    while (raw.find("\r\n\r\n") == std::string::npos) {
+                        const int n = recv(conn, buf, static_cast<int>(sizeof(buf)), 0);
+                        if (n <= 0) break;
+                        raw.append(buf, buf + n);
+                    }
+                    if (!raw.empty()) {
+                        std::lock_guard<std::mutex> lk(mu);
+                        captured.push_back(raw);
+                    }
+                    std::size_t sent = 0;
+                    while (sent < response.size()) {
+                        const int w = send(conn, response.data() + sent,
+                                           static_cast<int>(response.size() - sent), 0);
+                        if (w <= 0) break;
+                        sent += static_cast<std::size_t>(w);
+                    }
+                    closesocket(conn);
+                    break;  // 该响应已服务一个连接，换下一条响应
+                }
+            }
+        });
+    }
+
+    void stopAndJoin() {
+        stop.store(true);
+        if (thread.joinable()) thread.join();
+        if (listenSock != INVALID_SOCKET) {
+            closesocket(listenSock);
+            listenSock = INVALID_SOCKET;
+        }
+    }
+
+    std::vector<std::string> capturedCopy() {
+        std::lock_guard<std::mutex> lk(mu);
+        return captured;
+    }
+};
+
+}  // namespace
+
+TEST(HttpFacesServer, ServiceManageEndpointsRequireAdminScope) {
+    auto store = makeAuthConfigStore(L"service_manage_scope");
+    const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" /
+                      L"service_manage_scope_tokens";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base, ec);
+    vf_service::ScopedTokenRegistry registry(base / "tokens.conf");
+    std::string l0Token, l0Id, l1Token, l1Id;
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L0Read, "consumer-l0", l0Token, l0Id));
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L1Write, "consumer-l1", l1Token, l1Id));
+    const auto configure = [&registry](vf_service::HttpFacesServer& server) {
+        server.setScopedTokenRegistry(&registry);
+    };
+
+    struct Route {
+        const char* method;
+        const char* path;
+    };
+    const Route routes[] = {
+        {"GET", "/api/v1/service/status"},
+        {"POST", "/api/v1/service/start"},
+        {"POST", "/api/v1/service/stop"},
+        {"POST", "/api/v1/service/restart"},
+    };
+    for (const std::string& token : {l0Token, l1Token}) {
+        for (const auto& route : routes) {
+            const std::string req = std::string(route.method) + " " + route.path +
+                                    " HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + token +
+                                    "\r\nContent-Length: 0\r\n\r\n";
+            const auto r = runHttpRequestWithSetup(L"test-secret-token", req, store.get(), configure);
+            ASSERT_TRUE(r.connected) << route.path;
+            EXPECT_EQ(r.status, 403) << route.path;
+            EXPECT_NE(r.response.find("\"forbidden\""), std::string::npos) << route.path;
+        }
+    }
+}
+
+TEST(HttpFacesServer, ServiceManageReturns503WhenGuardUnavailable) {
+    auto store = makeAuthConfigStore(L"service_manage_503");
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+
+    struct Route {
+        const char* method;
+        const char* path;
+    };
+    const Route routes[] = {
+        {"GET", "/api/v1/service/status"},
+        {"POST", "/api/v1/service/start"},
+        {"POST", "/api/v1/service/stop"},
+        {"POST", "/api/v1/service/restart"},
+    };
+    // 场景 1：未注入客户端（nullptr）时 4 个路由均 503 service_guard_unavailable。
+    const auto noClient = [](vf_service::HttpFacesServer&) {};
+    for (const auto& route : routes) {
+        const std::string req = std::string(route.method) + " " + route.path +
+                                " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+        const auto r = runHttpRequestWithSetup(L"test-secret-token", req, store.get(), noClient);
+        ASSERT_TRUE(r.connected) << route.path;
+        EXPECT_EQ(r.status, 503) << route.path;
+        EXPECT_NE(r.response.find("service_guard_unavailable"), std::string::npos) << route.path;
+    }
+
+    // 场景 2：已配置但指向已关闭的回环端口（拒绝连接）→ 503，且总耗时受控（不挂起）。
+    const int closedPort = findFreePort();
+    ASSERT_NE(closedPort, 0);
+    vf_service::ServiceGuardClient client;
+    vf_service::ServiceGuardClient::Config cfg;
+    cfg.host = "127.0.0.1";
+    cfg.port = static_cast<std::uint16_t>(closedPort);
+    cfg.token = "test-guard-token";  // 合成假值，非真实守护 token
+    cfg.timeoutMs = 300;
+    client.configure(cfg);
+    ASSERT_TRUE(client.isConfigured());
+    const auto configure = [&client](vf_service::HttpFacesServer& server) {
+        server.setServiceGuardClient(&client);
+    };
+    const std::string req = "GET /api/v1/service/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                            "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+    const auto started = std::chrono::steady_clock::now();
+    const auto r = runHttpRequestWithSetup(L"test-secret-token", req, store.get(), configure);
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - started)
+                               .count();
+    ASSERT_TRUE(r.connected);
+    EXPECT_EQ(r.status, 503) << r.response;
+    EXPECT_NE(r.response.find("service_guard_unavailable"), std::string::npos) << r.response;
+    EXPECT_LT(elapsedMs, 3000) << "elapsed_ms=" << elapsedMs;
+}
+
+// 配置 fail-closed：非回环 host、port 0、空/过短/含换行 token 一律 isConfigured()==false；
+// 合法回环配置可生效，且失败配置会清掉先前有效配置（不残留旧 token）。
+TEST(HttpFacesServer, ServiceManageClientConfigRejectsUnsafeValues) {
+    vf_service::ServiceGuardClient client;
+    vf_service::ServiceGuardClient::Config valid;
+    valid.host = "127.0.0.1";
+    valid.port = 12345;
+    valid.token = "test-guard-token";  // 合成假值，非真实守护 token
+    valid.timeoutMs = 7000;
+    client.configure(valid);
+    EXPECT_TRUE(client.isConfigured());
+
+    auto expectRejected = [&client](vf_service::ServiceGuardClient::Config cfg, const char* label) {
+        client.configure(cfg);
+        EXPECT_FALSE(client.isConfigured()) << label;
+    };
+    { auto c = valid; c.host = "192.168.1.10"; expectRejected(c, "non_loopback_lan_host"); }
+    { auto c = valid; c.host = "0.0.0.0"; expectRejected(c, "wildcard_host"); }
+    { auto c = valid; c.host = ""; expectRejected(c, "empty_host"); }
+    { auto c = valid; c.port = 0; expectRejected(c, "zero_port"); }
+    { auto c = valid; c.token = ""; expectRejected(c, "empty_token"); }
+    { auto c = valid; c.token = "short"; expectRejected(c, "short_token"); }
+    { auto c = valid; c.token = "test-guard-\ntoken"; expectRejected(c, "newline_token"); }
+    { auto c = valid; c.host = "localhost"; client.configure(c); EXPECT_TRUE(client.isConfigured()); }
+}
+
+TEST(HttpFacesServer, ServiceManageForwardsWithGuardTokenOnWindows) {
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    // 桩回环 HTTP 服务器：监听 127.0.0.1:0，逐个接受连接、读取完整请求头、回固定 JSON。
+    LoopbackStubServer stub;
+    ASSERT_TRUE(stub.open());
+
+    const std::string stubBody =
+        "{\"ok\":true,\"pid\":4242,\"port\":8080,\"version\":\"test\",\"uptime_ms\":7,"
+        "\"last_exit_reason\":\"\",\"health\":\"running\",\"restart_count\":0,"
+        "\"next_restart_delay_ms\":0,\"bound_port\":12345}";
+    const std::string stubResponse = makeStubHttpResponse(200, "OK", stubBody);
+    stub.start({stubResponse, stubResponse});
+
+    vf_service::ServiceGuardClient client;
+    vf_service::ServiceGuardClient::Config cfg;
+    cfg.host = "127.0.0.1";
+    cfg.port = stub.port;
+    cfg.token = "test-guard-token";  // 合成假值，非真实守护 token
+    cfg.timeoutMs = 2000;
+    client.configure(cfg);
+    EXPECT_TRUE(client.isConfigured());
+    const auto configure = [&client](vf_service::HttpFacesServer& server) {
+        server.setServiceGuardClient(&client);
+    };
+    const std::string statusReq = "GET /api/v1/service/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                  "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+    const std::string restartReq = "POST /api/v1/service/restart HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                   "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+    const auto statusResp = runHttpRequestWithSetup(L"test-secret-token", statusReq, nullptr, configure);
+    const auto restartResp = runHttpRequestWithSetup(L"test-secret-token", restartReq, nullptr, configure);
+    stub.stopAndJoin();
+
+    ASSERT_TRUE(statusResp.connected);
+    EXPECT_EQ(statusResp.status, 200) << statusResp.response;
+    EXPECT_NE(statusResp.response.find("\"ok\":true"), std::string::npos) << statusResp.response;
+    EXPECT_NE(statusResp.response.find("4242"), std::string::npos) << statusResp.response;
+    EXPECT_NE(statusResp.response.find("running"), std::string::npos) << statusResp.response;
+    ASSERT_TRUE(restartResp.connected);
+    EXPECT_EQ(restartResp.status, 200) << restartResp.response;
+    EXPECT_NE(restartResp.response.find("\"ok\":true"), std::string::npos) << restartResp.response;
+
+    const std::vector<std::string> reqs = stub.capturedCopy();
+    ASSERT_EQ(reqs.size(), 2u) << "stub_captured=" << reqs.size();
+    EXPECT_EQ(reqs[0].rfind("GET /api/guard/status HTTP/1.1", 0), 0u);
+    EXPECT_EQ(reqs[1].rfind("POST /api/guard/engine/restart HTTP/1.1", 0), 0u);
+    const std::string hostNeedle = "host: 127.0.0.1:" + std::to_string(stub.port) + "\r\n";
+    for (std::size_t i = 0; i < reqs.size(); ++i) {
+        // 失败消息只报布尔判定，绝不输出含 token/完整头值的原始请求文本。
+        EXPECT_TRUE(containsLowerAscii(reqs[i], "x-vf-guard-token: test-guard-token\r\n"))
+            << "request index=" << i << " missing guard token header";
+        EXPECT_TRUE(containsLowerAscii(reqs[i], hostNeedle))
+            << "request index=" << i << " missing loopback Host header";
+    }
+}
+
+// 守护异常响应统一映射 503 service_guard_unavailable：HTTP 500、200 但非 JSON、
+// 200 但 ok:false 均不得漏成 200 或把原始守卫字符串拼进 Envelope。
+TEST(HttpFacesServer, ServiceManageMapsGuardFailuresTo503) {
+    WSADATA wsa;
+    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+    LoopbackStubServer stub;
+    ASSERT_TRUE(stub.open());
+    stub.start({
+        makeStubHttpResponse(500, "Internal Server Error", "{\"ok\":false,\"error\":\"stop_failed\"}"),
+        makeStubHttpResponse(200, "OK", "not-json-body"),
+        makeStubHttpResponse(200, "OK", "{\"ok\":false,\"error\":\"start_failed\"}"),
+    });
+
+    vf_service::ServiceGuardClient client;
+    vf_service::ServiceGuardClient::Config cfg;
+    cfg.host = "127.0.0.1";
+    cfg.port = stub.port;
+    cfg.token = "test-guard-token";  // 合成假值，非真实守护 token
+    cfg.timeoutMs = 2000;
+    client.configure(cfg);
+    ASSERT_TRUE(client.isConfigured());
+    const auto configure = [&client](vf_service::HttpFacesServer& server) {
+        server.setServiceGuardClient(&client);
+    };
+    const std::string statusReq = "GET /api/v1/service/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                  "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+    const std::string startReq = "POST /api/v1/service/start HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                 "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+    const std::string restartReq = "POST /api/v1/service/restart HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                   "Authorization: Bearer test-secret-token\r\nContent-Length: 0\r\n\r\n";
+    const auto r500 = runHttpRequestWithSetup(L"test-secret-token", statusReq, nullptr, configure);
+    const auto rNonJson = runHttpRequestWithSetup(L"test-secret-token", startReq, nullptr, configure);
+    const auto rOkFalse = runHttpRequestWithSetup(L"test-secret-token", restartReq, nullptr, configure);
+    stub.stopAndJoin();
+
+    auto check503 = [](const RawHttpResult& r, const char* label, const std::string& forbiddenSubstr) {
+        ASSERT_TRUE(r.connected) << label;
+        EXPECT_EQ(r.status, 503) << label;
+        vf_service::JsonValue doc;
+        std::string parseErr;
+        const std::string body = rawResponseBody(r);
+        ASSERT_TRUE(vf_service::parseJson(body, doc, parseErr)) << label << " parseErr=" << parseErr;
+        ASSERT_TRUE(doc.isObject()) << label;
+        const vf_service::JsonValue* okv = doc.find("ok");
+        EXPECT_NE(okv, nullptr) << label;
+        if (okv) EXPECT_FALSE(okv->b) << label;
+        const vf_service::JsonValue* errObj = doc.find("error");
+        ASSERT_NE(errObj, nullptr) << label;
+        const vf_service::JsonValue* code = errObj->find("code");
+        ASSERT_NE(code, nullptr) << label;
+        EXPECT_EQ(code->s, "service_guard_unavailable") << label;
+        if (!forbiddenSubstr.empty()) {
+            // 不把守卫原始错误字符串/裸文本拼进 Envelope 错误体。
+            EXPECT_EQ(body.find(forbiddenSubstr), std::string::npos) << label;
+        }
+    };
+    check503(r500, "guard_http_500", "stop_failed");
+    check503(rNonJson, "guard_non_json_body", "not-json-body");
+    check503(rOkFalse, "guard_ok_false", "start_failed");
+}
 int run_http_contract_host() {
     wchar_t enabled[4]{};
     wchar_t configPath[32768]{};
@@ -2767,6 +3128,21 @@ TEST(ClientThreadPool, BoundedUnderChurn) {
 }
 TEST(HttpFacesServer, ClientThreadsBoundedAfterConnectionFlood) {
     GTEST_SKIP() << "需要真实 Winsock 服务端，仅在 win_unit_tests (Windows + OpenCV) 下运行";
+}
+TEST(HttpFacesServer, ServiceManageEndpointsRequireAdminScope) {
+    GTEST_SKIP() << "服务管理端点用例需要真实 Winsock 服务端与作用域注册表，仅在 win_unit_tests 下运行";
+}
+TEST(HttpFacesServer, ServiceManageReturns503WhenGuardUnavailable) {
+    GTEST_SKIP() << "服务管理端点用例需要真实 Winsock 服务端，仅在 win_unit_tests 下运行";
+}
+TEST(HttpFacesServer, ServiceManageForwardsWithGuardTokenOnWindows) {
+    GTEST_SKIP() << "服务管理转发用例需要 Windows Winsock 与回环桩，仅在 win_unit_tests 下运行";
+}
+TEST(HttpFacesServer, ServiceManageClientConfigRejectsUnsafeValues) {
+    GTEST_SKIP() << "服务管理客户端配置用例仅在 win_unit_tests（Windows 真实实现）下运行";
+}
+TEST(HttpFacesServer, ServiceManageMapsGuardFailuresTo503) {
+    GTEST_SKIP() << "服务管理错误映射用例需要真实 Winsock 服务端，仅在 win_unit_tests 下运行";
 }
 TEST(HttpFacesAuth, AnonymousWriteReachableWithoutToken) {
     GTEST_SKIP() << "HTTP 认证用例需要真实 Winsock 服务端，仅在 win_unit_tests (Windows + OpenCV) 下运行";

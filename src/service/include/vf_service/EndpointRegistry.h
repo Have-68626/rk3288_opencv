@@ -15,6 +15,8 @@ class AssistantStore;
 class AssistantWsHub;
 class WeatherFetcher;
 class AssistantFrameRateLimiter;
+// Task W2-3：/api/v1/service/* 转调 vf_service_guard 的客户端（跨平台；Linux 为空桩）。
+class ServiceGuardClient;
 
 /// 端点 dispatch 上下文：挂载 pipeline / settings 等运行时依赖
 struct EndpointContext {
@@ -38,6 +40,8 @@ struct EndpointContext {
     WeatherFetcher* weatherFetcher = nullptr;
     EventLogger* events = nullptr;
     AssistantFrameRateLimiter* frameRateLimiter = nullptr;
+    // Task W2-3：服务管理端点依赖；为空或未配置时 /api/v1/service/* 返回 503 service_guard_unavailable。
+    ServiceGuardClient* serviceGuardClient = nullptr;
 };
 
 /// 路由定义：method/path + handler

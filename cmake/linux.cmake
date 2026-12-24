@@ -73,6 +73,9 @@ add_executable(linux_local_service
     "src/service/src/AssistantRuntime.cpp"
     "src/service/src/EventLogger.cpp"
     "src/service/src/JsonEndpointHandlers.cpp"
+    # Task W2-3：服务管理端点与 ServiceGuardClient（非 Windows 为空桩，恒 503 service_guard_unavailable）。
+    "src/service/src/ServiceGuardClient.cpp"
+    "src/service/src/ServiceManageHandlers.cpp"
     "src/cpp/src/FileHash.cpp"
     "src/cpp/src/NativeLog.cpp"
     ${RK_LINUX_PROFILE_SOURCES}

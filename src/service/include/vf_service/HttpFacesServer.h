@@ -30,6 +30,8 @@ class AssistantStore;
 class AssistantWsHub;
 class WeatherFetcher;
 class AssistantFrameRateLimiter;
+// Task W2-3：服务管理端点转调 vf_service_guard 的客户端。
+class ServiceGuardClient;
 
 class HttpFacesServer {
 public:
@@ -79,6 +81,14 @@ public:
     void setAssistantStore(AssistantStore* store) { assistantStore_ = store; }
     void setAssistantWsHub(AssistantWsHub* hub) { wsHub_ = hub; }
     void setAssistantWeatherFetcher(WeatherFetcher* fetcher) { weatherFetcher_ = fetcher; }
+    // Task W2-3：服务管理端点客户端注入（nullptr 或未配置 → 503 service_guard_unavailable）。
+    void setServiceGuardClient(ServiceGuardClient* client) { serviceGuardClient_ = client; }
+
+    // 统一 JSON Envelope 响应工厂（Task W2-3 起对外公开，供 ServiceManageHandlers 复用同一形状）。
+    static HttpResponse jsonOk(const std::string& bodyJson);
+    static HttpResponse jsonOk(JsonValue data);
+    static HttpResponse jsonErr(int httpStatus, const std::string& code, const std::string& message,
+                                const std::vector<std::string>& details = {});
 
     // ──── 有界客户端线程池（Q-CQ-B06-017）────────────────
     // 回收机制：每个客户端连接占一个 std::thread；线程体结束后置 done 标志，
@@ -185,11 +195,6 @@ private:
     // 403 统一响应：与 jsonErr 格式一致，不回显请求中的 Origin/token（脱敏纪律 §6）。
     static HttpResponse crossSiteForbiddenResponse();
 
-    static HttpResponse jsonOk(const std::string& bodyJson);
-    static HttpResponse jsonOk(JsonValue data);
-    static HttpResponse jsonErr(int httpStatus, const std::string& code, const std::string& message,
-                                const std::vector<std::string>& details = {});
-
     // 流式会话运行器
     StreamSessionRunner streamRunner_;
 
@@ -218,6 +223,8 @@ private:
     AssistantWsHub* wsHub_ = nullptr;
     WeatherFetcher* weatherFetcher_ = nullptr;
     std::unique_ptr<AssistantFrameRateLimiter> frameRateLimiter_;
+    // Task W2-3：服务管理端点客户端（默认空 → 503 service_guard_unavailable）。
+    ServiceGuardClient* serviceGuardClient_ = nullptr;
 
     std::thread acceptThread_;
     std::uintptr_t listenSock_ = 0;
