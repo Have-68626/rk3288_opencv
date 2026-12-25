@@ -138,12 +138,12 @@ flowchart TD
 - Consumes: `Task W3-1` 与 `Task W3-2` 的 UI 行为
 - Produces: 可在真实浏览器验证明暗主题对比度、侧栏 64px 折叠不换行及无 `StrictMode` 脆弱耦合的 Cypress 用例，以及更新后的生产 `webroot/`。
 
-- [ ] **Step 1: 编写/调整 Cypress 断言（RED）**
+- [x] **Step 1: 编写/调整 Cypress 断言（RED）**
   - 在 `web/cypress/e2e/app.cy.ts` 新增：
     - 浅色与深色主题下 `SplashPage` loading 态与 error 态 `Result` 标题/正文与背景的 WCAG 相对亮度对比度计算断言（`>= 4.5`）；
     - `MainLayout` 折叠后断言 `aside` 宽度约 `64px`、品牌容器无文字溢出/异常换行。
   - 在 `web/cypress/e2e/assistant.cy.ts` 消除重试断言对 React `StrictMode` 双挂载次数的耦合，改为基于交互触发后请求语义判定。
-- [ ] **Step 2: 运行构建与 E2E（GREEN / PASS）**
+- [x] **Step 2: 运行构建与 E2E（GREEN / PASS）**
   - Run（**Windows PowerShell `pnpm 10.33.0`**）：`pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（确认首屏 eager `<= 700 KB`）
   - Run（**Windows PowerShell**）：运行 Cypress 全量 E2E（记录真实通过/失败/跳过数，非阻断项如实汇报）
   - 核对 `git diff --stat -- src/service/app/webroot/`，仅随本次前端变更更新。

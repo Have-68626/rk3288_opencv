@@ -160,11 +160,13 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
   })
 
   it('保存锁屏策略、PIN 长度校验、节点错误重试与空态展示', () => {
-    // Vite dev 下 React StrictMode 会双挂载 effect：前两次 nodes 请求均失败，重试才成功。
-    let nodesFailRemaining = 2
+    // W3-3（W-07）：原用例用 nodesFailRemaining = 2 对齐 Vite dev 下 React StrictMode
+    // 的双挂载请求次数，一旦组件挂载次数/请求次数变化就会假失败。改为语义开关：
+    // 失败阶段一律返回 503，点击「重试」前置为成功；只断言交互后的可见状态，
+    // 不依赖失败请求计数，也不用 cy.wait 绑定具体失败次数。
+    let nodesShouldFail = true
     cy.intercept('GET', '/api/v1/assistant/nodes', (req) => {
-      if (nodesFailRemaining > 0) {
-        nodesFailRemaining -= 1
+      if (nodesShouldFail) {
         req.reply({
           statusCode: 503,
           body: { ok: false, error: { code: 'unavailable', message: '节点服务暂不可用' } },
@@ -181,7 +183,7 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
           },
         },
       })
-    }).as('nodesFlaky')
+    })
     cy.intercept('GET', '/api/v1/assistant/todos', { body: { ok: true, data: { todos: [] } } }).as('emptyTodos')
     cy.intercept('GET', '/api/v1/assistant/tokens', { body: { ok: true, data: { tokens: [] } } }).as('emptyTokens')
     cy.intercept('GET', '/api/v1/assistant/policy', {
@@ -205,11 +207,17 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
     }).as('pinShouldNotRun')
 
     cy.visit('/#/assistant')
-    cy.wait('@nodesFlaky')
+    // 首次加载失败态出现（不关心 StrictMode 发了几次失败请求）。
     cy.contains('节点服务暂不可用')
+    // Cypress 测试体同步入队后立即执行，开关必须在命令队列里切换，
+    // 否则会在 cy.visit 真正运行前就被置为 false，导致首次请求直接成功。
+    cy.then(() => {
+      nodesShouldFail = false
+    })
     cy.contains('button', /重\s*试/).click()
     cy.contains('节点 laptop')
     cy.contains('已连接')
+    cy.contains('节点服务暂不可用').should('not.exist')
 
     // 空待办、空 Token 列表正常展示。
     cy.contains('暂无待办')
@@ -232,7 +240,9 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
   })
 
   it('错误拒绝与空输入校验分支', () => {
-    let policyFailRemaining = 2
+    // W3-3（W-07）：与上一条节点重试用例同理，改用语义开关而非 StrictMode 请求次数：
+    // 失败阶段一律 503，点击「重试」前切到成功，只通过 ready 态专属控件判定恢复。
+    let policyShouldFail = true
     cy.intercept('GET', '/api/v1/assistant/nodes', {
       body: {
         ok: true,
@@ -269,8 +279,7 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
       },
     })
     cy.intercept('GET', '/api/v1/assistant/policy', (req) => {
-      if (policyFailRemaining > 0) {
-        policyFailRemaining -= 1
+      if (policyShouldFail) {
         req.reply({
           statusCode: 503,
           body: { ok: false, error: { code: 'x', message: '策略加载被拒绝' } },
@@ -289,7 +298,7 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
           },
         },
       })
-    }).as('policyFlaky')
+    })
     cy.intercept('POST', '/api/v1/assistant/todos', {
       body: { ok: false, error: { code: 'denied', message: '待办写入拒绝' } },
     })
@@ -313,9 +322,17 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
     })
 
     cy.visit('/#/assistant')
-    cy.wait('@policyFlaky')
+    // 首次策略加载失败态出现（不再等待固定次数的失败请求）。
     cy.contains('策略加载被拒绝')
+    // 同节点用例：开关切换必须作为命令执行，不能同步发生在 cy.visit 入队之前。
+    cy.then(() => {
+      policyShouldFail = false
+    })
     cy.contains('button', /重\s*试/).click()
+    // 标题在 Card 顶部无论 loading/error/ready 都存在，不能证明恢复；
+    // 以仅 ready 态渲染的 PIN 输入框与会话控件判定重试成功后进入就绪态。
+    cy.get('input[placeholder*="PIN"]').should('be.visible')
+    cy.contains('策略加载被拒绝').should('not.exist')
     cy.contains('锁屏策略、授权白名单与常规 PIN')
 
     // 待办空标题校验与写入/更新/删除拒绝。
