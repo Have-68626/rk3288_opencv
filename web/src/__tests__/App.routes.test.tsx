@@ -81,6 +81,7 @@ const routeSpy = vi.hoisted(() => ({
   preview: vi.fn(),
   faces: vi.fn(),
   persons: vi.fn(),
+  service: vi.fn(),
   settings: vi.fn(),
   layout: vi.fn(),
 }))
@@ -147,6 +148,12 @@ vi.mock('../app/pages/FacesPage', () => ({
 vi.mock('../app/pages/PersonsPage', () => ({
   PersonsPage: () => {
     routeSpy.persons()
+    return null
+  },
+}))
+vi.mock('../app/pages/ServicePage', () => ({
+  ServicePage: () => {
+    routeSpy.service()
     return null
   },
 }))
@@ -354,6 +361,7 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
       routeSpy.preview,
       routeSpy.faces,
       routeSpy.persons,
+      routeSpy.service,
       routeSpy.settings,
       routeSpy.layout,
     ]) {
@@ -435,6 +443,18 @@ describe('App.tsx 路由（HashRouter，SEC-11 / S-SEC-B10-002）', () => {
     expect(routeSpy.preview).not.toHaveBeenCalled()
     expect(routeSpy.settings).not.toHaveBeenCalled()
     expect(m.hash()).toBe('#/persons')
+  })
+
+  // W2-4：服务管理为独立懒加载路由，不与其它管理页混用。
+  it('hash=#/service 渲染 ServicePage（与 AssistantPage/SettingsPage 互不混用）', async () => {
+    const m = await mountApp('/service')
+    expect(routeSpy.service).toHaveBeenCalledTimes(1)
+    expect(routeSpy.persons).not.toHaveBeenCalled()
+    expect(routeSpy.faces).not.toHaveBeenCalled()
+    expect(routeSpy.home).not.toHaveBeenCalled()
+    expect(routeSpy.preview).not.toHaveBeenCalled()
+    expect(routeSpy.settings).not.toHaveBeenCalled()
+    expect(m.hash()).toBe('#/service')
   })
 
   it('未知路径重定向到 #/（SplashPage）', async () => {
