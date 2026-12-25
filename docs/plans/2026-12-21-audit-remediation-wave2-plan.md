@@ -195,8 +195,8 @@ flowchart TD
 
 ## 5. Wave 2 交付自检 Checklist
 
-- [ ] `Task W2-1` 至 `W2-4` 全部完成，零触碰 `CLAUDE.md` 与 `cmake/linux.cmake` 守护目标；
-- [ ] Windows 真实 `vf_service_guard.exe` + `win_local_service.exe` 冒烟验证 `--portable` 下零写入 `%LOCALAPPDATA%`、`GET /` 不泄露持久 token 且含 3 项安全头、具名退出事件优雅停止有效；
-- [ ] WSL `linux_local_service` 编译与 `linux_service_smoke` 通过（`/api/v1/service/status` 返回 `503 service_guard_unavailable`）；
-- [ ] `python3 scripts/check-raii-violations.py`（0 违规）、OpenAPI 镜像单测、Windows PowerShell `pnpm` 四件套 + Cypress `#/service` 全绿；
-- [ ] 可正式交接至 [Wave 3 UI 重做](2026-12-21-audit-remediation-wave3-plan.md) 与后续 [绿色便携包计划](2026-12-06-portable-bundle-plan.md)。
+- [x] `Task W2-1` 至 `W2-4` 全部完成，零触碰 `CLAUDE.md` 与 `cmake/linux.cmake` 守护目标；
+- [x] Windows 真实 `vf_service_guard.exe` + `win_local_service.exe` 冒烟验证 `--portable` 下零写入 `%LOCALAPPDATA%`、`GET /` 不泄露持久 token 且含 3 项安全头、具名退出事件优雅停止有效；
+- [x] WSL `linux_local_service` 编译与 `linux_service_smoke` 通过（`/api/v1/service/status` 返回 `503 service_guard_unavailable`）；
+- [x] `python3 scripts/check-raii-violations.py`（0 违规）、OpenAPI 镜像单测、Windows PowerShell `pnpm` 四件套 + Cypress `#/service` 全绿；
+- [x] 可正式交接至 [Wave 3 UI 重做](2026-12-21-audit-remediation-wave3-plan.md) 与后续 [绿色便携包计划](2026-12-06-portable-bundle-plan.md)。
