@@ -109,7 +109,7 @@ flowchart TD
   - PIN 提交**严禁 `.trim()`**，校验字节长度 `6 <= len <= 64`；
   - Token 签发后的明文展示区提供显式「清除」按钮，并在刷新 Token 列表或组件卸载时自动清空明文状态。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantPage.test.tsx`：
     - `rejectsInvalidPolicyInputsWithoutSubmittingZero`（输入 `"abc"`、`""`、`0`、`86401`、阈值 `1.5` 均不发请求且显示字段错误）；
     - `preventsDuplicateSubmitWhileBusy`（mock 慢 Promise 连点两次仅发 1 次请求）；
@@ -117,11 +117,11 @@ flowchart TD
     - `pinSubmitPreservesWhitespaceAndValidatesLength`（`" 123456 "` 原样发送；`"12345"` 被拒）；
     - `issuedTokenPlaintextClearedOnRefreshAndManualClear`；
   - `AssistantApi.test.ts`：stub `fetch` 校验每个助手 API 方法的精确 URL、HTTP method、`Authorization: Bearer ...` 请求头与单次调用行为。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（**Windows PowerShell**）：`pnpm -C web test`
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 逐文件更新 3 个面板、`zh-CN.ts` 与 `en-US.ts`（确保中英键集合完全对称，通过 `i18n.test.ts`）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（**Windows PowerShell**）：`pnpm -C web lint && pnpm -C web test`
   - 输出提交草案：`fix(web): 强化助手表单校验与防连点并补齐 AssistantApi 契约单测`。
 

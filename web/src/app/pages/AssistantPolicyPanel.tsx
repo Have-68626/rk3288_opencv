@@ -1,6 +1,6 @@
 import { KeyOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Input, Space, Spin, message } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { getErrorMessage } from '../api/error'
 import {
@@ -24,6 +24,32 @@ function splitCsv(text: string): string[] {
     .filter((s) => s.length > 0)
 }
 
+// 解析无操作回锁秒数：必须是十进制整数且在 1–86400 之间；非法返回 null。
+// 用正则而非 Number() 是为了拒绝 "1e3"/"1.5"/"-1"/"0x10" 这类会被 Number 宽松接受的写法。
+function parseIdleSec(raw: string): number | null {
+  const text = raw.trim()
+  if (!/^\d+$/.test(text)) return null
+  const n = Number(text)
+  if (!Number.isInteger(n) || n < 1 || n > 86400) return null
+  return n
+}
+
+// 解析锁屏人脸阈值：必须是非空有限数字且在 0–1 之间；非法返回 null。
+// 先判空串：Number('') === 0，若直接转数字会把空输入静默当成合法 0。
+function parseFaceThreshold(raw: string): number | null {
+  const text = raw.trim()
+  if (text === '') return null
+  const n = Number(text)
+  if (!Number.isFinite(n) || n < 0 || n > 1) return null
+  return n
+}
+
+// PIN 长度按 UTF-8 字节计（后端约束 6–64 字节），不能用 String.length：
+// 一个汉字占 3 字节，按字符计数会误放行超长 PIN。
+function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length
+}
+
 // 锁屏策略 / 授权白名单 / 常规 PIN 轮换。PIN 明文仅在提交请求体中出现一次，
 // 输入框在提交瞬间清空，页面任何位置不回显明文。
 export function AssistantPolicyPanel() {
@@ -38,6 +64,10 @@ export function AssistantPolicyPanel() {
   const [faceThreshold, setFaceThreshold] = useState('0.85')
   const [pinValue, setPinValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const [idleInvalid, setIdleInvalid] = useState(false)
+  const [faceInvalid, setFaceInvalid] = useState(false)
+  // 同步防重入锁：state 更新要等下一次渲染，同一事件循环内的连点只有 ref 能拦住。
+  const busyRef = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -71,13 +101,22 @@ export function AssistantPolicyPanel() {
   }
 
   const handleSavePolicy = async () => {
+    if (busyRef.current) return
+    const idle = parseIdleSec(idleSec)
+    const threshold = parseFaceThreshold(faceThreshold)
+    setIdleInvalid(idle === null)
+    setFaceInvalid(threshold === null)
+    // 非法输入直接阻止提交并展示字段错误，绝不把非法值静默归零后发给后端。
+    if (idle === null || threshold === null) return
     const policy: AssistantPolicy = {
       authorizedUserIds: splitCsv(authIds),
       publicLockCardTypes: splitCsv(publicTypes),
       mirrorWhitelistPackages: splitCsv(mirrorPkgs),
-      autoLockIdleSec: Number(idleSec) || 0,
-      faceLockThreshold: Number(faceThreshold) || 0,
+      autoLockIdleSec: idle,
+      faceLockThreshold: threshold,
     }
+    busyRef.current = true
+    setBusy(true)
     try {
       const env = await updateAssistantPolicy(prefs, policy)
       if (!env.ok) {
@@ -88,18 +127,29 @@ export function AssistantPolicyPanel() {
       refresh()
     } catch (e: unknown) {
       message.error(getErrorMessage(e) || t('assistant.policy.saveFail'))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
     }
   }
 
   const handleRotatePin = async () => {
-    const pin = pinValue.trim()
-    if (pin.length < 6) {
+    if (busyRef.current) return
+    // 严禁 trim：PIN 的首尾空格也是明文的一部分，必须原样提交。
+    const pin = pinValue
+    const byteLen = utf8ByteLength(pin)
+    if (byteLen < 6) {
       message.warning(t('assistant.pin.required'))
       return
     }
-    // 提交瞬间清空输入框：明文不保留在页面状态中。
-    setPinValue('')
+    if (byteLen > 64) {
+      message.warning(t('assistant.pin.tooLong'))
+      return
+    }
+    busyRef.current = true
     setBusy(true)
+    // 提交瞬间清空输入框：明文不保留在页面状态中；校验失败时保留便于修改。
+    setPinValue('')
     try {
       const env = await rotateAssistantPin(prefs, pin)
       if (!env.ok) {
@@ -110,6 +160,7 @@ export function AssistantPolicyPanel() {
     } catch (e: unknown) {
       message.error(getErrorMessage(e) || t('assistant.pin.rotateFail'))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -148,17 +199,38 @@ export function AssistantPolicyPanel() {
             <Input
               addonBefore={t('assistant.policy.idleSecLabel')}
               value={idleSec}
-              onChange={(e) => setIdleSec(e.target.value)}
+              status={idleInvalid ? 'error' : undefined}
+              onChange={(e) => {
+                setIdleSec(e.target.value)
+                // 用户编辑后立即清除对应字段的旧错误，下一次提交重新校验。
+                setIdleInvalid(false)
+              }}
               style={{ width: 240 }}
             />
             <Input
               addonBefore={t('assistant.policy.faceThresholdLabel')}
               value={faceThreshold}
-              onChange={(e) => setFaceThreshold(e.target.value)}
+              status={faceInvalid ? 'error' : undefined}
+              onChange={(e) => {
+                setFaceThreshold(e.target.value)
+                setFaceInvalid(false)
+              }}
               style={{ width: 240 }}
             />
-            <Button onClick={() => { void handleSavePolicy() }}>{t('assistant.policy.save')}</Button>
+            <Button
+              loading={busy}
+              disabled={busy}
+              onClick={() => { void handleSavePolicy() }}
+            >
+              {t('assistant.policy.save')}
+            </Button>
           </Space>
+          {idleInvalid ? (
+            <Alert type="error" showIcon message={t('assistant.policy.idleSecInvalid')} />
+          ) : null}
+          {faceInvalid ? (
+            <Alert type="error" showIcon message={t('assistant.policy.faceThresholdInvalid')} />
+          ) : null}
           <Space wrap>
             <Input
               type="password"
@@ -171,6 +243,7 @@ export function AssistantPolicyPanel() {
             <Button
               icon={<KeyOutlined />}
               loading={busy}
+              disabled={busy}
               onClick={() => { void handleRotatePin() }}
             >
               {t('assistant.pin.rotate')}
