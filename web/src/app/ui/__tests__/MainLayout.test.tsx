@@ -84,6 +84,7 @@ vi.mock('react-router-dom', () => ({
 
 vi.mock('@ant-design/icons', () => ({
   AppstoreOutlined: () => null,
+  CloudServerOutlined: () => null,
   IdcardOutlined: () => null,
   ReloadOutlined: () => null,
   SettingOutlined: () => null,
@@ -360,6 +361,25 @@ describe('MainLayout 侧栏「桌面助手」导航（A5-1）', () => {
   })
 })
 
+// W2-4：「服务管理」独立导航项与 #/service 高亮（排在桌面助手与设置之间）。
+describe('MainLayout 侧栏「服务管理」导航（W2-4）', () => {
+  it('菜单包含「服务管理」项，且 pathname=/service 时高亮 service', async () => {
+    h.locationPath = '/service'
+    const m = await mountLayout(ready, undefined)
+    root = m.root
+    const menu = h.menu.mock.calls.at(-1)?.[0] as {
+      selectedKeys?: string[]
+      items?: Array<{ key?: string; label?: unknown }>
+    }
+    expect(menu.selectedKeys).toEqual(['service'])
+    const keys = (menu.items ?? []).map((i) => i.key)
+    expect(keys).toEqual(['home', 'preview', 'faces', 'persons', 'assistant', 'service', 'settings'])
+    expect(menu.items?.find((i) => i.key === 'service')?.label).toBe('服务管理')
+    // 既有「设置」仍绑定 settings，不得被服务管理挤占。
+    expect(menu.items?.find((i) => i.key === 'settings')?.label).toBe('设置')
+  })
+})
+
 // M4-4：语言为 en-US 时，侧栏菜单与顶栏徽标渲染英文（动态词典加载后）。
 describe('MainLayout 英文渲染（M4-4）', () => {
   it('prefs.language=en-US ⇒ 菜单为英文、徽标为 Connected，且不再出现中文导航文案', async () => {
@@ -383,7 +403,7 @@ describe('MainLayout 英文渲染（M4-4）', () => {
       items?: Array<{ key?: string; label?: unknown }>
     }
     const labels = (menu.items ?? []).map((i) => i.label)
-    expect(labels).toEqual(['Overview', 'Preview', 'Face results', 'Person library', 'Desktop assistant', 'Settings'])
+    expect(labels).toEqual(['Overview', 'Preview', 'Face results', 'Person library', 'Desktop assistant', 'Service management', 'Settings'])
     expect(labels).not.toContain('概览')
 
     const badge = h.badge.mock.calls.at(-1)?.[0] as { text?: unknown }

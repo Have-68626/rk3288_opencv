@@ -179,14 +179,14 @@ flowchart TD
   - 展示守护/引擎状态（PID、端口、版本、运行时长、最近退出原因、健康状态）；
   - 提供启动、重启（二次确认）、停止（二次确认）按钮，含 `busy` 防连点与 `503 service_guard_unavailable` 清晰提示（指引使用 Windows 守护或查看 Linux 部署文档）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `ServicePage.test.tsx` 写入断言：渲染状态字段、`stop`/`restart` 未点二次确认绝不发 POST、确认后仅发 1 次带正确 `Authorization` 头的请求、`503 service_guard_unavailable` 显示可读错误与禁用态；
   - 在 `service.cy.ts` 覆盖侧栏进入 `#/service`、状态展示、二次确认停止与 503 降级场景。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（**Windows PowerShell**）：`pnpm -C web test`
-- [ ] **Step 3: 实现 `ServiceApi`、`ServicePage` 并接入路由/侧栏/i18n（GREEN）**
+- [x] **Step 3: 实现 `ServiceApi`、`ServicePage` 并接入路由/侧栏/i18n（GREEN）**
   - 在 `web/src/App.tsx` 以 `lazy(...)` 注册 `/service` 路由；在 `web/src/app/ui/MainLayout.tsx` 新增 `service` 菜单项与 `CloudServerOutlined` 图标；中英双语补全 `nav.service` 与 `service.*` 词条。
-- [ ] **Step 4: 验证全绿、构建 `webroot` 与提交草案（PASS）**
+- [x] **Step 4: 验证全绿、构建 `webroot` 与提交草案（PASS）**
   - Run（**Windows PowerShell `pnpm 10.33.0`**）：`pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（确认首屏 eager `<= 700 KB`）
   - Run（**Windows PowerShell**）：Cypress 定向跑 `service.cy.ts`（记录真实结果）
   - 输出提交草案：`feat(web): 新增懒加载服务管理页 #/service 与 E2E 测试`。
