@@ -79,14 +79,14 @@ flowchart TD
   - `SplashPage` 全部背景渐变、标题、正文、状态文字与 `Result` 组件均使用 `token`（`colorBgLayout`/`colorPrimaryBg`/`colorText`/`colorTextSecondary`），明暗主题各自自适应；
   - `MainLayout` 受控 `const [collapsed, setCollapsed] = useState(false)` + `<Sider collapsible collapsed={collapsed} onCollapse={setCollapsed} collapsedWidth={64}>`；收起时隐藏品牌标题/副标题文字改为居中紧凑图标（配 `aria-label` 与 `Tooltip`）；「桌面助手」改为独立图标 `DesktopOutlined`（与概览 `AppstoreOutlined` 和服务管理 `CloudServerOutlined` 互不重复）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `SplashPage.test.tsx`：在 `theme.defaultAlgorithm`（浅色）与 `theme.darkAlgorithm`（深色）下渲染 loading/error 态，断言不再硬编码 `#0b1220` 与固定白色文字 `rgba(255,255,255,0.92)`；
   - `MainLayout.test.tsx`：断言点击折叠按钮后品牌标题/副标题不再渲染、`collapsedWidth` 为 `64`、且 `home`/`assistant`/`service` 三个菜单项使用不同图标类名。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（**Windows PowerShell**）：`pnpm -C web test`
-- [ ] **Step 3: 最小实现 `SplashPage.tsx` 与 `MainLayout.tsx`（GREEN）**
+- [x] **Step 3: 最小实现 `SplashPage.tsx` 与 `MainLayout.tsx`（GREEN）**
   - 按 Interfaces 改写两文件，保持既有路由跳转、徽标与 `DegradedBanner` 接线不变。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（**Windows PowerShell**）：`pnpm -C web lint && pnpm -C web test`
   - 输出提交草案：`fix(web): 使用主题 token 修复启动页对比度并重构侧栏受控折叠`。
 

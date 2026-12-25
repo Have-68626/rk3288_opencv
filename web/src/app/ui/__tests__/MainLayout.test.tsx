@@ -24,7 +24,7 @@
 // antd 以透传组件替换（Layout/Space/Typography/Button 透传 children，Menu 渲染 null），
 // 顶栏 `<Badge>` 挂探针记录每次渲染的 props —— 徽标显示什么即由该探针断言。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act } from 'react'
+import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import type { ServerSettingsState } from '../../state/AppStore'
@@ -42,6 +42,16 @@ const h = vi.hoisted(() => {
     badge: vi.fn(),
     // 侧栏 <Menu> 每次渲染的 props 记录（M4-3c：断言「人员库」导航项与高亮）。
     menu: vi.fn(),
+    // W3-1：侧栏 <Sider> 每次渲染的 props 记录（断言受控折叠 props 与 collapsedWidth）。
+    sider: vi.fn(),
+    // W3-1：品牌区 Typography.Title / Typography.Text 每次渲染的 props 记录
+    // （折叠后不得再渲染标题/副标题文字节点）。
+    title: vi.fn(),
+    text: vi.fn(),
+    // W3-1：Tooltip 每次渲染的 props 记录（折叠态紧凑品牌图标的悬停提示）。
+    tooltip: vi.fn(),
+    // W3-1：最小 DOM 捕获到的 aria-label 取值（折叠态紧凑品牌图标容器的无障碍名）。
+    ariaLabels: [] as string[],
     // 当前路由（M4-3c：按 /persons 断言 selectedKeys）。
     locationPath: '/home' as string,
     // 被测组件从 useAppStore() 读到的对象；各用例在挂载前写值。
@@ -85,6 +95,8 @@ vi.mock('react-router-dom', () => ({
 vi.mock('@ant-design/icons', () => ({
   AppstoreOutlined: () => null,
   CloudServerOutlined: () => null,
+  // W3-1：桌面助手改用独立图标，补入 mock 清单。
+  DesktopOutlined: () => null,
   IdcardOutlined: () => null,
   ReloadOutlined: () => null,
   SettingOutlined: () => null,
@@ -96,9 +108,29 @@ vi.mock('@ant-design/icons', () => ({
 // <Badge> 被渲染的 props = 顶栏徽标内容，故在 Badge 上挂探针。
 vi.mock('antd', () => {
   const passthrough = ({ children }: { children?: unknown }) => children
+  // W3-1：Sider 由纯透传改为探针，记录每次渲染的 props（collapsible/collapsed/collapsedWidth/onCollapse），
+  // 同时照常渲染 children，既有用例的可视行为保持不变。
+  const Sider = (props: { children?: unknown }) => {
+    h.sider(props)
+    return props.children
+  }
+  // W3-1：Typography.Title / Text 记录 props 并照常渲染 children（折叠断言据此判断是否还渲染品牌文字）。
+  const Title = (props: { children?: unknown }) => {
+    h.title(props)
+    return props.children
+  }
+  const Text = (props: { children?: unknown }) => {
+    h.text(props)
+    return props.children
+  }
+  // W3-1：Tooltip 记录 props 并透传 children（折叠态品牌图标的提示）。
+  const Tooltip = (props: { children?: unknown }) => {
+    h.tooltip(props)
+    return props.children
+  }
   const Layout = Object.assign(passthrough, {
     Header: passthrough,
-    Sider: passthrough,
+    Sider,
     Content: passthrough,
   })
   return {
@@ -112,12 +144,14 @@ vi.mock('antd', () => {
       return null
     },
     Space: passthrough,
+    Tooltip,
     Layout,
-    Typography: { Title: passthrough, Text: passthrough },
+    Typography: { Title, Text },
   }
 })
 
 // ⚠️ import 组件必须在 vi.mock 声明之后（vi.mock 会被提升，此处仅为可读性）。
+import { AppstoreOutlined, CloudServerOutlined, DesktopOutlined } from '@ant-design/icons'
 import { MainLayout } from '../MainLayout'
 
 // store 夹具：默认提供三字段，其余字段不受 MainLayout 消费。
@@ -170,7 +204,10 @@ function installMinimalDom() {
         style: {},
         appendChild: noop,
         removeChild: noop,
-        setAttribute: noop,
+        // W3-1：捕获 React 通过 setAttribute 写入的 aria-label（折叠态紧凑品牌图标的无障碍名）。
+        setAttribute: (name: string, value: string) => {
+          if (name === 'aria-label') h.ariaLabels.push(String(value))
+        },
         addEventListener: noop,
         removeEventListener: noop,
       }
@@ -227,6 +264,8 @@ async function mountLayout(
     root,
     badge: () =>
       h.badge.mock.calls.at(-1)?.[0] as { status?: unknown; text?: unknown } | undefined,
+    // W3-1：Sider 末次渲染的 props 读取器（受控折叠断言用）。
+    sider: () => h.sider.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined,
   }
 }
 
@@ -235,6 +274,11 @@ let root: Root | null = null
 beforeEach(() => {
   h.badge.mockReset()
   h.menu.mockReset()
+  h.sider.mockReset()
+  h.title.mockReset()
+  h.text.mockReset()
+  h.tooltip.mockReset()
+  h.ariaLabels.length = 0
   h.locationPath = '/home'
   h.storeBox.current = null
 })
@@ -408,5 +452,100 @@ describe('MainLayout 英文渲染（M4-4）', () => {
 
     const badge = h.badge.mock.calls.at(-1)?.[0] as { text?: unknown }
     expect(badge.text).toBe('Connected')
+  })
+})
+
+// W3-1（W-02）：侧栏折叠改为受控 state，品牌区随折叠切换为紧凑图标，避免 64px 宽度下逐字换行。
+// 既有用例不断言折叠相关 props，这里追加探针断言：Sider 受控 props、品牌文字显隐、aria-label 与 Tooltip。
+describe('MainLayout 侧栏受控折叠与品牌区（W3-1）', () => {
+  const BRAND_TITLE = 'RK3288 控制台'
+  const BRAND_SUBTITLE = '本地 SPA（v1）'
+
+  const childrenOf = (fn: { mock: { calls: unknown[][] } }) =>
+    fn.mock.calls.map((c) => (c[0] as { children?: unknown } | undefined)?.children)
+
+  it('初始展开：Sider 为受控折叠（collapsible、collapsed=false、collapsedWidth=64），品牌标题/副标题可见', async () => {
+    const m = await mountLayout(ready, undefined)
+    root = m.root
+    const sider = m.sider() as {
+      collapsible?: boolean
+      collapsed?: boolean
+      collapsedWidth?: number
+      onCollapse?: (next: boolean) => void
+    }
+    expect(sider.collapsible).toBe(true)
+    expect(sider.collapsed).toBe(false)
+    expect(sider.collapsedWidth).toBe(64)
+    expect(typeof sider.onCollapse).toBe('function')
+    expect(childrenOf(h.title)).toContain(BRAND_TITLE)
+    expect(childrenOf(h.text)).toContain(BRAND_SUBTITLE)
+  })
+
+  it('折叠：标题/副标题不再渲染，改为带 aria-label 与 Tooltip 的紧凑品牌图标；再次展开可恢复', async () => {
+    const m = await mountLayout(ready, undefined)
+    root = m.root
+    // 展开态尚未渲染品牌 Tooltip，也没有品牌 aria-label。
+    expect(h.tooltip.mock.calls.length).toBe(0)
+    expect(h.ariaLabels).not.toContain(BRAND_TITLE)
+
+    // 记录折叠前的渲染批次起点，随后只看折叠后新增的 Title/Text 调用。
+    const titleStart = h.title.mock.calls.length
+    const textStart = h.text.mock.calls.length
+    const tooltipStart = h.tooltip.mock.calls.length
+    await act(async () => {
+      ;(m.sider() as { onCollapse?: (next: boolean) => void }).onCollapse?.(true)
+    })
+
+    const collapsedSider = m.sider() as {
+      collapsed?: boolean
+      onCollapse?: (next: boolean) => void
+    }
+    expect(collapsedSider.collapsed).toBe(true)
+
+    // 折叠后不得再渲染品牌标题/副标题文字节点（Title/Text 调用不应增长）。
+    expect(h.title.mock.calls.length).toBe(titleStart)
+    expect(h.text.mock.calls.length).toBe(textStart)
+
+    // 折叠态渲染了品牌 Tooltip（右侧弹出），且容器带 aria-label 无障碍名。
+    expect(h.tooltip.mock.calls.length).toBeGreaterThan(tooltipStart)
+    const tooltip = h.tooltip.mock.calls.at(-1)?.[0] as
+      | { title?: unknown; placement?: unknown }
+      | undefined
+    expect(tooltip?.title).toBe(BRAND_TITLE)
+    expect(tooltip?.placement).toBe('right')
+    expect(h.ariaLabels).toContain(BRAND_TITLE)
+
+    // 再次展开：受控 state 回到 false，品牌标题/副标题重新渲染。
+    const titlesBeforeExpand = h.title.mock.calls.length
+    const textsBeforeExpand = h.text.mock.calls.length
+    await act(async () => {
+      collapsedSider.onCollapse?.(false)
+    })
+    expect((m.sider() as { collapsed?: boolean }).collapsed).toBe(false)
+    expect(childrenOf(h.title).slice(titlesBeforeExpand)).toContain(BRAND_TITLE)
+    expect(childrenOf(h.text).slice(textsBeforeExpand)).toContain(BRAND_SUBTITLE)
+  })
+})
+
+// W3-1（W-02）：图标去重 —— 概览/桌面助手/服务管理必须使用互不相同的图标组件。
+describe('MainLayout 侧栏图标去重（W3-1）', () => {
+  it('home/assistant/service 三个菜单项图标互不相同，且分别为 AppstoreOutlined/DesktopOutlined/CloudServerOutlined', async () => {
+    const m = await mountLayout(ready, undefined)
+    root = m.root
+    const menu = h.menu.mock.calls.at(-1)?.[0] as {
+      items?: Array<{ key?: string; icon?: ReactElement }>
+    }
+    const iconTypeOf = (key: string) => {
+      const item = menu.items?.find((i) => i.key === key)
+      expect(item?.icon, `${key} 菜单项应有 icon`).toBeTruthy()
+      return (item!.icon as ReactElement).type
+    }
+    const homeType = iconTypeOf('home')
+    const assistantType = iconTypeOf('assistant')
+    const serviceType = iconTypeOf('service')
+    expect(new Set([homeType, assistantType, serviceType]).size).toBe(3)
+    expect(homeType).toBe(AppstoreOutlined)
+    expect(assistantType).toBe(DesktopOutlined)
+    expect(serviceType).toBe(CloudServerOutlined)
   })
 })
