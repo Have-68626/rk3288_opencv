@@ -20,10 +20,17 @@ import { defaultPrefs } from '../../state/prefs'
 import type { ServerSettingsState } from '../../state/AppStore'
 
 type Token = {
+  colorBgBase: string
   colorBgLayout: string
   colorPrimaryBg: string
   colorText: string
   colorTextSecondary: string
+  colorPrimary: string
+  colorPrimaryHover: string
+  // W3-3：错误态局部 ConfigProvider 用更深的激活主色 + 白字保证主按钮/默认按钮 hover 对比度 >= 4.5。
+  colorPrimaryActive: string
+  colorTextLightSolid: string
+  colorBgContainer: string
 }
 
 // 探针 + 可变持有者：vi.hoisted 使这些 spy 与测试 token 可在 vi.mock 工厂（被提升到文件顶部）里引用。
@@ -32,17 +39,31 @@ const h = vi.hoisted(() => ({
   mode: 'light' as 'light' | 'dark',
   // 两套测试用 token（取自 antd 默认浅色/深色算法的典型值，用于证明组件颜色随 token 改变）。
   tokens: {
+    // 夹具值取自 antd theme.getDesignToken 的浅色/深色真实派生值（只作 mock 探针输入；
+    // 实际渲染出的 computed style 由 Cypress app.cy.ts 在真实浏览器中复核）。
     light: {
+      colorBgBase: '#fff',
       colorBgLayout: '#f5f5f5',
       colorPrimaryBg: '#e6f4ff',
       colorText: 'rgba(0, 0, 0, 0.88)',
       colorTextSecondary: 'rgba(0, 0, 0, 0.65)',
+      colorPrimary: '#1677ff',
+      colorPrimaryHover: '#4096ff',
+      colorPrimaryActive: '#0958d9',
+      colorTextLightSolid: '#ffffff',
+      colorBgContainer: '#ffffff',
     },
     dark: {
+      colorBgBase: '#000',
       colorBgLayout: '#000000',
       colorPrimaryBg: '#15325b',
       colorText: 'rgba(255, 255, 255, 0.85)',
       colorTextSecondary: 'rgba(255, 255, 255, 0.65)',
+      colorPrimary: '#1668dc',
+      colorPrimaryHover: '#3c89e8',
+      colorPrimaryActive: '#1554ad',
+      colorTextLightSolid: '#ffffff',
+      colorBgContainer: '#141414',
     },
   },
   // 被测组件从 useAppStore() 读到的对象；各用例在挂载前写值。
@@ -51,6 +72,7 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   // antd 探针：记录每次渲染的 props（末次即最终显示内容）。
   result: vi.fn(),
+  configProvider: vi.fn(),
   title: vi.fn(),
   paragraph: vi.fn(),
   text: vi.fn(),
@@ -117,11 +139,16 @@ vi.mock('antd', async () => {
     h.spin(props)
     return null
   }
+  const ConfigProvider = (props: AnyProps) => {
+    h.configProvider(props)
+    return props.children as never
+  }
   const Space = (props: AnyProps) => {
     return React.createElement(React.Fragment, null, props.children as never)
   }
   return {
     Button,
+    ConfigProvider,
     Result,
     Space,
     Spin,
@@ -336,6 +363,7 @@ beforeEach(() => {
   // 默认返回 false：挂载时的静默刷新不跳转，便于停在启动页断言。
   h.refresh.mockResolvedValue(false)
   h.result.mockReset()
+  h.configProvider.mockReset()
   h.title.mockReset()
   h.paragraph.mockReset()
   h.text.mockReset()
@@ -401,6 +429,66 @@ describe.each(['light', 'dark'] as const)('SplashPage 主题 token 跟随（%s �
     // 不额外覆盖 Result 的固定颜色样式（交给 antd 自带主题 token 渲染）。
     expect(result?.style).toBeUndefined()
 
+    // W3-3（W-01 审校 I-1）：错误态由局部 ConfigProvider 按主题分别覆写 token（仍为运行时 token 派生），
+    // 让 antd Result 副标题、主按钮默认/hover、默认按钮 hover 在明/暗主题下都达到 WCAG AA 4.5。
+    const cp = lastProps(h.configProvider) as
+      | {
+          theme?: {
+            token?: Record<string, unknown>
+            components?: { Button?: Record<string, unknown> }
+          }
+        }
+      | undefined
+    const themedToken = cp?.theme?.token
+    const buttonTheme = cp?.theme?.components?.Button
+    expect(themedToken, 'error 态应局部覆写主题 token').toBeTruthy()
+    expect(buttonTheme, 'error 态应局部覆写 Button 组件 token').toBeTruthy()
+    expect(themedToken?.colorTextDescription).toBe(token.colorTextSecondary)
+    expect(themedToken?.colorTextTertiary).toBe(token.colorTextSecondary)
+    // 两主题均把主按钮 hover 底色指向激活主色；默认按钮 hover 文字显式覆写：
+    // light 用 colorPrimaryActive；dark 必须显式传外层原生 colorPrimaryHover（若省略，
+    // antd 会回落到已覆写的 colorPrimaryHover=#1554ad，对 #141414 只剩 2.55）。
+    expect(buttonTheme?.colorPrimaryHover).toBe(token.colorPrimaryActive)
+    if (mode === 'light') {
+      expect(themedToken?.colorPrimary).toBe(token.colorPrimaryActive)
+      expect(buttonTheme?.defaultHoverColor).toBe(token.colorPrimaryActive)
+      expect(buttonTheme?.defaultActiveColor).toBe(token.colorPrimaryActive)
+    } else {
+      expect(themedToken?.colorPrimary).toBeUndefined()
+      expect(buttonTheme?.defaultHoverColor).toBe(token.colorPrimaryHover)
+      expect(buttonTheme?.defaultActiveColor).toBe(token.colorPrimaryHover)
+    }
+    // 以下对比度按 mock 真实 token 值计算；实际渲染色以 Cypress 计算样式断言为准。
+    expect(
+      contrastRatio(token.colorTextSecondary, token.colorBgLayout),
+      `${mode} 副标题 token 对比度`,
+    ).toBeGreaterThanOrEqual(4.5)
+    // 主按钮默认态：light 因覆写 seed colorPrimary 用 colorPrimaryActive；dark 保持默认 colorPrimary。
+    const primaryDefaultBg = mode === 'dark' ? token.colorPrimary : token.colorPrimaryActive
+    expect(
+      contrastRatio(token.colorTextLightSolid, primaryDefaultBg),
+      `${mode} 主按钮默认态 token 对比度`,
+    ).toBeGreaterThanOrEqual(4.5)
+    // 主按钮 hover：两主题均用 Button.colorPrimaryHover = token.colorPrimaryActive。
+    expect(
+      contrastRatio(token.colorTextLightSolid, token.colorPrimaryActive),
+      `${mode} 主按钮 hover token 对比度`,
+    ).toBeGreaterThanOrEqual(4.5)
+    // 默认按钮 hover：按 ConfigProvider 实际传入的 defaultHoverColor（不是回落值）计算对比度；
+    // dark 为外层 colorPrimaryHover（#3c89e8 on #141414 = 5.21），light 为 colorPrimaryActive。
+    expect(buttonTheme?.defaultHoverColor, '必须显式指定 defaultHoverColor').toBeTruthy()
+    const defaultHoverColor = String(buttonTheme?.defaultHoverColor)
+    expect(
+      contrastRatio(defaultHoverColor, token.colorBgContainer),
+      `${mode} 默认按钮 hover token 对比度`,
+    ).toBeGreaterThanOrEqual(4.5)
+    // 默认按钮 active 同样显式指定：dark 避免 antd 原生 #1554ad on #141414（2.55）。
+    expect(buttonTheme?.defaultActiveColor, '必须显式指定 defaultActiveColor').toBeTruthy()
+    expect(
+      contrastRatio(String(buttonTheme?.defaultActiveColor), token.colorBgContainer),
+      `${mode} 默认按钮 active token 对比度`,
+    ).toBeGreaterThanOrEqual(4.5)
+
     // 两个操作按钮：主按钮（重试）与普通按钮（离线继续），且 Tooltip 保留离线提示。
     const buttons = h.button.mock.calls.map(
       (c) => c[0] as { type?: unknown; style?: unknown; onClick?: () => unknown },
@@ -445,6 +533,11 @@ describe('SplashPage 明暗主题差异与对比度（W-01）', () => {
     expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 5)
     // 阴性对照：旧版固定白色 0.72 叠在浅色底（#f5f5f5）上对比度远低于 4.5，说明该断言有判别力。
     expect(contrastRatio('rgba(255,255,255,0.72)', '#f5f5f5')).toBeLessThan(4.5)
+    // 阴性对照：antd 默认 Result 副标题（alpha 0.45）与 light 默认主按钮（白字 on #1677ff）
+    // 正是 W3-3 真实浏览器复核发现的不达标色，纯函数应能判出 < 4.5。
+    expect(contrastRatio('rgba(0,0,0,0.45)', '#f5f5f5')).toBeLessThan(4.5)
+    expect(contrastRatio('rgba(255,255,255,0.45)', '#000000')).toBeLessThan(4.5)
+    expect(contrastRatio('rgb(255,255,255)', '#1677ff')).toBeLessThan(4.5)
 
     for (const mode of ['light', 'dark'] as const) {
       await mount(mode, loadingSettings)
