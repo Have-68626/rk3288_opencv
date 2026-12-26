@@ -1,5 +1,7 @@
 package com.example.rk3288_opencv.assistant;
 
+import com.example.rk3288_opencv.assistant.feed.AssistantFeedCard;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -18,6 +20,9 @@ import java.util.UUID;
  * {@code TODO\tid\tdocRev\tlastWriter\tcompleted\tdeleted\tconflict\ttitleHex\tnoteHex}。
  * 可选追加一行锁屏策略授权白名单 {@code POLICY\t<userId 的 UTF-8 hex，逗号分隔>}
  * （仅列表非空时写入；旧文件缺该行时加载为空白名单）。
+ * 可选追加若干信息流卡片缓存行（W4-3）：
+ * {@code CARD\tcardIdHex\tcardTypeHex\tsourceHex\tvisibilityHex\tpriority\tdocRev\tissuedUtcMs\tttlSec\ttitleHex\tsummaryHex\tpayloadHex}
+ * （仅卡片非空时写入；文本字段全部 hex 编码防止 tab/换行注入；重复 cardId 以最后一条为准）。
  * save() 采用「写入同目录 .tmp → fsync → 重命名替换」；load() 对缺文件按空库处理，
  * 对损坏头部/行抛 IOException（不静默把损坏库当空库）。
  */
@@ -26,15 +31,28 @@ public final class AssistantLocalStore {
     public static final String FILE_HEADER = "VF_ASSISTANT_STORE_V1";
     /** 锁屏策略授权白名单行前缀（W4-1）：{@code POLICY\t<userId 的 UTF-8 hex，逗号分隔>}。 */
     public static final String POLICY_LINE_PREFIX = "POLICY\t";
+    /** 信息流卡片缓存行前缀（W4-3）。 */
+    public static final String CARD_LINE_PREFIX = "CARD\t";
     /** 授权白名单条目数上限（超出 fail-closed 拒绝）。 */
     public static final int MAX_AUTHORIZED_USER_IDS = 64;
     /** 单个授权 userId 字符长度上限（超出 fail-closed 拒绝）。 */
     public static final int MAX_AUTHORIZED_USER_ID_LENGTH = 128;
+    /** 卡片字段长度/取值上限（与入站卡片帧校验一致，防异常帧放大存储）。 */
+    public static final int MAX_CARD_ID_LENGTH = 128;
+    public static final int MAX_CARD_SHORT_FIELD_LENGTH = 64;
+    public static final int MAX_CARD_TEXT_LENGTH = 4096;
+    public static final int MAX_CARD_PAYLOAD_LENGTH = 16384;
+    public static final int MAX_CARD_PRIORITY = 1000;
+    public static final int MAX_CARD_TTL_SEC = 2_592_000;
+    /** 卡片缓存数量上限（M-4）：超出时 replace 截断、upsert 拒绝新 cardId。 */
+    public static final int MAX_FEED_CARDS = 64;
 
     private final File file;
     private final Object lock = new Object();
     private final List<AssistantTodoItem> todos = new ArrayList<>();
     private final List<String> authorizedUserIds = new ArrayList<>();
+    private final List<AssistantFeedCard> feedCards = new ArrayList<>();
+    private boolean loadSucceeded;
 
     public AssistantLocalStore(File file) {
         if (file == null) {
@@ -47,11 +65,24 @@ public final class AssistantLocalStore {
         return file;
     }
 
+    /**
+     * 最近一次 {@link #load()} 是否成功（缺文件视为成功；损坏文件失败后为 false）。
+     * 供 Activity 在 load 失败时 fail-closed：不启动同步协调器、不让入站帧以空库覆盖原文件。
+     */
+    public boolean isLoadSucceeded() {
+        synchronized (lock) {
+            return loadSucceeded;
+        }
+    }
+
     public void load() throws IOException {
         synchronized (lock) {
+            loadSucceeded = false;
             todos.clear();
             authorizedUserIds.clear();
+            feedCards.clear();
             if (!file.exists()) {
+                loadSucceeded = true;
                 return;
             }
             String text = new String(readAll(file), StandardCharsets.UTF_8);
@@ -61,6 +92,7 @@ public final class AssistantLocalStore {
             }
             List<AssistantTodoItem> parsed = new ArrayList<>();
             List<String> parsedAuthorized = null;
+            List<AssistantFeedCard> parsedCards = new ArrayList<>();
             for (int i = 1; i < lines.length; i++) {
                 String line = stripCr(lines[i]);
                 if (line.trim().isEmpty()) {
@@ -73,12 +105,21 @@ public final class AssistantLocalStore {
                     parsedAuthorized = parsePolicyLine(line, i + 1);
                     continue;
                 }
+                if (line.startsWith(CARD_LINE_PREFIX)) {
+                    boolean appended = addCardLastWins(parsedCards, parseCardLine(line, i + 1));
+                    if (appended && parsedCards.size() > MAX_FEED_CARDS) {
+                        throw new IOException("助手存储 CARD 数量过多: " + (i + 1));
+                    }
+                    continue;
+                }
                 parsed.add(parseLine(line, i + 1));
             }
             todos.addAll(parsed);
             if (parsedAuthorized != null) {
                 authorizedUserIds.addAll(parsedAuthorized);
             }
+            feedCards.addAll(parsedCards);
+            loadSucceeded = true;
         }
     }
 
@@ -111,6 +152,20 @@ public final class AssistantLocalStore {
                     sb.append(hexEncode(authorizedUserIds.get(i).getBytes(StandardCharsets.UTF_8)));
                 }
                 sb.append('\n');
+            }
+            for (AssistantFeedCard c : feedCards) {
+                sb.append(CARD_LINE_PREFIX)
+                        .append(hexEncode(AssistantTodoItem.nz(c.cardId).getBytes(StandardCharsets.UTF_8))).append('\t')
+                        .append(hexEncode(AssistantTodoItem.nz(c.cardType).getBytes(StandardCharsets.UTF_8))).append('\t')
+                        .append(hexEncode(AssistantTodoItem.nz(c.source).getBytes(StandardCharsets.UTF_8))).append('\t')
+                        .append(hexEncode(AssistantTodoItem.nz(c.visibility).getBytes(StandardCharsets.UTF_8))).append('\t')
+                        .append(c.priority).append('\t')
+                        .append(c.docRev).append('\t')
+                        .append(c.issuedUtcMs).append('\t')
+                        .append(c.ttlSec).append('\t')
+                        .append(hexEncode(AssistantTodoItem.nz(c.title).getBytes(StandardCharsets.UTF_8))).append('\t')
+                        .append(hexEncode(AssistantTodoItem.nz(c.summary).getBytes(StandardCharsets.UTF_8))).append('\t')
+                        .append(hexEncode(AssistantTodoItem.nz(c.payloadJson).getBytes(StandardCharsets.UTF_8))).append('\n');
             }
             final byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
             final File tmp = new File(parent, absolute.getName() + ".tmp");
@@ -186,6 +241,102 @@ public final class AssistantLocalStore {
         synchronized (lock) {
             return new ArrayList<>(authorizedUserIds);
         }
+    }
+
+    /**
+     * 整体替换信息流卡片缓存（W4-3）：过滤 null/非法卡片（见 {@link #isValidCardForStore}），
+     * 最多保留前 {@link #MAX_FEED_CARDS} 张有效卡片，写入防御性副本；仅改内存，落盘由调用方
+     * {@link #save()} 完成。
+     */
+    public void replaceFeedCards(List<AssistantFeedCard> cards) {
+        List<AssistantFeedCard> copy = new ArrayList<>();
+        if (cards != null) {
+            for (AssistantFeedCard c : cards) {
+                if (copy.size() >= MAX_FEED_CARDS) {
+                    break;
+                }
+                if (isValidCardForStore(c)) {
+                    copy.add(c.copy());
+                }
+            }
+        }
+        synchronized (lock) {
+            feedCards.clear();
+            feedCards.addAll(copy);
+        }
+    }
+
+    /** 信息流卡片缓存只读副本；改动副本不影响存储内部状态。 */
+    public List<AssistantFeedCard> listFeedCards() {
+        synchronized (lock) {
+            List<AssistantFeedCard> out = new ArrayList<>();
+            for (AssistantFeedCard c : feedCards) {
+                out.add(c.copy());
+            }
+            return out;
+        }
+    }
+
+    /**
+     * 按 cardId 更新/追加信息流卡片（W4-3，供入站卡片帧增量更新）：同 cardId 原地替换，
+     * 新 cardId 追加；null/空 cardId/越界卡片被跳过；缓存已满（{@link #MAX_FEED_CARDS}）时
+     * 拒绝新 cardId（已有 cardId 仍可更新）。仅改内存，落盘由调用方 {@link #save()} 完成。
+     */
+    public void upsertFeedCards(List<AssistantFeedCard> cards) {
+        if (cards == null) {
+            return;
+        }
+        synchronized (lock) {
+            for (AssistantFeedCard c : cards) {
+                if (!isValidCardForStore(c)) {
+                    continue;
+                }
+                String id = AssistantTodoItem.nz(c.cardId);
+                int index = -1;
+                for (int i = 0; i < feedCards.size(); i++) {
+                    if (id.equals(feedCards.get(i).cardId)) {
+                        index = i;
+                        break;
+                    }
+                }
+                if (index >= 0) {
+                    feedCards.set(index, c.copy());
+                } else if (feedCards.size() < MAX_FEED_CARDS) {
+                    feedCards.add(c.copy());
+                }
+            }
+        }
+    }
+
+    /** 卡片写入前校验（M-2）：非法卡片不得进入缓存，否则会写出无法被 load 读回的文件。 */
+    private static boolean isValidCardForStore(AssistantFeedCard c) {
+        if (c == null) {
+            return false;
+        }
+        String id = AssistantTodoItem.nz(c.cardId);
+        if (id.isEmpty() || id.length() > MAX_CARD_ID_LENGTH) {
+            return false;
+        }
+        if (AssistantTodoItem.nz(c.cardType).length() > MAX_CARD_SHORT_FIELD_LENGTH
+                || AssistantTodoItem.nz(c.source).length() > MAX_CARD_SHORT_FIELD_LENGTH
+                || AssistantTodoItem.nz(c.visibility).length() > MAX_CARD_SHORT_FIELD_LENGTH) {
+            return false;
+        }
+        if (AssistantTodoItem.nz(c.title).length() > MAX_CARD_TEXT_LENGTH
+                || AssistantTodoItem.nz(c.summary).length() > MAX_CARD_TEXT_LENGTH
+                || AssistantTodoItem.nz(c.payloadJson).length() > MAX_CARD_PAYLOAD_LENGTH) {
+            return false;
+        }
+        if (c.priority < 0 || c.priority > MAX_CARD_PRIORITY) {
+            return false;
+        }
+        if (c.ttlSec < 0 || c.ttlSec > MAX_CARD_TTL_SEC) {
+            return false;
+        }
+        if (c.docRev < 0L || c.issuedUtcMs < 0L) {
+            return false;
+        }
+        return true;
     }
 
     public AssistantTodoItem getTodo(String todoId) {
@@ -335,6 +486,59 @@ public final class AssistantLocalStore {
 
     private static String stripCr(String s) {
         return s.endsWith("\r") ? s.substring(0, s.length() - 1) : s;
+    }
+
+    /** 解析 CARD 行（W4-3）：12 段，文本字段 UTF-8 hex，严禁静默丢弃损坏行。 */
+    private static AssistantFeedCard parseCardLine(String line, int lineNo) throws IOException {
+        String[] f = line.split("\t", -1);
+        if (f.length != 12 || !"CARD".equals(f[0])) {
+            throw new IOException("助手存储 CARD 行损坏: " + lineNo);
+        }
+        AssistantFeedCard c = new AssistantFeedCard();
+        c.cardId = new String(hexDecode(f[1], lineNo), StandardCharsets.UTF_8);
+        c.cardType = new String(hexDecode(f[2], lineNo), StandardCharsets.UTF_8);
+        c.source = new String(hexDecode(f[3], lineNo), StandardCharsets.UTF_8);
+        c.visibility = new String(hexDecode(f[4], lineNo), StandardCharsets.UTF_8);
+        if (c.cardId.isEmpty() || c.cardId.length() > MAX_CARD_ID_LENGTH) {
+            throw new IOException("助手存储 CARD cardId 非法: " + lineNo);
+        }
+        try {
+            c.priority = Integer.parseInt(f[5]);
+            c.docRev = Long.parseLong(f[6]);
+            c.issuedUtcMs = Long.parseLong(f[7]);
+            c.ttlSec = Integer.parseInt(f[8]);
+        } catch (NumberFormatException e) {
+            throw new IOException("助手存储 CARD 数值字段非法: " + lineNo);
+        }
+        c.title = new String(hexDecode(f[9], lineNo), StandardCharsets.UTF_8);
+        c.summary = new String(hexDecode(f[10], lineNo), StandardCharsets.UTF_8);
+        c.payloadJson = new String(hexDecode(f[11], lineNo), StandardCharsets.UTF_8);
+        if (c.title.length() > MAX_CARD_TEXT_LENGTH
+                || c.summary.length() > MAX_CARD_TEXT_LENGTH
+                || c.payloadJson.length() > MAX_CARD_PAYLOAD_LENGTH
+                || c.cardType.length() > MAX_CARD_SHORT_FIELD_LENGTH
+                || c.source.length() > MAX_CARD_SHORT_FIELD_LENGTH
+                || c.visibility.length() > MAX_CARD_SHORT_FIELD_LENGTH) {
+            throw new IOException("助手存储 CARD 字段过长: " + lineNo);
+        }
+        if (c.priority < 0 || c.priority > MAX_CARD_PRIORITY
+                || c.ttlSec < 0 || c.ttlSec > MAX_CARD_TTL_SEC
+                || c.docRev < 0L || c.issuedUtcMs < 0L) {
+            throw new IOException("助手存储 CARD 字段越界: " + lineNo);
+        }
+        return c;
+    }
+
+    /** 重复 cardId 以最后一条为准；返回 true 表示新增（未替换已有 cardId）。 */
+    private static boolean addCardLastWins(List<AssistantFeedCard> cards, AssistantFeedCard card) {
+        for (int i = 0; i < cards.size(); i++) {
+            if (cards.get(i).cardId.equals(card.cardId)) {
+                cards.set(i, card);
+                return false;
+            }
+        }
+        cards.add(card);
+        return true;
     }
 
     private static byte[] readAll(File f) throws IOException {

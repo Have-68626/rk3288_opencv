@@ -144,14 +144,14 @@ flowchart TD
   - `AssistantHomeActivity` / `AssistantLockActivity` 在已导入有效节点配置后按生命周期启停 `NodeSyncCoordinator`，把收到的天气/节假日卡片真实注入 `FeedCardViewModel`，并在 Home 底栏展示真实连接/同步状态；
   - `scripts/assistant_adb_ops.py` 新增 `import-node-config` 子命令（写入后立即清理设备上临时中转文件，终端日志零泄露）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantNodeImportManagerTest.java`：验证合法 `node_a_import.json` 写入 `node_id`/peer PSK/PIN 信封与 `anchor_utc_ms`；非法 JSON 或缺必填字段时拒绝且不污染原配置；
   - `test_assistant_ops_scripts.py`：`test_import_node_config_never_logs_secrets_and_cleans_temp_file`（断言 stdout/stderr 零 PSK/PIN 原文，且执行临时文件删除）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.sync.AssistantNodeImportManagerTest"` 与 `python3 -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"`
-- [ ] **Step 3: 最小实现并接线（GREEN）**
+- [x] **Step 3: 最小实现并接线（GREEN）**
   - 完成 `AssistantNodeImportManager`、`scripts/assistant_adb_ops.py` 子命令与双 Activity 数据流接线；维持 `AssistantLockActivity` 既有守卫边界不变。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 与 `LC_ALL=C PYTHONUTF8=0 python3 -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"`
   - 输出提交草案：`feat(android,scripts): 接通节点导入、P2P 同步生命周期与卡片数据流`。
 

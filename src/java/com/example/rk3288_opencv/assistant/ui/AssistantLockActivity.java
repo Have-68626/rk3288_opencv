@@ -23,6 +23,7 @@ import com.example.rk3288_opencv.R;
 import com.example.rk3288_opencv.assistant.AssistantLocalStore;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
+import com.example.rk3288_opencv.assistant.feed.AssistantFeedCard;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
 import com.example.rk3288_opencv.assistant.lock.AssistantExitKioskReceiver;
@@ -32,11 +33,16 @@ import com.example.rk3288_opencv.assistant.lock.DeviceLockStateMachine;
 import com.example.rk3288_opencv.assistant.lock.FaceUnlockGate;
 import com.example.rk3288_opencv.assistant.lock.KioskLockController;
 import com.example.rk3288_opencv.assistant.lock.OfflinePinVerifier;
+import com.example.rk3288_opencv.assistant.sync.AssistantNodeImportManager;
+import com.example.rk3288_opencv.assistant.sync.NodeSyncCoordinator;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -55,16 +61,20 @@ public class AssistantLockActivity extends AppCompatActivity {
     private static final String KEY_ANCHOR_UTC_MS = "anchor_utc_ms";
     private static final String KEY_NODE_PRICE_PREFIX = "pin_";
     private static final String KEY_PIN_VERIFIER_STATE = "pin_verifier_state";
+    private static final String PENDING_NODE_IMPORT_FILE = "node_import.json";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pinExecutor = Executors.newSingleThreadExecutor();
     private ElapsedRealtimeClock clock;
     private MonotonicClockAnchor anchor;
+    private AssistantLocalStore store;
     private FeedCardViewModel feed;
     private AssistantUiPresenter presenter;
     private AssistantLockController controller;
     private OfflinePinVerifier pinVerifier;
     private AssistantFaceRecognitionBridge faceBridge;
+    private NodeSyncCoordinator syncCoordinator;
+    private boolean storeLoaded;
     private long lockScreenToken;
     private boolean resumed;
     private boolean verifyingPin;
@@ -92,18 +102,19 @@ public class AssistantLockActivity extends AppCompatActivity {
         clock = ElapsedRealtimeClock.system();
         anchor = new MonotonicClockAnchor(clock);
         SharedPreferences runtimePrefs = getSharedPreferences(PREFS_RUNTIME, MODE_PRIVATE);
+        AssistantNodeImportManager.Storage nodeStorage = prefsStorage(runtimePrefs);
+        consumePendingNodeImport(nodeStorage);
         long savedAnchor = runtimePrefs.getLong(KEY_ANCHOR_UTC_MS, 0L);
         if (savedAnchor > 0L) {
             anchor.updateFromLaptop(savedAnchor);
         }
 
-        AssistantLocalStore store = new AssistantLocalStore(new File(getFilesDir(), "assistant_store.txt"));
-        try {
-            store.load();
-        } catch (IOException e) {
-            Log.w(TAG, "load: 读取本地待办失败: " + e.getMessage());
-        }
+        store = new AssistantLocalStore(new File(getFilesDir(), "assistant_store.txt"));
+        // I-2：load 失败时隔离损坏文件并禁止启动同步协调器，避免入站帧以空库覆盖原文件。
+        storeLoaded = loadLocalStore();
         feed = new FeedCardViewModel(store, clock);
+        // W4-3：锁屏只把公开 weather/holiday 缓存注入 feed，私有/未知卡片绝不进入锁屏数据流。
+        feed.setCards(filterPublicFeedCards(store.listFeedCards()));
         controller = AssistantLockController.getInstance();
         controller.bindContext(this);
         controller.setCameraWakeCallback(new DeviceLockStateMachine.CameraWakeCallback() {
@@ -186,7 +197,194 @@ public class AssistantLockActivity extends AppCompatActivity {
             emergencyPinButton.setOnClickListener(v ->
                     verifyPinAsync(pinInput, regularPinButton, emergencyPinButton, true));
         }
+        setupNodeSync(runtimePrefs);
         render();
+    }
+
+    /**
+     * W4-3：SharedPreferences 的 {@link AssistantNodeImportManager.Storage} 适配（单 Editor 批量提交）。
+     * 两 Activity 各保留一份薄适配，避免 manager 引入 Android 类型破坏纯 JVM 单测。
+     * 注意：SharedPreferences.commit() 返回 false 时内存副本可能已更新且无法回滚，此处仅如实抛
+     * IOException，调用方据此 fail-closed（保留 pending 文件供重试），不宣称严格全成/全败。
+     */
+    private static AssistantNodeImportManager.Storage prefsStorage(final SharedPreferences prefs) {
+        return new AssistantNodeImportManager.Storage() {
+            @Override
+            public String getString(String key, String defaultValue) {
+                try {
+                    return prefs.getString(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public long getLong(String key, long defaultValue) {
+                try {
+                    return prefs.getLong(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public int getInt(String key, int defaultValue) {
+                try {
+                    return prefs.getInt(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public boolean getBoolean(String key, boolean defaultValue) {
+                try {
+                    return prefs.getBoolean(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public void commitAll(Map<String, Object> values) throws IOException {
+                SharedPreferences.Editor editor = prefs.edit();
+                for (Map.Entry<String, Object> entry : values.entrySet()) {
+                    Object value = entry.getValue();
+                    if (value instanceof Boolean) {
+                        editor.putBoolean(entry.getKey(), (Boolean) value);
+                    } else if (value instanceof Integer) {
+                        editor.putInt(entry.getKey(), (Integer) value);
+                    } else if (value instanceof Long) {
+                        editor.putLong(entry.getKey(), (Long) value);
+                    } else {
+                        editor.putString(entry.getKey(), value == null ? "" : String.valueOf(value));
+                    }
+                }
+                if (!editor.commit()) {
+                    throw new IOException("prefs_commit_failed");
+                }
+            }
+        };
+    }
+
+    /** 加载本地存储；失败时把损坏文件改名隔离（保留原文件不删除）并返回 false。 */
+    private boolean loadLocalStore() {
+        try {
+            store.load();
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "load: 读取本地待办失败: " + e.getClass().getSimpleName());
+            quarantineCorruptStore();
+            return false;
+        }
+    }
+
+    private void quarantineCorruptStore() {
+        try {
+            File corrupt = new File(getFilesDir(), "assistant_store.txt");
+            if (!corrupt.exists()) {
+                return;
+            }
+            File isolated = new File(getFilesDir(),
+                    "assistant_store.txt.corrupt-" + System.currentTimeMillis());
+            if (!corrupt.renameTo(isolated)) {
+                Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储失败");
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储异常: "
+                    + e.getClass().getSimpleName());
+        }
+    }
+
+    /** 消费 ADB 导入脚本落地的 pending 节点配置；失败/不存在静默处理且日志不含任何秘密。 */
+    private void consumePendingNodeImport(AssistantNodeImportManager.Storage storage) {
+        try {
+            AssistantNodeImportManager.ImportResult result =
+                    AssistantNodeImportManager.consumePendingImport(
+                            new File(getFilesDir(), PENDING_NODE_IMPORT_FILE), storage);
+            if (result.success) {
+                Log.i(TAG, "consumePendingNodeImport: 已导入节点配置 node=" + result.nodeId);
+            } else if (!AssistantNodeImportManager.REASON_NOT_FOUND.equals(result.reason)) {
+                Log.w(TAG, "consumePendingNodeImport: 节点配置导入被拒绝 reason=" + result.reason);
+            }
+            if (!result.pendingFileRemoved
+                    && !AssistantNodeImportManager.REASON_NOT_FOUND.equals(result.reason)) {
+                Log.w(TAG, "consumePendingNodeImport: pending 文件未清理 reason=" + result.reason);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "consumePendingNodeImport: 处理失败: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** 锁屏可见卡片过滤：仅 public_lockscreen 且 weather/holiday，私有/未知卡片一律丢弃。 */
+    private static List<AssistantFeedCard> filterPublicFeedCards(List<AssistantFeedCard> cards) {
+        List<AssistantFeedCard> out = new ArrayList<>();
+        if (cards != null) {
+            for (AssistantFeedCard c : cards) {
+                if (c == null) {
+                    continue;
+                }
+                String type = c.cardType == null ? "" : c.cardType;
+                if (!FeedCardViewModel.CARD_TYPE_WEATHER.equals(type)
+                        && !FeedCardViewModel.CARD_TYPE_HOLIDAY.equals(type)) {
+                    continue;
+                }
+                if (!FeedCardViewModel.VISIBILITY_PUBLIC.equals(c.visibility)) {
+                    continue;
+                }
+                out.add(c.copy());
+            }
+        }
+        return out;
+    }
+
+    /** 有效导入配置存在时创建同步协调器并注入锁屏公开卡片；否则保持本地离线展示。 */
+    private void setupNodeSync(SharedPreferences runtimePrefs) {
+        if (!storeLoaded) {
+            // I-2 fail-closed：store.load() 失败时不创建协调器/不注册监听，防止入站帧覆盖损坏文件。
+            return;
+        }
+        NodeSyncCoordinator.NodeConfig config =
+                AssistantNodeImportManager.buildNodeConfig(prefsStorage(runtimePrefs));
+        if (config == null) {
+            return;
+        }
+        NodeSyncCoordinator coordinator = new NodeSyncCoordinator(config, store, anchor, clock);
+        coordinator.setFeedCardListener(cards -> {
+            final List<AssistantFeedCard> publicCards = filterPublicFeedCards(cards);
+            runOnUiThread(() -> {
+                if (exiting || isFinishing() || isDestroyed() || feed == null) {
+                    return;
+                }
+                feed.setCards(publicCards);
+                if (presenter != null) {
+                    render();
+                }
+            });
+        });
+        syncCoordinator = coordinator;
+    }
+
+    private void startNodeSync() {
+        if (syncCoordinator == null) {
+            return;
+        }
+        try {
+            syncCoordinator.start();
+        } catch (IOException e) {
+            Log.w(TAG, "startNodeSync: 同步启动失败: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void stopNodeSync() {
+        if (syncCoordinator == null) {
+            return;
+        }
+        try {
+            syncCoordinator.stop();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "stopNodeSync: 同步停止异常: " + e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -577,6 +775,7 @@ public class AssistantLockActivity extends AppCompatActivity {
         }
         resumed = true;
         handler.removeCallbacks(ticker);
+        startNodeSync();
         ticker.run();
     }
 
@@ -584,6 +783,8 @@ public class AssistantLockActivity extends AppCompatActivity {
     protected void onPause() {
         resumed = false;
         handler.removeCallbacks(ticker);
+        // W4-3：锁屏退到后台/进入 Home 时停止节点同步（按生命周期启停）。
+        stopNodeSync();
         if (faceBridge != null) {
             faceBridge.cancel();
             AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);
@@ -597,6 +798,11 @@ public class AssistantLockActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        stopNodeSync();
+        if (syncCoordinator != null) {
+            syncCoordinator.setFeedCardListener(null);
+            syncCoordinator = null;
+        }
         if (faceBridge != null) {
             faceBridge.cancel();
             AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);

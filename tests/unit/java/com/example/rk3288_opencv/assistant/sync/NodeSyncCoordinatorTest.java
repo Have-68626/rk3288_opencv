@@ -10,6 +10,8 @@ import com.example.rk3288_opencv.assistant.AssistantLocalStore;
 import com.example.rk3288_opencv.assistant.AssistantTodoItem;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
+import com.example.rk3288_opencv.assistant.feed.AssistantFeedCard;
+import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -864,5 +866,280 @@ public class NodeSyncCoordinatorTest {
             }
             coordinatorA.stop();
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // W4-3（E-03）：入站卡片帧解析/持久化/监听与 FeedCardViewModel 注入。
+    // ---------------------------------------------------------------------
+
+    private static String repeatChar(char c, int count) {
+        StringBuilder sb = new StringBuilder(count);
+        for (int i = 0; i < count; i++) {
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static String cardFrame(String type, String cardId, String cardType, String visibility,
+                                    String title, String summary, int priority, long docRev) {
+        return "{\"type\":\"" + type + "\",\"card_id\":\"" + cardId + "\",\"card_type\":\""
+                + cardType + "\",\"source\":\"ext.laptop\",\"visibility\":\"" + visibility
+                + "\",\"title\":\"" + title + "\",\"summary\":\"" + summary
+                + "\",\"priority\":" + priority + ",\"doc_rev\":" + docRev
+                + ",\"issued_utc_ms\":" + LAPTOP_UTC + ",\"ttl_sec\":900"
+                + ",\"payload_json\":\"{\\\"temp\\\":\\\"12C\\\"}\"}";
+    }
+
+    @Test
+    public void laptopCardFramesPersistNotifyAndInjectIntoFeedCardViewModel() throws Exception {
+        final byte[] kLaptopB = filledKey(0x99);
+        final int laptopPort = freePort();
+        AssistantEmbeddedWsServer.Config laptopCfg = new AssistantEmbeddedWsServer.Config();
+        laptopCfg.serverId = "laptop";
+        laptopCfg.bindHost = "127.0.0.1";
+        laptopCfg.port = laptopPort;
+        laptopCfg.pairKeys.put("node_b", kLaptopB);
+        laptopCfg.utcClockMs = () -> LAPTOP_UTC;
+        final AssistantEmbeddedWsServer laptopServer = new AssistantEmbeddedWsServer(laptopCfg);
+        laptopServer.setConnectionListener(new AssistantEmbeddedWsServer.ConnectionListener() {
+            @Override
+            public void onClientConnected(String clientNodeId) {
+                laptopServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                        "card_upsert", "weather:laptop", "weather", "public_lockscreen",
+                        "今日天气", "12°C 多云", 40, 1));
+                laptopServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                        "card_sync", "holiday:laptop", "holiday", "public_lockscreen",
+                        "节假日", "今日休息", 50, 2));
+                // 缺省 priority/ttl_sec/doc_rev/payload_json：走安全默认值。
+                laptopServer.sendEncryptedToNode(clientNodeId,
+                        "{\"type\":\"feed_card\",\"card_id\":\"holiday:defaults\","
+                                + "\"card_type\":\"holiday\",\"visibility\":\"public_lockscreen\","
+                                + "\"title\":\"默认节假日\",\"summary\":\"休\"}");
+                // 以下非白名单/私有/超长帧必须被忽略，不写库也不通知。
+                laptopServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                        "card_upsert", "alert:bad", "alert", "public_lockscreen",
+                        "告警", "忽略", 50, 1));
+                laptopServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                        "card_upsert", "weather:private", "weather", "private_unlocked",
+                        "私有天气", "忽略", 50, 1));
+                laptopServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                        "card_upsert", "weather:long", "weather", "public_lockscreen",
+                        repeatChar('a', 5000), "忽略", 50, 1));
+                // M-12：visibility 缺失/空 card_id/负值/超长 source 必须忽略。
+                laptopServer.sendEncryptedToNode(clientNodeId,
+                        "{\"type\":\"card_upsert\",\"card_id\":\"weather:novis\","
+                                + "\"card_type\":\"weather\",\"title\":\"无可见性\"}");
+                laptopServer.sendEncryptedToNode(clientNodeId,
+                        "{\"type\":\"card_upsert\",\"card_id\":\"\",\"card_type\":\"weather\","
+                                + "\"visibility\":\"public_lockscreen\"}");
+                laptopServer.sendEncryptedToNode(clientNodeId,
+                        "{\"type\":\"card_upsert\",\"card_id\":\"weather:negprio\","
+                                + "\"card_type\":\"weather\",\"visibility\":\"public_lockscreen\","
+                                + "\"priority\":-1}");
+                laptopServer.sendEncryptedToNode(clientNodeId,
+                        "{\"type\":\"card_upsert\",\"card_id\":\"weather:negttl\","
+                                + "\"card_type\":\"weather\",\"visibility\":\"public_lockscreen\","
+                                + "\"ttl_sec\":-5}");
+                laptopServer.sendEncryptedToNode(clientNodeId,
+                        "{\"type\":\"card_upsert\",\"card_id\":\"weather:negrev\","
+                                + "\"card_type\":\"weather\",\"visibility\":\"public_lockscreen\","
+                                + "\"doc_rev\":-2}");
+                laptopServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                        "card_upsert", "weather:longsrc", "weather", "public_lockscreen",
+                        "长来源", "忽略", 50, 1).replace("\"ext.laptop\"",
+                        "\"" + repeatChar('s', 65) + "\""));
+            }
+
+            @Override
+            public void onClientDisconnected(String clientNodeId) {}
+        });
+        laptopServer.start();
+
+        final FakeClock clockB = new FakeClock(40_000L);
+        final MonotonicClockAnchor anchorB = new MonotonicClockAnchor(clockB);
+        AssistantLocalStore storeB =
+                new AssistantLocalStore(new File(tmp.newFolder("b-cards"), "store.txt"));
+        storeB.load();
+        NodeSyncCoordinator.NodeConfig cfgB = baseConfig("node_b");
+        cfgB.laptopPairKey32 = kLaptopB;
+        cfgB.laptopPort = laptopPort;
+        cfgB.utcClockMs = anchorB::currentDisplayUtcMs;
+        NodeSyncCoordinator coordinatorB = new NodeSyncCoordinator(cfgB, storeB, anchorB, clockB);
+        final List<List<AssistantFeedCard>> notifications =
+                Collections.synchronizedList(new ArrayList<>());
+        final AtomicInteger listenerCalls = new AtomicInteger();
+        coordinatorB.setFeedCardListener(cards -> {
+            notifications.add(cards);
+            // 首次回调故意抛异常：监听器异常必须被捕获且不影响后续入站帧。
+            if (listenerCalls.incrementAndGet() == 1) {
+                throw new RuntimeException("listener_boom");
+            }
+        });
+        coordinatorB.start();
+
+        assertTrue("应收到 3 张公开 weather/holiday 卡片并持久化，且监听器异常不打断链路",
+                waitUntil(() -> listenerCalls.get() >= 3
+                        && storeB.listFeedCards().size() == 3, 5000));
+
+        List<AssistantFeedCard> persisted = storeB.listFeedCards();
+        AssistantFeedCard weather = findCard(persisted, "weather:laptop");
+        assertNotNull("天气卡片应已落库", weather);
+        assertEquals("weather", weather.cardType);
+        assertEquals("public_lockscreen", weather.visibility);
+        assertEquals("今日天气", weather.title);
+        assertEquals("12°C 多云", weather.summary);
+        assertEquals(40, weather.priority);
+        assertEquals(1L, weather.docRev);
+        assertEquals(900, weather.ttlSec);
+        assertEquals("{\"temp\":\"12C\"}", weather.payloadJson);
+        assertNotNull("节假日卡片应已落库", findCard(persisted, "holiday:laptop"));
+        AssistantFeedCard defaults = findCard(persisted, "holiday:defaults");
+        assertNotNull("默认字段卡片应已落库", defaults);
+        assertEquals(50, defaults.priority);
+        assertEquals(900, defaults.ttlSec);
+        assertEquals(0L, defaults.docRev);
+        assertEquals("{}", defaults.payloadJson);
+        assertNull("alert 非白名单类型必须忽略", findCard(persisted, "alert:bad"));
+        assertNull("private_lockscreen 私有卡片必须忽略", findCard(persisted, "weather:private"));
+        assertNull("超长 title 帧必须忽略", findCard(persisted, "weather:long"));
+        assertNull("visibility 缺失帧必须忽略", findCard(persisted, "weather:novis"));
+        assertNull("空 card_id 帧必须忽略", findCard(persisted, ""));
+        assertNull("负 priority 帧必须忽略", findCard(persisted, "weather:negprio"));
+        assertNull("负 ttl 帧必须忽略", findCard(persisted, "weather:negttl"));
+        assertNull("负 doc_rev 帧必须忽略", findCard(persisted, "weather:negrev"));
+        assertNull("超长 source 帧必须忽略", findCard(persisted, "weather:longsrc"));
+
+        // 监听器收到完整列表副本；getFeedCards 同样返回副本。
+        List<AssistantFeedCard> lastNotification;
+        synchronized (notifications) {
+            lastNotification = notifications.get(notifications.size() - 1);
+        }
+        assertEquals(3, lastNotification.size());
+        List<AssistantFeedCard> viaGetter = coordinatorB.getFeedCards();
+        assertEquals(3, viaGetter.size());
+        viaGetter.clear();
+        assertEquals("getFeedCards 必须返回副本", 3, coordinatorB.getFeedCards().size());
+
+        // 注入 FeedCardViewModel 后：锁定视图可见天气/节假日，解锁视图同样可见。
+        FeedCardViewModel feed = new FeedCardViewModel(storeB, clockB);
+        feed.setCards(storeB.listFeedCards());
+        boolean sawWeather = false;
+        boolean sawHoliday = false;
+        for (FeedCardViewModel.ViewCard c : feed.buildLockedCards()) {
+            if ("weather:laptop".equals(c.cardId)) {
+                sawWeather = true;
+                assertEquals("今日天气", c.title);
+            }
+            if ("holiday:laptop".equals(c.cardId)) {
+                sawHoliday = true;
+                assertEquals("节假日", c.title);
+            }
+        }
+        assertTrue("锁定卡片视图应包含入站天气卡片", sawWeather);
+        assertTrue("锁定卡片视图应包含入站节假日卡片", sawHoliday);
+        assertFalse("私有/未知卡片不得进入锁定视图",
+                containsCardId(feed.buildLockedCards(), "alert:bad")
+                        || containsCardId(feed.buildLockedCards(), "weather:private"));
+
+        // 持久化结果可跨重启加载。
+        AssistantLocalStore reloaded =
+                new AssistantLocalStore(new File(storeB.getFile().getAbsolutePath()));
+        reloaded.load();
+        assertEquals(3, reloaded.listFeedCards().size());
+
+        // M-12：setFeedCardListener(null) 后入站卡片仍持久化但不再通知监听器。
+        coordinatorB.setFeedCardListener(null);
+        final int callsBeforeNull = listenerCalls.get();
+        assertTrue(laptopServer.sendEncryptedToNode("node_b", cardFrame(
+                "card_upsert", "weather:after-null", "weather", "public_lockscreen",
+                "取消监听后", "1°C", 30, 3)));
+        assertTrue("取消监听后卡片仍应持久化",
+                waitUntil(() -> storeB.listFeedCards().size() == 4, 3000));
+        Thread.sleep(100L);
+        assertEquals("取消监听后不得回调", callsBeforeNull, listenerCalls.get());
+        assertNotNull(findCard(storeB.listFeedCards(), "weather:after-null"));
+
+        coordinatorB.stop();
+        laptopServer.stop();
+    }
+
+    @Test
+    public void peerCardFramesAreRejectedAndAuditedWithoutBlockingTodoSync() throws Exception {
+        final byte[] kPeer = filledKey(0xBC);
+        final int deadLaptopPort = freePort();
+        AssistantEmbeddedWsServer.Config serverCfg = new AssistantEmbeddedWsServer.Config();
+        serverCfg.serverId = "node_a";
+        serverCfg.bindHost = "127.0.0.1";
+        serverCfg.port = 0;
+        serverCfg.pairKeys.put("node_b", kPeer);
+        serverCfg.utcClockMs = () -> 0L;
+        final AssistantEmbeddedWsServer peerServer = new AssistantEmbeddedWsServer(serverCfg);
+        peerServer.setConnectionListener(new AssistantEmbeddedWsServer.ConnectionListener() {
+            @Override
+            public void onClientConnected(String clientNodeId) {
+                String[] types = {"card_upsert", "card_sync", "feed_card"};
+                // 混合三种卡片帧类型并发 70 帧：全部拒绝且安全告警有界（M-5）。
+                for (int i = 0; i < 70; i++) {
+                    peerServer.sendEncryptedToNode(clientNodeId, cardFrame(
+                            types[i % types.length], "weather:forged:" + i, "weather",
+                            "public_lockscreen", "伪造天气", "29°C 晴", 50, 1));
+                }
+                peerServer.sendEncryptedToNode(clientNodeId,
+                        todoUpsertJson("todo-after-card", "后于卡片", 1, "node_a", 0));
+            }
+
+            @Override
+            public void onClientDisconnected(String clientNodeId) {}
+        });
+        peerServer.start();
+
+        final FakeClock clockB = new FakeClock(50_000L);
+        final MonotonicClockAnchor anchorB = new MonotonicClockAnchor(clockB);
+        AssistantLocalStore storeB =
+                new AssistantLocalStore(new File(tmp.newFolder("b-card-peer"), "store.txt"));
+        storeB.load();
+        NodeSyncCoordinator.NodeConfig cfgB = baseConfig("node_b");
+        cfgB.laptopPairKey32 = filledKey(0xCD);
+        cfgB.laptopPort = deadLaptopPort;
+        cfgB.peerNodeId = "node_a";
+        cfgB.peerHost = "127.0.0.1";
+        cfgB.peerPort = peerServer.getBoundPort();
+        cfgB.peerPairKey32 = kPeer;
+        cfgB.utcClockMs = anchorB::currentDisplayUtcMs;
+        NodeSyncCoordinator coordinatorB = new NodeSyncCoordinator(cfgB, storeB, anchorB, clockB);
+        final AtomicInteger cardCallbacks = new AtomicInteger();
+        coordinatorB.setFeedCardListener(cards -> cardCallbacks.incrementAndGet());
+        coordinatorB.start();
+
+        assertTrue("邻机卡片帧应被拒绝并记录安全告警，普通待办同步仍工作",
+                waitUntil(() -> coordinatorB.getSecurityAlerts().contains("rejected_card_from_node_a")
+                        && coordinatorB.getSecurityAlerts().size() == NodeSyncCoordinator.MAX_SECURITY_ALERTS
+                        && storeB.getTodo("todo-after-card") != null, 5000));
+        List<String> alerts = coordinatorB.getSecurityAlerts();
+        assertEquals("安全告警必须按上限 64 截断", NodeSyncCoordinator.MAX_SECURITY_ALERTS,
+                alerts.size());
+        for (String alert : alerts) {
+            assertEquals("rejected_card_from_node_a", alert);
+        }
+        assertTrue("来自邻机的卡片帧不得写入卡片缓存", storeB.listFeedCards().isEmpty());
+        assertEquals("拒绝的卡片帧不得通知监听器", 0, cardCallbacks.get());
+
+        coordinatorB.stop();
+        peerServer.stop();
+    }
+
+    private static AssistantFeedCard findCard(List<AssistantFeedCard> cards, String cardId) {
+        if (cards == null) return null;
+        for (AssistantFeedCard c : cards) {
+            if (cardId.equals(c.cardId)) return c;
+        }
+        return null;
+    }
+
+    private static boolean containsCardId(List<FeedCardViewModel.ViewCard> cards, String cardId) {
+        for (FeedCardViewModel.ViewCard c : cards) {
+            if (cardId.equals(c.cardId)) return true;
+        }
+        return false;
     }
 }
