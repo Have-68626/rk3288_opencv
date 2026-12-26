@@ -184,8 +184,8 @@ flowchart TD
 
 ## 5. Wave 3 交付自检 Checklist
 
-- [ ] `Task W3-1` 至 `W3-4` 全部完成，零触碰 `CLAUDE.md`、`src/cpp/` 与非助手 Activity 主题；
-- [ ] Windows PowerShell `pnpm 10.33.0` 跑通 `lint`/`test`/`build`/`bundle:check`（首屏 `<= 700 KB`）与 Cypress；
-- [ ] Gradle `:app:testDebugUnitTest :app:lintDebug` 与 `android-boundary-contract.test.js` 全绿；
-- [ ] `node scripts/docs-sync-audit.js --skip-links` 保持 `high=0, medium=0`；
-- [ ] 诚实声明：Android 双态真实屏幕截图验收需待在线 RK3288（归属 Wave 4 `Task W4-4`）。
+- [x] `Task W3-1` 至 `W3-4` 全部完成，零触碰 `CLAUDE.md`、`src/cpp/` 与非助手 Activity 主题；
+- [x] Windows PowerShell `pnpm 10.33.0` 跑通 `lint`/`test`/`build`/`bundle:check`（首屏 `<= 700 KB`）与 Cypress；
+- [x] Gradle `:app:testDebugUnitTest :app:lintDebug` 与 `android-boundary-contract.test.js` 全绿；
+- [x] `node scripts/docs-sync-audit.js --skip-links` 保持 `high=0, medium=0`；
+- [x] 诚实声明：Android 双态真实屏幕截图验收需待在线 RK3288（归属 Wave 4 `Task W4-4`）。
