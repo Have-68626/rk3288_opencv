@@ -631,6 +631,16 @@ public class AssistantUiPresenterTest {
         assertTrue("key 比较短路必须位于 render() 之前",
                 tickerBody.indexOf("key.equals(lastLockRenderKey)")
                         < tickerBody.indexOf("render();"));
+        // M-2：render(); 必须位于 if (!key.equals(lastLockRenderKey)) { ... } 块体内，
+        // 删掉 if 或把 render() 移出块都会变红。
+        int shortCircuitIf = tickerBody.indexOf("if (!key.equals(lastLockRenderKey))");
+        assertTrue("ticker 必须以 !key.equals(lastLockRenderKey) 作为 if 条件",
+                shortCircuitIf >= 0);
+        int blockOpen = tickerBody.indexOf('{', shortCircuitIf);
+        assertTrue("key 短路必须带代码块", blockOpen > shortCircuitIf);
+        String shortCircuitBlock = braceBlock(tickerBody, blockOpen);
+        assertTrue("render(); 必须位于 key 短路 if 块体内",
+                shortCircuitBlock.contains("render();"));
 
         String keyBody = methodBody(lockSrc, "private String currentLockRenderKey()");
         assertTrue("锁屏必须提供 currentLockRenderKey()", keyBody.length() > 0);
@@ -671,6 +681,25 @@ public class AssistantUiPresenterTest {
         assertTrue("仅标题以 [冲突副本] 开头（isConflictCopy=false）必须判冲突副本",
                 byPrefix.get(0).conflictCopy);
         assertEquals(AssistantUiPresenter.CONFLICT_BADGE, byPrefix.get(0).badgeText);
+    }
+
+    private static String braceBlock(String src, int openBrace) {
+        if (openBrace < 0 || openBrace >= src.length() || src.charAt(openBrace) != '{') {
+            return "";
+        }
+        int depth = 0;
+        for (int i = openBrace; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return src.substring(openBrace, i + 1);
+                }
+            }
+        }
+        return "";
     }
 
     private static int countOccurrences(String text, String needle) {

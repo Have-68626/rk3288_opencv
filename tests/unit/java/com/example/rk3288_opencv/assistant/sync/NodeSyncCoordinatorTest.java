@@ -1277,6 +1277,24 @@ public class NodeSyncCoordinatorTest {
                 new String(Files.readAllBytes(storeFile.toPath()), StandardCharsets.UTF_8)
                         .contains(marker));
 
+        // M-3：非文本字段变化（priority 50→60）同样必须落盘并通知，覆盖 feedCardEquals 数值字段。
+        Files.write(storeFile.toPath(), marker.getBytes(StandardCharsets.UTF_8),
+                StandardOpenOption.APPEND);
+        String priorityFrame = cardFrame("card_upsert", "weather:dup", "weather",
+                "public_lockscreen", "更新后的天气", "12°C", 60, 1);
+        final long hbAfterPriority = LAPTOP_UTC + 2_500L;
+        assertTrue(laptopServer.sendEncryptedToNode("node_b", priorityFrame));
+        assertTrue(laptopServer.sendEncryptedToNode("node_b",
+                "{\"type\":\"heartbeat\",\"server_utc_ms\":" + hbAfterPriority + "}"));
+        assertTrue("非文本字段（priority）变化应落盘并通知", waitUntil(() -> {
+            AssistantFeedCard updated = findCard(storeB.listFeedCards(), "weather:dup");
+            return notifications.size() == 3 && updated != null && updated.priority == 60
+                    && anchorB.currentDisplayUtcMs() == hbAfterPriority;
+        }, 5000));
+        assertFalse("priority 变化必须重写存储文件（哨兵消失）",
+                new String(Files.readAllBytes(storeFile.toPath()), StandardCharsets.UTF_8)
+                        .contains(marker));
+
         // 缓存已满 64 张：新 cardId 被丢弃 → 不落盘也不通知。
         List<AssistantFeedCard> full = new ArrayList<>();
         for (int i = 0; i < AssistantLocalStore.MAX_FEED_CARDS; i++) {
@@ -1308,7 +1326,7 @@ public class NodeSyncCoordinatorTest {
                 waitUntil(() -> anchorB.currentDisplayUtcMs() == hbAfterFull, 5000));
         Thread.sleep(100L);
         assertNull("缓存满时新 cardId 被丢弃", findCard(storeB.listFeedCards(), "weather:overflow"));
-        assertEquals("缓存满丢弃不得通知监听器", 2, notifications.size());
+        assertEquals("缓存满丢弃不得通知监听器", 3, notifications.size());
         assertTrue("缓存满丢弃不得落盘（哨兵保留）",
                 new String(Files.readAllBytes(storeFile.toPath()), StandardCharsets.UTF_8)
                         .contains(marker));

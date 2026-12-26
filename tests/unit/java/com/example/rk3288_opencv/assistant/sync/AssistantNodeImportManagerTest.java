@@ -778,9 +778,19 @@ public class AssistantNodeImportManagerTest {
         String persist = methodBody(home, "private void persistStore()");
         assertTrue("Home 必须存在 persistStore()", persist.length() > 0);
         assertTrue("persistStore 必须含 storeLoaded 早退", persist.contains("if (!storeLoaded)"));
+        int earlyGuard = persist.indexOf("if (!storeLoaded)");
+        int saveAt = persist.indexOf("store.save()");
+        int earlyReturn = persist.indexOf("return;", earlyGuard);
         assertTrue("storeLoaded 早退必须位于 store.save() 之前",
-                persist.indexOf("if (!storeLoaded)") >= 0
-                        && persist.indexOf("if (!storeLoaded)") < persist.indexOf("store.save()"));
+                earlyGuard >= 0 && saveAt > earlyGuard);
+        assertTrue("storeLoaded 早退块内必须 return; 且位于 store.save() 之前",
+                earlyReturn > earlyGuard && earlyReturn < saveAt);
+        int logAt = persist.indexOf("Log.w(", earlyGuard);
+        assertTrue("storeLoaded 早退前必须记录通用日志",
+                logAt > earlyGuard && logAt < earlyReturn);
+        int toastAt = persist.indexOf("R.string.assistant_todo_save_failed", earlyGuard);
+        assertTrue("storeLoaded 早退前必须提示保存失败",
+                toastAt > earlyGuard && toastAt < earlyReturn);
         assertFalse("Lock 不得新增本地 store.save() 覆盖路径", lock.contains("store.save()"));
         assertFalse(lock.contains("buildUnlockedCards"));
         assertFalse(lock.contains("listTodos("));

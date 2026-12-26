@@ -210,8 +210,10 @@ public final class AssistantFaceRecognitionBridge {
             // 同一主线程队列保持投递顺序，后投递的 stop 排在 start 之后执行即最终停采。
             // R-3：主线程 FIFO 之外，若出现 native 先 post stop、main 后 post start 的交错
             // （队列顺序 stop→start），真正兜底是桥 startWindow 在 cameraDriver.start() 返回后
-            // 的 startedToken 复核触发的第二次 stop（最终队列 stop→start→stop）；当前
-            // startWindow 仅由主线程调用，多线程并发 startWindow 的理论停错窗口不可达。
+            // 的 startedToken 复核触发的第二次 stop（最终队列 stop→start→stop）。该复核兜底的是
+            // 跨线程到达的解锁/取消/超时（原生结果与 cancel 可来自其他线程）；并发调用
+            // startWindow 本身不在保护范围——生产上各调用方串行调用：锁屏页由主线程点击调用，
+            // 控制器适配器在单线程 presenceExecutor 后台线程调用。
             // 注意：CameraForegroundService.start/stop 内部吞掉 Throwable 并记日志，
             // 生产路径下桥的 REJECT_CAMERA_FAILED 分支通常不可达（单测注入异常驱动覆盖）。
             mainHandler.post(() -> CameraForegroundService.start(appContext));
@@ -273,9 +275,12 @@ public final class AssistantFaceRecognitionBridge {
      * 开启人脸识别窗口：仅可用且未退避时启动相机并调度超时；重复点击不叠相机。
      * 任何拒绝都通过 {@link Callback#onWindowRejected(String)} 通知，绝不启动相机。
      *
-     * <p>线程/调用方前提（R-3）：本方法按单调用方设计，生产路径仅由主线程调用（锁屏页点击 /
-     * 控制器适配器）。{@code windowToken}/{@code startedToken} 复核兜底的是 start 期间同线程的
-     * 解锁/取消/超时/新窗口替换；多线程并发调用 startWindow 的理论停错窗口不在保护范围内。
+     * <p>线程/调用方前提（R-3）：本方法按「单调用方串行调用」设计，不保护同一桥实例上的
+     * 并发 startWindow。生产路径中锁屏页在主线程点击调用；{@code AssistantLockController}
+     * 适配器在单线程 presenceExecutor 后台线程调用（生产默认 {@code assistant-presence-check}）。
+     * {@code windowToken}/{@code startedToken} 复核兜底的是 start 进行期间跨线程到达的解锁/
+     * 取消/超时/新窗口替换（原生结果与 {@code cancel()} 可在任意线程触发）；多线程并发调用
+     * startWindow 的理论停错窗口不在保护范围内。
      */
     public void startWindow(long durationMs, Callback cb) {
         if (!isAvailable()) {
