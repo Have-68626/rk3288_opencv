@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.util.Log;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -27,29 +28,27 @@ import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
 import com.example.rk3288_opencv.assistant.lock.AssistantExitKioskReceiver;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockController;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockStateMachine;
-import com.example.rk3288_opencv.assistant.lock.FaceUnlockGate;
 import com.example.rk3288_opencv.assistant.lock.KioskLockController;
 import com.example.rk3288_opencv.assistant.lock.OfflinePinVerifier;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * 1920×1080 横屏锁定态界面（A4-3）：左栏公开时间/锚点/节假日/天气，右栏传统黄历摘要，
- * 底栏人脸识别窗口入口与常规/保底 PIN；零私人待办展示。
+ * 1920×1080 横屏锁定态界面（A4-3，Theme.VfAssistant）：左栏公开时间/锚点/节假日/天气，
+ * 右栏传统黄历摘要，底栏 PIN 解锁（常规/保底）。`btn_face_unlock` 因 2A 人脸识别回调未接线
+ * 而禁用并显示「人脸解锁（待接入）」；{@link AssistantUiPresenter#LOCK_FACE_HINT} 保留为未来
+ * 接线时的 10s 窗口目标文案。零私人待办展示。
  */
 public class AssistantLockActivity extends AppCompatActivity {
 
     private static final String TAG = "AssistantLockUI";
     private static final String PREFS_RUNTIME = "assistant_runtime";
     private static final String KEY_ANCHOR_UTC_MS = "anchor_utc_ms";
-    private static final String KEY_AUTHORIZED_USER_IDS = "authorized_user_ids";
     private static final String KEY_NODE_PRICE_PREFIX = "pin_";
     private static final String KEY_PIN_VERIFIER_STATE = "pin_verifier_state";
 
@@ -60,7 +59,6 @@ public class AssistantLockActivity extends AppCompatActivity {
     private FeedCardViewModel feed;
     private AssistantUiPresenter presenter;
     private AssistantLockController controller;
-    private FaceUnlockGate faceGate;
     private OfflinePinVerifier pinVerifier;
     private long lockScreenToken;
     private boolean resumed;
@@ -123,17 +121,6 @@ public class AssistantLockActivity extends AppCompatActivity {
         controller.startLocked();
         presenter = new AssistantUiPresenter(feed, anchor, controller.getStateMachine());
 
-        Set<String> authorized = new HashSet<String>();
-        String rawIds = runtimePrefs.getString(KEY_AUTHORIZED_USER_IDS, "");
-        if (rawIds != null && !rawIds.trim().isEmpty()) {
-            for (String id : rawIds.split(",")) {
-                String v = id.trim();
-                if (!v.isEmpty()) {
-                    authorized.add(v);
-                }
-            }
-        }
-        faceGate = new FaceUnlockGate(clock, authorized, FaceUnlockGate.DEFAULT_STRICT_THRESHOLD);
         pinVerifier = new OfflinePinVerifier(clock,
                 loadEnvelope(runtimePrefs, "regular", false),
                 loadEnvelope(runtimePrefs, "emergency", true),
@@ -172,12 +159,10 @@ public class AssistantLockActivity extends AppCompatActivity {
 
         Button faceButton = findViewById(R.id.btn_face_unlock);
         if (faceButton != null) {
-            faceButton.setOnClickListener(v -> {
-                boolean opened = faceGate.openRecognitionWindow();
-                Toast.makeText(this,
-                        opened ? "已开启 10 秒人脸识别窗口" : "识别退避中，请稍后或使用 PIN",
-                        Toast.LENGTH_SHORT).show();
-            });
+            // W3-4（E-01）：2A 人脸识别回调尚未接线，按钮禁用并显示「人脸解锁（待接入）」，
+            // 不得启动虚假人脸流程或用 Toast 误导为可用。
+            faceButton.setEnabled(false);
+            faceButton.setText(R.string.assistant_face_unlock_disabled);
         }
         final EditText pinInput = findViewById(R.id.et_pin);
         regularPinButton = findViewById(R.id.btn_pin_regular);
@@ -279,7 +264,8 @@ public class AssistantLockActivity extends AppCompatActivity {
                         verifyingPin = false;
                         if (regularButton != null) regularButton.setEnabled(true);
                         if (emergencyButton != null) emergencyButton.setEnabled(true);
-                        Toast.makeText(AssistantLockActivity.this, "PIN 校验失败",
+                        Toast.makeText(AssistantLockActivity.this,
+                                R.string.assistant_pin_verify_failed,
                                 Toast.LENGTH_SHORT).show();
                     });
                     return;
@@ -299,9 +285,10 @@ public class AssistantLockActivity extends AppCompatActivity {
                     } else {
                         Toast.makeText(AssistantLockActivity.this,
                                 verified.backoffActive
-                                        ? (emergency ? "保底 PIN 退避中，请稍后再试"
-                                                : "常规 PIN 退避中，请稍后再试")
-                                        : (emergency ? "保底 PIN 错误" : "常规 PIN 错误"),
+                                        ? (emergency ? R.string.assistant_pin_emergency_backoff
+                                                : R.string.assistant_pin_regular_backoff)
+                                        : (emergency ? R.string.assistant_pin_emergency_wrong
+                                                : R.string.assistant_pin_regular_wrong),
                                 Toast.LENGTH_SHORT).show();
                         render();
                     }
@@ -380,27 +367,62 @@ public class AssistantLockActivity extends AppCompatActivity {
 
     private void render() {
         AssistantUiPresenter.LockUiState state = presenter.buildLockUiState();
+        boolean uncalibrated = !state.waitBannerText.isEmpty();
         setText(R.id.tv_lock_time, state.timeText);
-        setText(R.id.tv_lock_date, state.dateText);
-        setText(R.id.tv_lock_clock_source, state.clockSourceText);
+        // 未校准时只展示一条统一主提示「时间待校准 · 黄历暂停翻日」：
+        // 日期/时钟来源/黄历摘要/黄历详情全部隐藏置空，避免四处重复提示。
         TextView waitBanner = findViewById(R.id.tv_wait_banner);
         if (waitBanner != null) {
-            waitBanner.setText(state.waitBannerText);
-            waitBanner.setVisibility(state.waitBannerText.isEmpty() ? TextView.GONE : TextView.VISIBLE);
+            if (uncalibrated) {
+                waitBanner.setText(R.string.assistant_wait_banner);
+                waitBanner.setVisibility(TextView.VISIBLE);
+            } else {
+                waitBanner.setText("");
+                waitBanner.setVisibility(TextView.GONE);
+            }
         }
-        setText(R.id.tv_lock_holiday, state.holidayText.isEmpty() ? "节假日信息待同步" : state.holidayText);
-        setText(R.id.tv_lock_weather, state.weatherText.isEmpty() ? "天气信息待同步" : state.weatherText);
-        setText(R.id.tv_lock_almanac_summary, state.almanacSummary);
+        setText(R.id.tv_lock_date, uncalibrated ? "" : state.dateText);
+        setVisibility(R.id.tv_lock_date, uncalibrated ? View.GONE : View.VISIBLE);
+        setText(R.id.tv_lock_clock_source,
+                uncalibrated ? "" : clockSourceText(state.clockSourceKind));
+        setVisibility(R.id.tv_lock_clock_source, uncalibrated ? View.GONE : View.VISIBLE);
+        setText(R.id.tv_lock_holiday, state.holidayText.isEmpty()
+                ? getString(R.string.assistant_holiday_empty) : state.holidayText);
+        setText(R.id.tv_lock_weather, state.weatherText.isEmpty()
+                ? getString(R.string.assistant_weather_empty) : state.weatherText);
+        setText(R.id.tv_lock_almanac_summary, uncalibrated ? "" : state.almanacSummary);
+        setVisibility(R.id.tv_lock_almanac_summary, uncalibrated ? View.GONE : View.VISIBLE);
         TraditionalAlmanacSnapshot snap = state.almanac;
         StringBuilder extra = new StringBuilder();
-        if (snap != null && !snap.calibrationRequired) {
-            extra.append("干支: ").append(snap.ganZhiYear).append(" ").append(snap.ganZhiDay).append('\n');
-            extra.append("宜: ").append(join(snap.recommends)).append('\n');
-            extra.append("忌: ").append(join(snap.avoids)).append('\n');
-            extra.append("冲煞: ").append(snap.chongSha).append('\n');
-            extra.append("值星: ").append(snap.dutyStar).append(" · 胎神: ").append(snap.fetalGod);
+        if (!uncalibrated && snap != null && !snap.calibrationRequired) {
+            extra.append(getString(R.string.assistant_almanac_extra_ganzhi,
+                    snap.ganZhiYear, snap.ganZhiDay)).append('\n');
+            extra.append(getString(R.string.assistant_almanac_extra_yi, join(snap.recommends))).append('\n');
+            extra.append(getString(R.string.assistant_almanac_extra_ji, join(snap.avoids))).append('\n');
+            extra.append(getString(R.string.assistant_almanac_extra_chongsha, snap.chongSha)).append('\n');
+            extra.append(getString(R.string.assistant_almanac_extra_duty,
+                    snap.dutyStar, snap.fetalGod));
         }
         setText(R.id.tv_lock_almanac_extra, extra.toString());
+        setVisibility(R.id.tv_lock_almanac_extra, extra.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private void setVisibility(int id, int visibility) {
+        View v = findViewById(id);
+        if (v != null) {
+            v.setVisibility(visibility);
+        }
+    }
+
+    private String clockSourceText(int sourceKind) {
+        switch (sourceKind) {
+            case AssistantUiPresenter.CLOCK_SOURCE_LAPTOP:
+                return getString(R.string.assistant_clock_source_laptop);
+            case AssistantUiPresenter.CLOCK_SOURCE_PEER:
+                return getString(R.string.assistant_clock_source_peer);
+            default:
+                return "";
+        }
     }
 
     private static String join(java.util.List<String> items) {

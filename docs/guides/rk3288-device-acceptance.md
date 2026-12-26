@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-21
+as_of=2026-12-26
 -->
 
 # RK3288 Android 设备验收清单（人工执行）
@@ -279,3 +279,24 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 - **已完成代码修复**：`et_pin` 改为 `textPassword|textNoSuggestions`、`maxLength=64`、`maxLines=1`、`imeOptions=actionDone|flagNoExtractUi`（不锁大写、不触发全屏 ExtractUI），PIN 校验移入后台单线程执行并防连点/处理提交被拒后的擦除与按钮恢复；`AssistantLockActivity` 存活期间通过 `ContextCompat.registerReceiver(..., ContextCompat.RECEIVER_EXPORTED)` 动态注册 `AssistantExitKioskReceiver`，校验逃生标记与锁定态后经 `exitToLauncher()` 释放 Lock Task 并回系统 Launcher，`AndroidManifest.xml` 不暴露静态导出接收器。
 - **本机自动化证据**：`./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 构建成功，Android 单测 475/475 通过（新增 `AssistantExitKioskReceiverTest` 6/6），Lint 无新增 `ExportedReceiver` 告警；`node --test tests/scripts/android-boundary-contract.test.js tests/scripts/security-policy-audit.test.js` 12/12 通过；`python -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"` 4/4 通过。
 - **待真机复测**：需在两台 RK3288 上按实施计划 Task A-Fix-4 验证保底 PIN（含大写字母与 `-`）、常规 PIN（含数字与小写字母）、无标记广播门禁、运行时逃生回 Launcher 且无障碍不回拉、非锁定态加标记门禁与清理防变砖，再回填 §7.1 对应两行与单次 PBKDF2 耗时。
+
+### 7.4 桌面助手 `Theme.VfAssistant` 双态新 UI 逐屏截图检查表（待真机验收，归属 Wave 4 Task W4-4）
+
+> 状态：**待真机验收（归属 Wave 4 Task W4-4）**。本节只登记检查项与判据，不修改上文既有实测记录；真机执行后须在每项回填截图文件名、设备与日期。每屏要求 1920×1080 横屏截图，并在明暗两种环境光下确认对比度。
+
+| 屏 | 状态 | 检查项 | 判据 | 截图/结果 |
+|---|---|---|---|---|
+| 锁定态 | 未校准（无时钟锚点） | 统一主提示唯一性 | 仅 `tv_wait_banner` 展示一条「时间待校准 · 黄历暂停翻日」；日期、时钟来源、黄历摘要与黄历详情隐藏或置空，不出现多处「时间待校准」 | 待真机截图 |
+| 锁定态 | 未校准（无时钟锚点） | 天气/节假日空态 | 统一空态文案卡片（「天气信息待同步」「节假日信息待同步」），无空白占位或异常 | 待真机截图 |
+| 锁定态 | 未校准（无时钟锚点） | 解锁面板禁用态 | `btn_face_unlock` 禁用且显示「人脸解锁（待接入）」，点击无虚假人脸流程或误导提示；`btn_pin_regular`、`btn_pin_emergency` 可点击 | 待真机截图 |
+| 锁定态 | 未校准（无时钟锚点） | PIN 输入契约 | `et_pin` 为密文单行（`textPassword\|textNoSuggestions`），不触发全屏 ExtractUI，可输入含大写字母与 `-` 的 PIN，最大 64 字符 | 待真机截图 |
+| 锁定态 | 已校准 | 卡片布局与明暗对比 | 左栏时间/状态卡 + 天气/节假日卡、右栏今日黄历卡；时间为大字号，文字与背景在明亮/昏暗环境光下均可读，卡片间距与 32dp 外边距一致 | 待真机截图 |
+| 锁定态 | 已校准 | 黄历与刷新 | 黄历摘要/干支/宜忌/冲煞/值星/胎神正常显示；跨日后黄历翻日 | 待真机截图 |
+| 解锁态 | 已校准 | 左栏卡片流去重 | 天气与节假日只在概览 brief 区出现一次，扩展卡片区不重复出现天气/节假日/黄历 | 待真机截图 |
+| 解锁态 | 已校准 | 右栏待办操作 | 每行可见「编辑」与「删除」按钮及复选框；冲突副本显示独立徽标；底部新增行 `et_new_todo` + `btn_add_todo` 可用；空态文案正常 | 待真机截图 |
+| 解锁态 | 已校准 | 1 秒 ticker 稳定性 | 无操作停留 60 秒：时间/日期每秒更新；待办列表不整表重建或闪烁；黄历摘要仅跨分钟时刷新 | 待真机截图/录屏 |
+| 解锁态 | 已校准 | 底栏主次分区 | 「一键锁屏」为主按钮醒目且高度不小于 64dp；「切后台/原桌面」「投屏 spacedesk」「视觉设置」「同步详情」为次按钮 | 待真机截图 |
+| 解锁态 | 已校准 | 同步状态可见徽标 | 底栏可见同步状态徽标；点击「同步详情」弹出对话框显示状态与最近同步间隔，不仅依赖 Toast | 待真机截图 |
+| 解锁态 | 已校准 | 切后台回原桌面 | 点击「切后台/原桌面」经显式 `Intent.ACTION_MAIN + CATEGORY_HOME` 回到系统 Launcher；无 HOME handler 时可兜底切后台 | 待真机截图/adb 前台记录 |
+| 双态切换 | 已校准 | 解锁与回锁 | 常规/保底 PIN 解锁进入解锁态；一键锁屏或超时回锁后回到锁定态，无私人待办残留 | 待真机截图 |
+| 双态 | 明暗环境光 | 对比度回归 | 在明亮与昏暗环境光下逐屏检查正文、次要文字、禁用态文字与卡片表面均可读，无低对比文字 | 待真机截图 |

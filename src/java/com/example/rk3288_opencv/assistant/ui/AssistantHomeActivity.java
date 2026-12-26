@@ -6,6 +6,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -16,6 +18,7 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import com.example.rk3288_opencv.CameraForegroundService;
 import com.example.rk3288_opencv.MainActivity;
@@ -25,7 +28,6 @@ import com.example.rk3288_opencv.assistant.AssistantTodoItem;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
-import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockAccessibilityService;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockController;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockState;
@@ -37,8 +39,13 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * 1920×1080 横屏解锁态界面（A4-3）：左栏基础卡片 + 完整黄历展开弹窗，右栏待办增删改勾与
- * [冲突副本] 标签 + 扩展卡片区，底栏一键锁屏/切后台/投屏 spacedesk/同步状态/视觉设置。
+ * 1920×1080 横屏解锁态界面（Theme.VfAssistant）：左栏卡片流（时间/概览/黄历/扩展卡片，
+ * A-12 去重后天气/节假日只入概览）+ 完整黄历展开弹窗，右栏待办增删改勾（可见编辑/删除按钮
+ * + [冲突副本] 徽标）+ 底部新增行，底栏主次分区（一键锁屏为主按钮；切后台/原桌面走显式
+ * HOME Intent，兜底 moveTaskToBack）与可见同步状态徽标/详情。
+ *
+ * <p>W3-4（A-12b）：每秒 ticker 只刷新时钟文本并按分钟 key 检查黄历；待办子视图仅在行签名
+ * 变化时重建；黄历摘要仅在分钟/日期/校准状态变化时重算。</p>
  */
 public class AssistantHomeActivity extends AppCompatActivity {
 
@@ -56,6 +63,9 @@ public class AssistantHomeActivity extends AppCompatActivity {
     private AssistantLockController controller;
     private NodeSyncCoordinator syncCoordinator;
     private boolean resumed;
+    private boolean renderedOnce;
+    private String lastTodoSignature;
+    private String lastAlmanacKey;
 
     // 仅负责本 Activity 的界面刷新；自动回锁与锁屏拉起统一由进程级控制器完成。
     private final Runnable ticker = new Runnable() {
@@ -65,12 +75,23 @@ public class AssistantHomeActivity extends AppCompatActivity {
                 finish();
                 return;
             }
-            render();
+            onTickRender();
             if (resumed) {
                 handler.postDelayed(this, 1000L);
             }
         }
     };
+
+    /**
+     * 每秒 ticker 的轻量渲染：刷新时钟文本，仅在黄历渲染 key（分钟/日期/校准状态）变化时
+     * 重算黄历摘要，并按待办行签名差分决定是否重建待办子视图（A-12b）。签名取自本地存储的
+     * 轻量投影（不构建卡片堆、不重算黄历），外部同步写入新待办后最多 1 秒内可感知。
+     */
+    private void onTickRender() {
+        renderClock();
+        renderAlmanac(false);
+        renderTodos();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -144,6 +165,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
 
     public void setSyncCoordinator(NodeSyncCoordinator coordinator) {
         this.syncCoordinator = coordinator;
+        renderSyncStatus();
     }
 
     @Override
@@ -167,12 +189,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
         }
         Button backgroundButton = findViewById(R.id.btn_background);
         if (backgroundButton != null) {
-            backgroundButton.setOnClickListener(v -> {
-                if (controller != null) {
-                    controller.onAppMovedToBackground();
-                }
-                moveTaskToBack(true);
-            });
+            backgroundButton.setOnClickListener(v -> goHomeOrBackground());
         }
         Button mirrorButton = findViewById(R.id.btn_mirror_spacedesk);
         if (mirrorButton != null) {
@@ -199,29 +216,71 @@ public class AssistantHomeActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 切后台/原桌面：主路径使用显式 {@code Intent.ACTION_MAIN + CATEGORY_HOME}；
+     * 找不到 HOME handler 时兜底 {@code moveTaskToBack(true)}。
+     */
+    private void goHomeOrBackground() {
+        if (controller != null) {
+            controller.onAppMovedToBackground();
+        }
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(home);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "goHomeOrBackground: 启动原桌面失败，退回切后台: " + e.getMessage());
+            Toast.makeText(this, R.string.assistant_home_intent_failed, Toast.LENGTH_SHORT).show();
+            moveTaskToBack(true);
+        }
+    }
+
     private void openSpacedesk() {
         Intent launch = getPackageManager().getLaunchIntentForPackage("ph.spacedesk.beta");
         if (launch == null) {
-            Toast.makeText(this, "未找到 spacedesk 投屏应用", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.assistant_spacedesk_missing, Toast.LENGTH_SHORT).show();
             return;
         }
         try {
             startActivity(launch);
         } catch (RuntimeException e) {
             Log.w(TAG, "openSpacedesk: " + e.getMessage());
-            Toast.makeText(this, "打开 spacedesk 失败", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.assistant_spacedesk_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void showSyncStatus() {
-        String status;
+    private String syncBadgeText() {
         if (syncCoordinator == null) {
-            status = "同步状态：本地离线可用";
-        } else {
-            status = "同步状态：" + syncCoordinator.getSyncState()
-                    + "（最近同步间隔 " + syncCoordinator.getLastSyncElapsedMs() + " ms）";
+            return getString(R.string.assistant_sync_local_only);
         }
-        Toast.makeText(this, status, Toast.LENGTH_SHORT).show();
+        return getString(R.string.assistant_sync_state_format, syncCoordinator.getSyncState());
+    }
+
+    private String syncDetailText() {
+        if (syncCoordinator == null) {
+            return getString(R.string.assistant_sync_detail_local);
+        }
+        return getString(R.string.assistant_sync_detail_format,
+                syncCoordinator.getSyncState(), syncCoordinator.getLastSyncElapsedMs());
+    }
+
+    private void renderSyncStatus() {
+        if (presenter == null) {
+            return;
+        }
+        setText(R.id.tv_sync_status, syncBadgeText());
+    }
+
+    /** 同步状态：底栏始终可见徽标（tv_sync_status），点击弹出详情对话框。 */
+    private void showSyncStatus() {
+        String detail = syncDetailText();
+        setText(R.id.tv_sync_status, syncBadgeText());
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.assistant_sync_status_title)
+                .setMessage(detail)
+                .setPositiveButton(R.string.assistant_dialog_ok, null)
+                .show();
     }
 
     private String localNodeId() {
@@ -237,7 +296,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
             store.save();
         } catch (IOException e) {
             Log.w(TAG, "persist: 保存本地待办失败: " + e.getMessage());
-            Toast.makeText(this, "保存待办失败", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.assistant_todo_save_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -294,9 +353,9 @@ public class AssistantHomeActivity extends AppCompatActivity {
         final EditText input = new EditText(this);
         input.setText(row.title);
         new AlertDialog.Builder(this)
-                .setTitle("编辑待办")
+                .setTitle(R.string.assistant_todo_edit_title)
                 .setView(input)
-                .setPositiveButton("保存", (dialog, which) -> {
+                .setPositiveButton(R.string.assistant_dialog_save, (dialog, which) -> {
                     AssistantTodoItem item = store.getTodo(row.todoId);
                     if (item == null) {
                         return;
@@ -313,7 +372,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
                     }
                     render();
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(R.string.assistant_dialog_cancel, null)
                 .show();
     }
 
@@ -340,101 +399,162 @@ public class AssistantHomeActivity extends AppCompatActivity {
         dialog.show();
     }
 
+    /** 全量渲染（创建/恢复/待办变更时经签名差分刷新各区域）。 */
     private void render() {
-        AssistantUiPresenter.HomeUiState state = presenter.buildHomeUiState();
-        setText(R.id.tv_home_time, state.timeText);
-        setText(R.id.tv_home_date, state.dateText);
-        setText(R.id.tv_home_clock_source, state.clockSourceText);
-
-        StringBuilder brief = new StringBuilder();
-        StringBuilder extensions = new StringBuilder();
-        for (FeedCardViewModel.ViewCard c : state.extensionCards) {
-            if ("almanac".equals(c.cardType)) {
-                continue;
-            }
-            String line = c.title + ": " + c.summary;
-            if (c.freshnessText != null && !c.freshnessText.isEmpty()) {
-                line = line + "（" + c.freshnessText + "）";
-            }
-            if ("weather".equals(c.cardType) || "holiday".equals(c.cardType)) {
-                if (brief.length() > 0) brief.append('\n');
-                brief.append(line);
-            }
-            if (extensions.length() > 0) extensions.append('\n');
-            extensions.append(line);
-        }
-        setText(R.id.tv_home_feed_brief, brief.length() == 0 ? "暂无公开卡片信息" : brief.toString());
-        setText(R.id.tv_home_extension_cards, extensions.length() == 0 ? "暂无扩展卡片" : extensions.toString());
-
-        TraditionalAlmanacSnapshot snap = presenter.currentAlmanac();
-        if (snap == null || snap.calibrationRequired) {
-            setText(R.id.tv_home_almanac_summary, AssistantUiPresenter.ALMANAC_PAUSED_TEXT);
-        } else {
-            setText(R.id.tv_home_almanac_summary,
-                    snap.lunarDate + " · " + snap.ganZhiDay + "日\n宜: " + join(snap.recommends)
-                            + "\n忌: " + join(snap.avoids) + "\n冲煞: " + snap.chongSha
-                            + " · 值星: " + snap.dutyStar + " · 胎神: " + snap.fetalGod);
-        }
-        renderTodos(state.todos);
+        renderClock();
+        renderFeedCards();
+        renderAlmanac(true);
+        renderTodos();
+        renderSyncStatus();
+        renderedOnce = true;
     }
 
-    private void renderTodos(List<AssistantUiPresenter.TodoRow> rows) {
+    private void renderClock() {
+        AssistantUiPresenter.ClockState clockState = presenter.buildClockState();
+        setText(R.id.tv_home_time, clockState.timeText);
+        if (!clockState.calibrated) {
+            // 解锁态未校准：仅由黄历摘要卡展示唯一一条统一主提示，日期/时钟来源隐藏置空。
+            setText(R.id.tv_home_date, "");
+            setVisibility(R.id.tv_home_date, View.GONE);
+            setText(R.id.tv_home_clock_source, "");
+            setVisibility(R.id.tv_home_clock_source, View.GONE);
+        } else {
+            setText(R.id.tv_home_date, clockState.dateText);
+            setVisibility(R.id.tv_home_date, View.VISIBLE);
+            setText(R.id.tv_home_clock_source, clockSourceText(clockState.clockSourceKind));
+            setVisibility(R.id.tv_home_clock_source, View.VISIBLE);
+        }
+    }
+
+    private void renderFeedCards() {
+        AssistantUiPresenter.HomeCardProjection projection = presenter.buildHomeCardProjection();
+        String brief = joinLines(projection.briefLines);
+        setText(R.id.tv_home_feed_brief, brief.isEmpty()
+                ? getString(R.string.assistant_feed_brief_empty) : brief);
+        StringBuilder extensions = new StringBuilder();
+        for (FeedCardViewModel.ViewCard c : projection.extensionCards) {
+            if (extensions.length() > 0) {
+                extensions.append('\n');
+            }
+            extensions.append(AssistantUiPresenter.formatCardLine(c));
+        }
+        setText(R.id.tv_home_extension_cards, extensions.length() == 0
+                ? getString(R.string.assistant_extension_empty) : extensions.toString());
+    }
+
+    /**
+     * 黄历摘要按渲染 key 缓存（A-12b）：同一分钟内 ticker 重复调用直接返回；跨分钟/跨日或
+     * 校准状态变化时才重算。
+     */
+    private void renderAlmanac(boolean force) {
+        String key = presenter.currentAlmanacRenderKey();
+        if (!force && key.equals(lastAlmanacKey)) {
+            return;
+        }
+        lastAlmanacKey = key;
+        setText(R.id.tv_home_almanac_summary, presenter.buildHomeAlmanacSummary());
+    }
+
+    /**
+     * 待办区按行签名差分渲染（A-12b）：签名相同则不动子视图（每秒 ticker/恢复/刷新均走此路径）；
+     * 仅在签名变化时 removeAllViews 并重建，避免整表闪烁与重复重建。数据直接取自本地存储的
+     * 轻量投影（{@link AssistantUiPresenter#todoRowsFromItems}），不构建卡片堆、不重算黄历。
+     */
+    private void renderTodos() {
+        List<AssistantUiPresenter.TodoRow> rows =
+                AssistantUiPresenter.todoRowsFromItems(store.listTodos(false));
+        String signature = AssistantUiPresenter.todoSignature(rows);
+        if (signature.equals(lastTodoSignature)) {
+            return;
+        }
         LinearLayout container = findViewById(R.id.ll_todo_list);
         if (container == null) {
             return;
         }
+        lastTodoSignature = signature;
         container.removeAllViews();
         if (rows == null || rows.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("暂无待办，可在下方新增");
-            empty.setTextColor(0xFF888888);
+            empty.setText(R.string.assistant_todo_empty);
+            empty.setTextColor(ContextCompat.getColor(this, R.color.vf_color_text_secondary));
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    getResources().getDimension(R.dimen.assistant_text_body_sm));
             container.addView(empty);
             return;
         }
         for (final AssistantUiPresenter.TodoRow row : rows) {
-            LinearLayout line = new LinearLayout(this);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setPadding(0, 6, 0, 6);
-
-            CheckBox check = new CheckBox(this);
-            check.setChecked(row.completed);
-            check.setOnCheckedChangeListener((buttonView, isChecked) -> setTodoCompleted(row.todoId, isChecked));
-            line.addView(check);
-
-            TextView title = new TextView(this);
-            title.setText(row.title);
-            title.setTextColor(0xFFFFFFFF);
-            title.setTextSize(18);
-            title.setOnLongClickListener(v -> {
-                editTodo(row);
-                return true;
-            });
-            line.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-            if (row.conflictCopy && !row.badgeText.isEmpty()) {
-                TextView badge = new TextView(this);
-                badge.setText(row.badgeText);
-                badge.setTextColor(0xFFFFDDDD);
-                badge.setBackgroundColor(0xFF8B0000);
-                badge.setPadding(8, 2, 8, 2);
-                line.addView(badge);
-            }
-
-            Button delete = new Button(this);
-            delete.setText("删除");
-            delete.setOnClickListener(v -> deleteTodo(row.todoId));
-            line.addView(delete);
-
-            container.addView(line);
+            container.addView(buildTodoRowView(row));
         }
     }
 
-    private static String join(List<String> items) {
+    private View buildTodoRowView(final AssistantUiPresenter.TodoRow row) {
+        int gap = getResources().getDimensionPixelSize(R.dimen.assistant_gap_sm);
+        int gapXs = getResources().getDimensionPixelSize(R.dimen.assistant_gap_xs);
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(0, gapXs, 0, gapXs);
+
+        CheckBox check = new CheckBox(this);
+        check.setChecked(row.completed);
+        check.setContentDescription(getString(R.string.assistant_todo_check_a11y, row.title));
+        check.setOnCheckedChangeListener((buttonView, isChecked) -> setTodoCompleted(row.todoId, isChecked));
+        line.addView(check);
+
+        TextView title = new TextView(this);
+        title.setText(row.title);
+        title.setTextColor(ContextCompat.getColor(this, R.color.vf_color_text_primary));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.assistant_text_body_sm));
+        title.setPadding(gapXs, 0, gapXs, 0);
+        line.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (row.conflictCopy && !row.badgeText.isEmpty()) {
+            int hPad = getResources().getDimensionPixelSize(R.dimen.assistant_badge_padding_h);
+            int vPad = getResources().getDimensionPixelSize(R.dimen.assistant_badge_padding_v);
+            TextView badge = new TextView(this);
+            badge.setText(row.badgeText);
+            badge.setTextColor(ContextCompat.getColor(this, R.color.vf_color_badge_conflict_text));
+            badge.setBackgroundColor(ContextCompat.getColor(this, R.color.vf_color_badge_conflict_bg));
+            badge.setPadding(hPad, vPad, hPad, vPad);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    getResources().getDimension(R.dimen.assistant_text_badge));
+            line.addView(badge);
+        }
+
+        Button edit = newRowButton(R.style.Widget_VfAssistant_Button_Secondary,
+                R.string.assistant_todo_edit);
+        edit.setContentDescription(getString(R.string.assistant_todo_edit_a11y, row.title));
+        edit.setOnClickListener(v -> editTodo(row));
+        line.addView(edit);
+
+        Button delete = newRowButton(R.style.Widget_VfAssistant_Button_Danger,
+                R.string.assistant_todo_delete);
+        delete.setContentDescription(getString(R.string.assistant_todo_delete_a11y, row.title));
+        delete.setOnClickListener(v -> deleteTodo(row.todoId));
+        line.addView(delete);
+        return line;
+    }
+
+    private Button newRowButton(int styleRes, int textRes) {
+        Button button = new Button(this, null, 0, styleRes);
+        button.setText(textRes);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                getResources().getDimensionPixelSize(R.dimen.assistant_button_height));
+        lp.setMarginStart(getResources().getDimensionPixelSize(R.dimen.assistant_gap_sm));
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    private static String joinLines(List<String> lines) {
         StringBuilder sb = new StringBuilder();
-        if (items != null) {
-            for (int i = 0; i < items.size(); i++) {
-                if (i > 0) sb.append('、');
-                sb.append(items.get(i));
+        if (lines != null) {
+            for (String line : lines) {
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append(line);
             }
         }
         return sb.toString();
@@ -444,6 +564,24 @@ public class AssistantHomeActivity extends AppCompatActivity {
         TextView tv = findViewById(id);
         if (tv != null) {
             tv.setText(text == null ? "" : text);
+        }
+    }
+
+    private void setVisibility(int id, int visibility) {
+        View v = findViewById(id);
+        if (v != null) {
+            v.setVisibility(visibility);
+        }
+    }
+
+    private String clockSourceText(int sourceKind) {
+        switch (sourceKind) {
+            case AssistantUiPresenter.CLOCK_SOURCE_LAPTOP:
+                return getString(R.string.assistant_clock_source_laptop);
+            case AssistantUiPresenter.CLOCK_SOURCE_PEER:
+                return getString(R.string.assistant_clock_source_peer);
+            default:
+                return "";
         }
     }
 
@@ -472,7 +610,17 @@ public class AssistantHomeActivity extends AppCompatActivity {
             finish();
             return;
         }
-        ticker.run();
+        // onCreate 已做过一次全量渲染时，同实例 onResume 只做轻量刷新（时钟/黄历 key/待办签名
+        // 差分/同步徽标）并重新排程 ticker，避免创建后紧接 onResume 连续两次全量渲染。
+        if (!renderedOnce) {
+            render();
+        } else {
+            onTickRender();
+            renderSyncStatus();
+        }
+        if (resumed) {
+            handler.postDelayed(ticker, 1000L);
+        }
     }
 
     @Override

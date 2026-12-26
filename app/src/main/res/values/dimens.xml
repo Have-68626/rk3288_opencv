@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面助手 1920×1080 横屏布局尺寸/字号（32dp 外边距、12/16dp 间距、按钮高度 >= 64dp）。 -->
+<resources>
+    <dimen name="assistant_screen_margin">32dp</dimen>
+    <dimen name="assistant_gap_xs">6dp</dimen>
+    <dimen name="assistant_gap_sm">12dp</dimen>
+    <dimen name="assistant_gap_md">16dp</dimen>
+    <dimen name="assistant_gap_lg">24dp</dimen>
+    <dimen name="assistant_card_radius">16dp</dimen>
+    <dimen name="assistant_card_padding">24dp</dimen>
+    <dimen name="assistant_card_padding_sm">16dp</dimen>
+    <dimen name="assistant_button_height">64dp</dimen>
+    <dimen name="assistant_button_radius">12dp</dimen>
+    <dimen name="assistant_min_button_width">120dp</dimen>
+    <dimen name="assistant_primary_button_width">220dp</dimen>
+    <dimen name="assistant_spacer_height">1dp</dimen>
+    <dimen name="assistant_input_radius">12dp</dimen>
+    <dimen name="assistant_pin_width">240dp</dimen>
+    <dimen name="assistant_badge_radius">8dp</dimen>
+    <dimen name="assistant_badge_padding_h">12dp</dimen>
+    <dimen name="assistant_badge_padding_v">4dp</dimen>
+    <dimen name="assistant_line_spacing">6dp</dimen>
+    <dimen name="assistant_text_time_lock">96sp</dimen>
+    <dimen name="assistant_text_time_home">44sp</dimen>
+    <dimen name="assistant_text_title">30sp</dimen>
+    <dimen name="assistant_text_headline">24sp</dimen>
+    <dimen name="assistant_text_body">20sp</dimen>
+    <dimen name="assistant_text_body_sm">18sp</dimen>
+    <dimen name="assistant_text_caption">16sp</dimen>
+    <dimen name="assistant_text_badge">14sp</dimen>
+    <dimen name="assistant_text_button">18sp</dimen>
+</resources>
