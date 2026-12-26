@@ -85,17 +85,17 @@ flowchart TD
     - `void onRecognitionResult(String userId, double score, boolean matched)`（转调 `FaceUnlockGate.onRecognitionEvent`，非白名单仍计入窗口失败）。
   - `AssistantLockActivity` 在 `isAvailable()==true` 时启用 `btn_face_unlock` 并更新文案，缺失能力时保持禁用与明确提示。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `AssistantFaceRecognitionBridgeTest.java` 写入：
     - `unavailableWhenModelOrTemplatesOrWhitelistMissing`；
     - `authorizedEventUnlocksAndStopsCameraImmediately`；
     - `unauthorizedEventCountsFailureAndTimeoutStopsCamera`；
     - `cancelOnPauseOrDestroyAlwaysStopsCamera`。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.AssistantFaceRecognitionBridgeTest"`
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 严禁触碰 `src/cpp/`；保留 `AssistantLockActivity` 既有守卫 View ID 与锁屏边界（禁止引用 `buildUnlockedCards`/`listTodos(`）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug`
   - 输出提交草案：`feat(android): 新增 2A 人脸解锁识别事件桥与按需 10s 相机窗口`。
 

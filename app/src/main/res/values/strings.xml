@@ -94,6 +94,16 @@
     <string name="assistant_weather_empty">天气信息待同步</string>
     <string name="assistant_holiday_empty">节假日信息待同步</string>
     <string name="assistant_face_unlock_disabled">人脸解锁（待接入）</string>
+    <!-- W4-1（E-01）：2A 人脸解锁识别事件桥与按需 10s 相机窗口文案。 -->
+    <string name="assistant_face_unlock_available">点击开启 10s 人脸解锁</string>
+    <string name="assistant_face_unlock_unavailable">人脸解锁不可用（缺模型、模板或授权白名单）</string>
+    <string name="assistant_face_unlock_window">人脸识别中（10s 窗口）…</string>
+    <string name="assistant_face_unlock_not_authorized">未授权人脸，无法解锁</string>
+    <string name="assistant_face_unlock_low_score">相似度不足，无法解锁</string>
+    <string name="assistant_face_unlock_auth_fail">识别失败，请重试</string>
+    <string name="assistant_face_unlock_backoff">人脸解锁退避中，请稍后再试</string>
+    <string name="assistant_face_unlock_camera_failed">无法启动相机，请稍后再试</string>
+    <string name="assistant_face_unlock_error">人脸解锁启动失败，请重试</string>
     <string name="assistant_pin_hint">输入 PIN</string>
     <string name="assistant_pin_regular">常规 PIN 解锁</string>
     <string name="assistant_pin_emergency">保底 PIN 解锁</string>

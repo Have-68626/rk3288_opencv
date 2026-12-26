@@ -68,6 +68,7 @@ import androidx.window.layout.WindowMetrics;
 import androidx.window.layout.WindowMetricsCalculator;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.example.rk3288_opencv.assistant.AssistantModuleConfig;
+import com.example.rk3288_opencv.assistant.lock.AssistantFaceRecognitionBridge;
 import com.example.rk3288_opencv.assistant.ui.AssistantLockActivity;
 import com.example.rk3288_opencv.assistant.ui.AssistantUiPresenter;
 import android.provider.MediaStore;
@@ -3352,6 +3353,12 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     }
 
     public void onNativeResult(@NonNull String result) {
+        try {
+            // W4-1（E-01）：转发给 2A 人脸解锁识别事件桥；异常绝不影响下方既有 UI 回调。
+            AssistantFaceRecognitionBridge.dispatchNativeResult(result);
+        } catch (RuntimeException ignored) {
+            // 识别事件桥故障静默隔离，不改变既有识别事件面板行为。
+        }
         final String display = formatRecognitionResult(result);
         runOnUiThread(() -> {
             // M4-5：隐藏预览期间不把识别结果（含人名/置信度）写入界面事件列表。

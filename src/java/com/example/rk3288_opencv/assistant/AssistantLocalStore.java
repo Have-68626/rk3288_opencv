@@ -16,16 +16,25 @@ import java.util.UUID;
  * <p>文件格式（UTF-8 文本，避免依赖 Android framework 类以便 JVM 单测直接运行）：
  * 首行 {@code VF_ASSISTANT_STORE_V1}；随后每条待办一行制表符分隔字段
  * {@code TODO\tid\tdocRev\tlastWriter\tcompleted\tdeleted\tconflict\ttitleHex\tnoteHex}。
+ * 可选追加一行锁屏策略授权白名单 {@code POLICY\t<userId 的 UTF-8 hex，逗号分隔>}
+ * （仅列表非空时写入；旧文件缺该行时加载为空白名单）。
  * save() 采用「写入同目录 .tmp → fsync → 重命名替换」；load() 对缺文件按空库处理，
  * 对损坏头部/行抛 IOException（不静默把损坏库当空库）。
  */
 public final class AssistantLocalStore {
 
     public static final String FILE_HEADER = "VF_ASSISTANT_STORE_V1";
+    /** 锁屏策略授权白名单行前缀（W4-1）：{@code POLICY\t<userId 的 UTF-8 hex，逗号分隔>}。 */
+    public static final String POLICY_LINE_PREFIX = "POLICY\t";
+    /** 授权白名单条目数上限（超出 fail-closed 拒绝）。 */
+    public static final int MAX_AUTHORIZED_USER_IDS = 64;
+    /** 单个授权 userId 字符长度上限（超出 fail-closed 拒绝）。 */
+    public static final int MAX_AUTHORIZED_USER_ID_LENGTH = 128;
 
     private final File file;
     private final Object lock = new Object();
     private final List<AssistantTodoItem> todos = new ArrayList<>();
+    private final List<String> authorizedUserIds = new ArrayList<>();
 
     public AssistantLocalStore(File file) {
         if (file == null) {
@@ -41,6 +50,7 @@ public final class AssistantLocalStore {
     public void load() throws IOException {
         synchronized (lock) {
             todos.clear();
+            authorizedUserIds.clear();
             if (!file.exists()) {
                 return;
             }
@@ -50,14 +60,25 @@ public final class AssistantLocalStore {
                 throw new IOException("助手存储文件头非法");
             }
             List<AssistantTodoItem> parsed = new ArrayList<>();
+            List<String> parsedAuthorized = null;
             for (int i = 1; i < lines.length; i++) {
                 String line = stripCr(lines[i]);
                 if (line.trim().isEmpty()) {
                     continue;
                 }
+                if (line.startsWith(POLICY_LINE_PREFIX)) {
+                    if (parsedAuthorized != null) {
+                        throw new IOException("助手存储 POLICY 行重复: " + (i + 1));
+                    }
+                    parsedAuthorized = parsePolicyLine(line, i + 1);
+                    continue;
+                }
                 parsed.add(parseLine(line, i + 1));
             }
             todos.addAll(parsed);
+            if (parsedAuthorized != null) {
+                authorizedUserIds.addAll(parsedAuthorized);
+            }
         }
     }
 
@@ -80,6 +101,16 @@ public final class AssistantLocalStore {
                         .append(t.isConflictCopy ? '1' : '0').append('\t')
                         .append(hexEncode(AssistantTodoItem.nz(t.title).getBytes(StandardCharsets.UTF_8))).append('\t')
                         .append(hexEncode(AssistantTodoItem.nz(t.note).getBytes(StandardCharsets.UTF_8))).append('\n');
+            }
+            if (!authorizedUserIds.isEmpty()) {
+                sb.append(POLICY_LINE_PREFIX);
+                for (int i = 0; i < authorizedUserIds.size(); i++) {
+                    if (i > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(hexEncode(authorizedUserIds.get(i).getBytes(StandardCharsets.UTF_8)));
+                }
+                sb.append('\n');
             }
             final byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
             final File tmp = new File(parent, absolute.getName() + ".tmp");
@@ -114,6 +145,46 @@ public final class AssistantLocalStore {
                 out.add(t.copy());
             }
             return out;
+        }
+    }
+
+    /**
+     * 设置锁屏策略授权白名单（W4-1）：trim、丢弃空项并去重；null/空列表视为清空。
+     * 条目数超过 {@link #MAX_AUTHORIZED_USER_IDS} 或单个 userId 超过
+     * {@link #MAX_AUTHORIZED_USER_ID_LENGTH} 时抛 {@link IllegalArgumentException} 且不改动原值
+     * （与 {@link #load()} 的 file 解析限制一致，避免写入自身无法读回的文件）。
+     * 仅改内存，落盘由调用方 {@link #save()} 完成。
+     */
+    public void setAuthorizedUserIds(List<String> ids) {
+        List<String> normalized = new ArrayList<>();
+        if (ids != null) {
+            for (String raw : ids) {
+                if (raw == null) {
+                    continue;
+                }
+                String id = raw.trim();
+                if (id.isEmpty() || normalized.contains(id)) {
+                    continue;
+                }
+                if (id.length() > MAX_AUTHORIZED_USER_ID_LENGTH) {
+                    throw new IllegalArgumentException("authorized_user_id_too_long");
+                }
+                if (normalized.size() >= MAX_AUTHORIZED_USER_IDS) {
+                    throw new IllegalArgumentException("authorized_user_ids_too_many");
+                }
+                normalized.add(id);
+            }
+        }
+        synchronized (lock) {
+            authorizedUserIds.clear();
+            authorizedUserIds.addAll(normalized);
+        }
+    }
+
+    /** 锁屏策略授权白名单只读副本；改动副本不影响存储内部状态。 */
+    public List<String> getAuthorizedUserIds() {
+        synchronized (lock) {
+            return new ArrayList<>(authorizedUserIds);
         }
     }
 
@@ -225,6 +296,41 @@ public final class AssistantLocalStore {
         if ("1".equals(field)) return true;
         if ("0".equals(field)) return false;
         throw new IOException("助手存储布尔字段非法: " + lineNo);
+    }
+
+    /**
+     * 解析 POLICY 行（W4-1）：恰好 2 段，第二段为逗号分隔的 UTF-8 hex userId。
+     * 每个 userId 先 hex 解码再 trim、同行去重；空项、非法 hex、超长（&gt;
+     * {@link #MAX_AUTHORIZED_USER_ID_LENGTH}）或条目过多（&gt; {@link #MAX_AUTHORIZED_USER_IDS}）
+     * 一律抛 IOException（fail-closed，不静默当空白名单）。
+     */
+    private static List<String> parsePolicyLine(String line, int lineNo) throws IOException {
+        String[] f = line.split("\t", -1);
+        if (f.length != 2 || !"POLICY".equals(f[0]) || f[1].isEmpty()) {
+            throw new IOException("助手存储 POLICY 行损坏: " + lineNo);
+        }
+        List<String> out = new ArrayList<>();
+        String[] tokens = f[1].split(",", -1);
+        for (String token : tokens) {
+            if (token.isEmpty()) {
+                throw new IOException("助手存储 POLICY 行损坏: " + lineNo);
+            }
+            String userId = new String(hexDecode(token, lineNo), StandardCharsets.UTF_8).trim();
+            if (userId.isEmpty()) {
+                throw new IOException("助手存储 POLICY userId 为空: " + lineNo);
+            }
+            if (userId.length() > MAX_AUTHORIZED_USER_ID_LENGTH) {
+                throw new IOException("助手存储 POLICY userId 过长: " + lineNo);
+            }
+            if (out.contains(userId)) {
+                continue;
+            }
+            if (out.size() >= MAX_AUTHORIZED_USER_IDS) {
+                throw new IOException("助手存储 POLICY 条目过多: " + lineNo);
+            }
+            out.add(userId);
+        }
+        return out;
     }
 
     private static String stripCr(String s) {
