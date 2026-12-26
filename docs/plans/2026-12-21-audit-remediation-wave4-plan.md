@@ -113,17 +113,17 @@ flowchart TD
 - Consumes: `AssistantLockController`（Wave 1 `Task W1-5`）、`AssistantFaceRecognitionBridge`（`Task W4-1`）
 - Produces: 距 `autoLockIdleSec` 到期剩余 `15s` 时触发一次有界异步复核（绝不阻塞定时器线程）：授权识别到达 → 续期空闲倒计时并立即停采；超时/未授权/能力缺失 → 到点仍触发 `lockNow()`。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `AssistantLockControllerTest.java` 补充：
     - `preLockPresenceCheckTriggers15sBeforeExpiryAndRenewsOnAuthorizedFace`；
     - `preLockPresenceCheckLocksOnTimeoutOrUnauthorizedFace`；
     - `preLockPresenceCheckSkipsCameraAndLocksWhenBridgeUnavailable`；
     - `preLockPresenceCheckDoesNotRepeatWithinSameIdleWindow`。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.AssistantLockControllerTest"`
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 在 `AssistantLockController` 中接入可选 `PresenceCheckProvider`（默认绑定 `AssistantFaceRecognitionBridge`）与异步执行器，关闭/销毁时取消进行中复核并停采。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug`
   - 输出提交草案：`feat(android): 在进程级锁控制器接入锁前 15s 在座复核`。
 

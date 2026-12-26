@@ -12,6 +12,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -53,12 +56,34 @@ public final class AssistantLockController {
         void onLockStateChanged(DeviceLockState state);
     }
 
+    /** W4-2：锁前在座复核提供方（默认适配 {@link AssistantFaceRecognitionBridge}，测试可注入桩）。 */
+    public interface PresenceCheckProvider {
+        boolean isAvailable();
+
+        void start(long durationMs, PresenceCallback callback);
+
+        void cancel();
+    }
+
+    /** W4-2：在座复核结果回调（由 provider 在任意线程调用，控制器按 generation 过滤晚到结果）。 */
+    public interface PresenceCallback {
+        void onAuthorized(String userId);
+
+        /** 不可用/退避/相机启动失败/窗口失败等拒绝原因码；未授权不得提前解锁。 */
+        void onRejected(String reasonCode);
+
+        /** 窗口超时结束。 */
+        void onEnded();
+    }
+
     private static volatile AssistantLockController instance;
 
     private final ElapsedRealtimeClock clock;
     private final DeviceLockStateMachine stateMachine;
     private final LockLaunchCallback launchCallback;
     private final Ticker ticker;
+    private final long preTimeoutMs;
+    private final Executor presenceExecutor;
     private final Set<UiListener> uiListeners = new LinkedHashSet<UiListener>();
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final Runnable tickTask = new Runnable() {
@@ -71,18 +96,38 @@ public final class AssistantLockController {
     private volatile String ownPackageName;
     private volatile DeviceLockStateMachine.CameraWakeCallback cameraWakeCallback;
     private volatile AndroidRuntimeBridge productionBridge;
+    private volatile PresenceCheckProvider presenceCheckProvider;
+    private volatile AssistantFaceRecognitionBridge boundFaceBridge;
+    private final Object presenceLock = new Object();
+    private long presenceGeneration;
+    private boolean presencePending;
+    private Executor defaultPresenceExecutor;
     private DeviceLockState lastNotifiedState;
     private boolean launching;
 
     public AssistantLockController(ElapsedRealtimeClock clock, LockLaunchCallback launchCallback,
                                    Ticker ticker, String ownPackageName) {
         this(clock, launchCallback, ticker, ownPackageName,
-                DeviceLockStateMachine.DEFAULT_IDLE_TIMEOUT_MS, DeviceLockStateMachine.DEFAULT_PRE_TIMEOUT_MS);
+                DeviceLockStateMachine.DEFAULT_IDLE_TIMEOUT_MS, DeviceLockStateMachine.DEFAULT_PRE_TIMEOUT_MS,
+                null);
+    }
+
+    public AssistantLockController(ElapsedRealtimeClock clock, LockLaunchCallback launchCallback,
+                                   Ticker ticker, String ownPackageName, Executor presenceExecutor) {
+        this(clock, launchCallback, ticker, ownPackageName,
+                DeviceLockStateMachine.DEFAULT_IDLE_TIMEOUT_MS, DeviceLockStateMachine.DEFAULT_PRE_TIMEOUT_MS,
+                presenceExecutor);
     }
 
     public AssistantLockController(ElapsedRealtimeClock clock, LockLaunchCallback launchCallback,
                                    Ticker ticker, String ownPackageName,
                                    long idleTimeoutMs, long preTimeoutMs) {
+        this(clock, launchCallback, ticker, ownPackageName, idleTimeoutMs, preTimeoutMs, null);
+    }
+
+    public AssistantLockController(ElapsedRealtimeClock clock, LockLaunchCallback launchCallback,
+                                   Ticker ticker, String ownPackageName,
+                                   long idleTimeoutMs, long preTimeoutMs, Executor presenceExecutor) {
         if (clock == null) {
             throw new IllegalArgumentException("clock == null");
         }
@@ -92,6 +137,8 @@ public final class AssistantLockController {
         this.clock = clock;
         this.launchCallback = launchCallback;
         this.ticker = ticker;
+        this.preTimeoutMs = preTimeoutMs;
+        this.presenceExecutor = presenceExecutor;
         this.ownPackageName = (ownPackageName == null || ownPackageName.isEmpty())
                 ? DEFAULT_OWN_PACKAGE : ownPackageName;
         this.cameraWakeCallback = null;
@@ -107,8 +154,20 @@ public final class AssistantLockController {
 
                     @Override
                     public boolean onPresenceCheck() {
+                        // 兼容用途：旧同步回调接口（W1-5/旧测试）。W4-2 起状态机经
+                        // onPresenceCheckRequested() 走异步复核，此转发不再位于主路径。
                         DeviceLockStateMachine.CameraWakeCallback cb = cameraWakeCallback;
                         return cb != null && cb.onPresenceCheck();
+                    }
+
+                    @Override
+                    public DeviceLockStateMachine.PresenceOutcome onPresenceCheckRequested() {
+                        return requestPresenceCheck();
+                    }
+
+                    @Override
+                    public void onPresenceCheckCancelled() {
+                        cancelPresenceCheckInternal();
                     }
                 },
                 DEFAULT_MIRROR_WHITELIST, idleTimeoutMs, preTimeoutMs);
@@ -174,6 +233,79 @@ public final class AssistantLockController {
         this.cameraWakeCallback = callback;
     }
 
+    /**
+     * W4-2：注入锁前在座复核提供方（null 清除）。替换时递增 generation 使旧回调/已排队任务失效、
+     * 取消旧窗口，并通知状态机取消进行中的 pending 复核（预留下一次 tick 重发）。
+     */
+    public void setPresenceCheckProvider(PresenceCheckProvider provider) {
+        PresenceCheckProvider previous;
+        synchronized (presenceLock) {
+            previous = presenceCheckProvider;
+            presenceCheckProvider = provider;
+            boundFaceBridge = null;
+            presenceGeneration++;
+            presencePending = false;
+        }
+        if (previous != null && previous != provider) {
+            cancelProviderQuietly(previous);
+        }
+        if (previous != provider) {
+            stateMachine.cancelPendingPresenceCheck();
+        }
+    }
+
+    /**
+     * W4-2：默认绑定 2A 人脸识别桥（生产由 Lock/Home Activity 注入）。适配 {@code onUnlocked →
+     * onAuthorized}、{@code onWindowRejected → onRejected}、{@code onWindowEnded → onEnded}，
+     * {@code onWindowFailed} 忽略并继续等待窗口结果。替换时同样作废旧 generation 并取消 pending。
+     */
+    public void setFaceRecognitionBridge(AssistantFaceRecognitionBridge bridge) {
+        if (bridge == null) {
+            clearFaceRecognitionBridge(null);
+            return;
+        }
+        PresenceCheckProvider adapter = new FaceBridgePresenceCheckProvider(bridge);
+        PresenceCheckProvider previous;
+        synchronized (presenceLock) {
+            previous = presenceCheckProvider;
+            presenceCheckProvider = adapter;
+            boundFaceBridge = bridge;
+            presenceGeneration++;
+            presencePending = false;
+        }
+        if (previous != null && previous != adapter) {
+            cancelProviderQuietly(previous);
+        }
+        if (previous != adapter) {
+            stateMachine.cancelPendingPresenceCheck();
+        }
+    }
+
+    /**
+     * 按实例解绑默认桥：仅当当前绑定的仍是 {@code expected} 时才清除，避免旧 Activity 销毁
+     * 误清掉新实例绑定的桥；{@code expected == null} 表示无条件清除当前 provider（含自定义注入）。
+     */
+    public void clearFaceRecognitionBridge(AssistantFaceRecognitionBridge expected) {
+        PresenceCheckProvider previous = null;
+        synchronized (presenceLock) {
+            if (expected != null && boundFaceBridge != expected) {
+                return;
+            }
+            if (boundFaceBridge == null && presenceCheckProvider == null) {
+                return;
+            }
+            previous = presenceCheckProvider;
+            presenceCheckProvider = null;
+            boundFaceBridge = null;
+            presenceGeneration++;
+            presencePending = false;
+        }
+        if (previous != null) {
+            cancelProviderQuietly(previous);
+        }
+        stateMachine.cancelPendingPresenceCheck();
+    }
+
     /** 幂等启动后台周期 tick；Activity 的 onPause/onDestroy 绝不调用 stop()。 */
     public synchronized void start() {
         if (started.compareAndSet(false, true)) {
@@ -186,6 +318,8 @@ public final class AssistantLockController {
         if (started.compareAndSet(true, false)) {
             ticker.cancel();
         }
+        // 进程级清理同时取消进行中的在座复核并停采（晚到结果按 generation 忽略）。
+        stateMachine.cancelPendingPresenceCheck();
     }
 
     public synchronized DeviceLockState getState() {
@@ -318,6 +452,226 @@ public final class AssistantLockController {
             if (listener != null) {
                 listener.onLockStateChanged(state);
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // W4-2：锁前 15s 在座复核（异步、不阻塞 ticker；授权才续期并停采）
+    // ---------------------------------------------------------------------
+
+    /**
+     * 状态机 15s 检查点回调（运行在 ticker 线程，持有状态机锁）：只做能力探测与任务提交，
+     * 绝不阻塞等待识别结果；可用返回 PENDING，不可用/无提供方返回 ABSENT（本轮即回锁）。
+     */
+    private DeviceLockStateMachine.PresenceOutcome requestPresenceCheck() {
+        final PresenceCheckProvider candidate = presenceCheckProvider;
+        if (candidate == null) {
+            return DeviceLockStateMachine.PresenceOutcome.ABSENT;
+        }
+        boolean available;
+        try {
+            available = candidate.isAvailable();
+        } catch (RuntimeException e) {
+            available = false;
+        }
+        if (!available) {
+            return DeviceLockStateMachine.PresenceOutcome.ABSENT;
+        }
+        final long generation;
+        synchronized (presenceLock) {
+            if (presenceCheckProvider != candidate) {
+                // 探测期间提供方已被替换/解绑：本轮不启动任何窗口，返回 PENDING 交给下一次
+                // tick/新 provider 处理（不立即回锁；若新 provider 不可用，下一 tick 会 ABSENT 回锁）。
+                return DeviceLockStateMachine.PresenceOutcome.PENDING;
+            }
+            generation = ++presenceGeneration;
+            presencePending = true;
+        }
+        final PresenceCallback callback = new PresenceCallback() {
+            @Override
+            public void onAuthorized(String userId) {
+                deliverPresenceOutcome(generation, candidate, true);
+            }
+
+            @Override
+            public void onRejected(String reasonCode) {
+                deliverPresenceOutcome(generation, candidate, false);
+            }
+
+            @Override
+            public void onEnded() {
+                deliverPresenceOutcome(generation, candidate, false);
+            }
+        };
+        try {
+            resolvePresenceExecutor().execute(new Runnable() {
+                @Override
+                public void run() {
+                    // I-1：任务排队期间可能已被取消/替换，启动相机窗口前必须复核 generation。
+                    if (!isPresenceRequestActive(generation)) {
+                        return;
+                    }
+                    try {
+                        candidate.start(preTimeoutMs, callback);
+                    } catch (RuntimeException e) {
+                        // 启动异常：仅当 generation 仍有效才停采并按未授权处理（不续期、到点锁），
+                        // 避免 stale 任务误停新 generation 的窗口。
+                        failPresenceRequestQuietly(generation, candidate);
+                        return;
+                    }
+                    // 取消/替换可能发生在 start 进行中（取消时尚无窗口可停）：start 返回后若
+                    // generation 已失效，立即停采关闭刚打开的窗口（幂等，不遗留运行中相机）。
+                    if (!isPresenceGenerationCurrent(generation)) {
+                        cancelProviderQuietly(candidate);
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            // Executor 拒绝/提交异常：同样按失败处理，不得向 ticker 抛异常。
+            failPresenceRequestQuietly(generation, candidate);
+        }
+        return DeviceLockStateMachine.PresenceOutcome.PENDING;
+    }
+
+    /**
+     * 把 provider 回调交付给状态机：仅当 generation 仍有效且本次复核仍 pending 才生效
+     * （取消/替换后的晚到结果被忽略，不续期、不解锁、不产生停采副作用）；交付完成且被状态机
+     * 接受后确保 provider 停采。
+     */
+    private void deliverPresenceOutcome(long generation, PresenceCheckProvider provider, boolean authorized) {
+        boolean proceed;
+        synchronized (presenceLock) {
+            proceed = presencePending && generation == presenceGeneration;
+            if (proceed) {
+                presencePending = false;
+            }
+        }
+        if (!proceed) {
+            return;
+        }
+        boolean accepted;
+        try {
+            accepted = stateMachine.deliverPresenceResult(authorized);
+        } catch (RuntimeException e) {
+            accepted = false;
+        }
+        if (accepted) {
+            cancelProviderQuietly(provider);
+        }
+    }
+
+    /** 启动失败/提交失败路径：仅当 generation 仍有效才停采并交付未授权（stale 不误停新窗口）。 */
+    private void failPresenceRequestQuietly(long generation, PresenceCheckProvider provider) {
+        if (!isPresenceGenerationCurrent(generation)) {
+            return;
+        }
+        cancelProviderQuietly(provider);
+        deliverPresenceOutcome(generation, provider, false);
+    }
+
+    private boolean isPresenceRequestActive(long generation) {
+        synchronized (presenceLock) {
+            return presencePending && generation == presenceGeneration;
+        }
+    }
+
+    private boolean isPresenceGenerationCurrent(long generation) {
+        synchronized (presenceLock) {
+            return generation == presenceGeneration;
+        }
+    }
+
+    /** 状态机取消进行中复核回调：递增 generation 使晚到结果/已排队任务失效，并停采/取消窗口。 */
+    private void cancelPresenceCheckInternal() {
+        PresenceCheckProvider provider;
+        synchronized (presenceLock) {
+            presenceGeneration++;
+            presencePending = false;
+            provider = presenceCheckProvider;
+        }
+        if (provider != null) {
+            cancelProviderQuietly(provider);
+        }
+    }
+
+    private Executor resolvePresenceExecutor() {
+        if (presenceExecutor != null) {
+            return presenceExecutor;
+        }
+        synchronized (presenceLock) {
+            if (defaultPresenceExecutor == null) {
+                defaultPresenceExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "assistant-presence-check");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+            }
+            return defaultPresenceExecutor;
+        }
+    }
+
+    private static void cancelProviderQuietly(PresenceCheckProvider provider) {
+        if (provider == null) {
+            return;
+        }
+        try {
+            provider.cancel();
+        } catch (RuntimeException ignored) {
+            // 停采失败不得向回调/定时器线程冒泡。
+        }
+    }
+
+    /** 默认桥适配器：把 W4-1 识别事件桥的窗口事件映射为在座复核结果。 */
+    private static final class FaceBridgePresenceCheckProvider implements PresenceCheckProvider {
+        private final AssistantFaceRecognitionBridge bridge;
+
+        FaceBridgePresenceCheckProvider(AssistantFaceRecognitionBridge bridge) {
+            this.bridge = bridge;
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return bridge.isAvailable();
+        }
+
+        @Override
+        public void start(long durationMs, final PresenceCallback callback) {
+            // I-2：FaceUnlockGate 的内部识别窗口固定为 DEFAULT_WINDOW_MS（10s），超过门禁窗口
+            // 到达的识别事件会被判 REJECTED_OUTSIDE_WINDOW 并按未授权处理。复核在 4m45s 启动，
+            // 因此把相机窗口钳制到 10s（距 5 分钟截止留 5s 缓冲）：10s 内授权可续期；窗口结束/
+            // 未授权则到点锁屏。不改 FaceUnlockGate 本身。
+            long gateWindowMs = FaceUnlockGate.DEFAULT_WINDOW_MS;
+            long effectiveDurationMs = durationMs > 0L
+                    ? Math.min(durationMs, gateWindowMs) : gateWindowMs;
+            bridge.startWindow(effectiveDurationMs, new AssistantFaceRecognitionBridge.Callback() {
+                @Override
+                public void onUnlocked(String userId, double score) {
+                    callback.onAuthorized(userId);
+                }
+
+                @Override
+                public void onWindowFailed(FaceUnlockGate.Decision reason) {
+                    // 单次失败/退避不结束窗口：继续等待授权或窗口结束。
+                }
+
+                @Override
+                public void onWindowEnded() {
+                    callback.onEnded();
+                }
+
+                @Override
+                public void onWindowRejected(String reasonCode) {
+                    callback.onRejected(reasonCode);
+                }
+            });
+        }
+
+        @Override
+        public void cancel() {
+            bridge.cancel();
         }
     }
 

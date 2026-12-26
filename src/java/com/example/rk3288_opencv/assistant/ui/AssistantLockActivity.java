@@ -18,9 +18,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
-import com.example.rk3288_opencv.AndroidEnrollmentRepository;
 import com.example.rk3288_opencv.CameraForegroundService;
-import com.example.rk3288_opencv.FaceModelManager;
 import com.example.rk3288_opencv.R;
 import com.example.rk3288_opencv.assistant.AssistantLocalStore;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
@@ -59,25 +57,6 @@ public class AssistantLockActivity extends AppCompatActivity {
     private static final String KEY_PIN_VERIFIER_STATE = "pin_verifier_state";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final AssistantFaceRecognitionBridge.Scheduler faceWindowScheduler =
-            new AssistantFaceRecognitionBridge.Scheduler() {
-                @Override
-                public void schedule(Runnable task, long delayMs) {
-                    if (pendingFaceTimeout != null) {
-                        handler.removeCallbacks(pendingFaceTimeout);
-                    }
-                    pendingFaceTimeout = task;
-                    handler.postDelayed(task, delayMs);
-                }
-
-                @Override
-                public void cancel() {
-                    if (pendingFaceTimeout != null) {
-                        handler.removeCallbacks(pendingFaceTimeout);
-                        pendingFaceTimeout = null;
-                    }
-                }
-            };
     private final ExecutorService pinExecutor = Executors.newSingleThreadExecutor();
     private ElapsedRealtimeClock clock;
     private MonotonicClockAnchor anchor;
@@ -86,10 +65,6 @@ public class AssistantLockActivity extends AppCompatActivity {
     private AssistantLockController controller;
     private OfflinePinVerifier pinVerifier;
     private AssistantFaceRecognitionBridge faceBridge;
-    private volatile Runnable pendingFaceTimeout;
-    private boolean faceCapabilityProbed;
-    private boolean faceModelAvailable;
-    private boolean faceTemplatesAvailable;
     private long lockScreenToken;
     private boolean resumed;
     private boolean verifyingPin;
@@ -189,48 +164,12 @@ public class AssistantLockActivity extends AppCompatActivity {
         }
 
         // W4-1（E-01）：2A 人脸解锁识别事件桥。白名单来自锁屏策略（AssistantLocalStore），
-        // 模型/模板库能力仅在创建/重进时探测一次并缓存（不每次刷新读盘）；任一缺失时
-        // isAvailable() 为 false，按钮保持禁用并明确提示。
-        probeFaceCapability();
-        faceBridge = new AssistantFaceRecognitionBridge(clock,
-                new FaceUnlockGate(clock, new HashSet<>(store.getAuthorizedUserIds()),
-                        FaceUnlockGate.DEFAULT_STRICT_THRESHOLD),
-                new AssistantFaceRecognitionBridge.Availability() {
-                    @Override
-                    public boolean hasModel() {
-                        return faceCapabilityProbed && faceModelAvailable;
-                    }
-
-                    @Override
-                    public boolean hasTemplates() {
-                        return faceCapabilityProbed && faceTemplatesAvailable;
-                    }
-                },
-                new AssistantFaceRecognitionBridge.CameraDriver() {
-                    @Override
-                    public void start() {
-                        // FACE-PIPE-018：识别回调运行在引擎身份发射门临界区内，回调实现只能
-                        // 「仅投递」——相机启停一律 post 到主线程，不阻塞引擎线程。start/stop
-                        // 同一主线程队列保持投递顺序，后投递的 stop 排在 start 之后执行即最终停采。
-                        // 注意：CameraForegroundService.start/stop 内部吞掉 Throwable 并记日志，
-                        // 生产路径下桥的 REJECT_CAMERA_FAILED 分支通常不可达（单测注入异常驱动覆盖）。
-                        handler.post(() -> CameraForegroundService.start(AssistantLockActivity.this));
-                    }
-
-                    @Override
-                    public void stop() {
-                        // 同上：只投递不阻塞引擎线程；stop 幂等，桥的窗口状态已在同步路径关闭。
-                        handler.post(() -> {
-                            try {
-                                CameraForegroundService.stop(AssistantLockActivity.this);
-                            } catch (RuntimeException e) {
-                                Log.w(TAG, "face_camera_stop_failed: " + e.getClass().getSimpleName());
-                            }
-                        });
-                    }
-                },
-                faceWindowScheduler);
+        // 模型/模板库能力与相机驱动/主线程调度统一由设备端工厂探测与构造（W4-2）；
+        // 任一能力缺失时 isAvailable() 为 false，按钮保持禁用并明确提示。
+        faceBridge = AssistantFaceRecognitionBridge.forDevice(this,
+                new HashSet<>(store.getAuthorizedUserIds()), clock);
         AssistantFaceRecognitionBridge.setActiveBridge(faceBridge);
+        controller.setFaceRecognitionBridge(faceBridge);
         faceUnlockButton = findViewById(R.id.btn_face_unlock);
         if (faceUnlockButton != null) {
             faceUnlockButton.setOnClickListener(v -> onFaceUnlockClicked());
@@ -394,48 +333,6 @@ public class AssistantLockActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "loadEnvelope: " + e.getMessage());
             return null;
-        }
-    }
-
-    /** 探测人脸模型/模板能力一次并缓存，避免每次按钮刷新都读盘。 */
-    private void probeFaceCapability() {
-        if (faceCapabilityProbed) {
-            return;
-        }
-        faceModelAvailable = hasFaceModelProfile();
-        faceTemplatesAvailable = hasFaceTemplates();
-        faceCapabilityProbed = true;
-    }
-
-    /** 探测人脸模型 profile 是否就绪；探测异常一律判不可用（fail-closed）。 */
-    private boolean hasFaceModelProfile() {
-        try {
-            FaceModelManager manager = FaceModelManager.forDefault(this);
-            String active = manager.activeProfileId();
-            return (active != null && !active.isEmpty()) || !manager.listProfiles().isEmpty();
-        } catch (RuntimeException e) {
-            Log.w(TAG, "face_model_probe_failed: " + e.getClass().getSimpleName());
-            return false;
-        }
-    }
-
-    /** 探测是否存在已注册模板；注册表损坏/读取异常一律判不可用（fail-closed）。 */
-    private boolean hasFaceTemplates() {
-        try {
-            AndroidEnrollmentRepository.ListResult result =
-                    AndroidEnrollmentRepository.forDefaultGallery(this).list();
-            if (result == null || !result.isOk()) {
-                return false;
-            }
-            for (AndroidEnrollmentRepository.Entry entry : result.entries) {
-                if (entry != null && entry.userId != null && !entry.userId.isEmpty()) {
-                    return true;
-                }
-            }
-            return false;
-        } catch (RuntimeException e) {
-            Log.w(TAG, "face_template_probe_failed: " + e.getClass().getSimpleName());
-            return false;
         }
     }
 
@@ -690,6 +587,10 @@ public class AssistantLockActivity extends AppCompatActivity {
         if (faceBridge != null) {
             faceBridge.cancel();
             AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);
+            // M-1：按实例解绑控制器默认桥（不误清锁屏解锁后 Home 新绑定的桥）。
+            if (controller != null) {
+                controller.clearFaceRecognitionBridge(faceBridge);
+            }
         }
         super.onPause();
     }
@@ -699,6 +600,9 @@ public class AssistantLockActivity extends AppCompatActivity {
         if (faceBridge != null) {
             faceBridge.cancel();
             AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);
+            if (controller != null) {
+                controller.clearFaceRecognitionBridge(faceBridge);
+            }
         }
         if (exitReceiverRegistered) {
             try {

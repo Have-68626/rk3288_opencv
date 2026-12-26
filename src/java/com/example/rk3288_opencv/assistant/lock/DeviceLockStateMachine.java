@@ -21,11 +21,30 @@ public final class DeviceLockStateMachine {
     public static final long DEFAULT_IDLE_TIMEOUT_MS = 5L * 60_000L;
     public static final long DEFAULT_PRE_TIMEOUT_MS = 15_000L;
 
-    /** 相机控制回调：停采通知与超时前 15 秒在座复核（返回是否授权机主在座）。 */
+    /** W4-2：在座复核结果（同步实现返回 PRESENT/ABSENT，异步实现先返回 PENDING）。 */
+    public enum PresenceOutcome {
+        PRESENT,
+        ABSENT,
+        PENDING
+    }
+
+    /**
+     * 相机控制回调：停采通知与超时前 15 秒在座复核（返回是否授权机主在座）。
+     * W4-2：新增异步协议默认方法，未覆写的既有同步实现保持原语义不变。
+     */
     public interface CameraWakeCallback {
         void onStopCamera();
 
         boolean onPresenceCheck();
+
+        /** 发起一次在座复核；默认按旧同步语义直接给出 PRESENT/ABSENT。 */
+        default PresenceOutcome onPresenceCheckRequested() {
+            return onPresenceCheck() ? PresenceOutcome.PRESENT : PresenceOutcome.ABSENT;
+        }
+
+        /** 进行中的异步复核被取消（用户活动/锁定/解锁/投屏切换/到点），实现方须停采。 */
+        default void onPresenceCheckCancelled() {
+        }
     }
 
     private final ElapsedRealtimeClock clock;
@@ -37,6 +56,7 @@ public final class DeviceLockStateMachine {
     private DeviceLockState state = DeviceLockState.LOCKED;
     private long lastActivityElapsedMs;
     private boolean preCheckDone;
+    private boolean preCheckPending;
 
     public DeviceLockStateMachine(ElapsedRealtimeClock clock, CameraWakeCallback cameraCallback,
                                   Set<String> mirrorWhitelistPackages) {
@@ -73,6 +93,7 @@ public final class DeviceLockStateMachine {
         state = DeviceLockState.UNLOCKED_ASSISTANT;
         lastActivityElapsedMs = clock.elapsedRealtimeMs();
         preCheckDone = false;
+        cancelPendingPresenceCheckLocked();
         if (cameraCallback != null) {
             cameraCallback.onStopCamera();
         }
@@ -96,6 +117,8 @@ public final class DeviceLockStateMachine {
         }
         boolean whitelisted = foregroundPackage != null && mirrorWhitelistPackages.contains(foregroundPackage);
         if (whitelisted) {
+            // 切投屏白名单：暂停计时且不保留进行中的复核窗口。
+            cancelPendingPresenceCheckLocked();
             state = DeviceLockState.UNLOCKED_MIRROR_WHITELIST;
             return;
         }
@@ -118,9 +141,11 @@ public final class DeviceLockStateMachine {
             state = DeviceLockState.UNLOCKED_BACKGROUND;
             lastActivityElapsedMs = clock.elapsedRealtimeMs();
             preCheckDone = false;
+            cancelPendingPresenceCheckLocked();
         } else if (state == DeviceLockState.UNLOCKED_ASSISTANT) {
-            // 普通切后台：继续既有计时，不重置。
+            // 普通切后台：继续既有计时，不重置；进行中复核被取消，下个 tick 按需重新发起。
             state = DeviceLockState.UNLOCKED_BACKGROUND;
+            cancelPendingPresenceCheckLocked();
         }
     }
 
@@ -129,6 +154,7 @@ public final class DeviceLockStateMachine {
         if (state == DeviceLockState.LOCKED || state == DeviceLockState.UNLOCKED_MIRROR_WHITELIST) {
             return;
         }
+        cancelPendingPresenceCheckLocked();
         lastActivityElapsedMs = clock.elapsedRealtimeMs();
         preCheckDone = false;
     }
@@ -140,6 +166,7 @@ public final class DeviceLockStateMachine {
 
     /** 一键锁屏/立即回锁。 */
     public synchronized void lockNow() {
+        cancelPendingPresenceCheckLocked();
         state = DeviceLockState.LOCKED;
         preCheckDone = false;
         if (cameraCallback != null) {
@@ -148,8 +175,53 @@ public final class DeviceLockStateMachine {
     }
 
     /**
+     * 取消进行中的异步在座复核：清除 pending、重置 preCheckDone 并通知回调停采。
+     * 未处于 pending 时为空操作；晚到的结果由 {@link #deliverPresenceResult(boolean)} 忽略。
+     */
+    public synchronized void cancelPendingPresenceCheck() {
+        cancelPendingPresenceCheckLocked();
+    }
+
+    private void cancelPendingPresenceCheckLocked() {
+        if (!preCheckPending) {
+            return;
+        }
+        preCheckPending = false;
+        preCheckDone = false;
+        if (cameraCallback != null) {
+            cameraCallback.onPresenceCheckCancelled();
+        }
+    }
+
+    /**
+     * 交付异步在座复核结果（任意线程可调用）：
+     * <ul>
+     *   <li>仅当处于解锁态且存在 pending 复核时接受；已取消/已锁定/无 pending 的晚到结果返回 false 且无副作用；</li>
+     *   <li>授权：续期空闲计时并立即停采（{@code true}）；</li>
+     *   <li>未授权：同一空闲窗口不重复触发复核、不续期，后续 tick 到超时点正常 {@link #lockNow()}（{@code true}）。</li>
+     * </ul>
+     */
+    public synchronized boolean deliverPresenceResult(boolean authorized) {
+        if (state == DeviceLockState.LOCKED || !preCheckPending) {
+            return false;
+        }
+        preCheckPending = false;
+        if (authorized) {
+            preCheckDone = false;
+            lastActivityElapsedMs = clock.elapsedRealtimeMs();
+            if (cameraCallback != null) {
+                cameraCallback.onStopCamera();
+            }
+            return true;
+        }
+        preCheckDone = true;
+        return true;
+    }
+
+    /**
      * 周期推进（由触摸/无障碍/定时器调用）：驱动超时前 15 秒在座复核与 5 分钟自动回锁。
      * 投屏白名单前台态直接返回（暂停计时且不唤醒相机）。
+     * 异步复核（PENDING）不阻塞本方法；到点仍未出结果则取消并回锁。
      */
     public synchronized void tick() {
         if (state == DeviceLockState.LOCKED || state == DeviceLockState.UNLOCKED_MIRROR_WHITELIST) {
@@ -160,15 +232,42 @@ public final class DeviceLockStateMachine {
         if (idle < 0L) {
             idle = 0L;
         }
+        if (preCheckPending) {
+            if (idle >= idleTimeoutMs) {
+                cancelPendingPresenceCheckLocked();
+                lockNow();
+            }
+            return;
+        }
         if (idle >= idleTimeoutMs) {
             lockNow();
             return;
         }
         if (!preCheckDone && idle >= idleTimeoutMs - preTimeoutMs) {
             preCheckDone = true;
-            boolean present = cameraCallback != null && cameraCallback.onPresenceCheck();
-            if (present) {
-                lastActivityElapsedMs = now;
+            preCheckPending = true;
+            PresenceOutcome outcome;
+            try {
+                outcome = cameraCallback == null
+                        ? PresenceOutcome.ABSENT : cameraCallback.onPresenceCheckRequested();
+            } catch (RuntimeException e) {
+                outcome = PresenceOutcome.ABSENT;
+            }
+            if (state == DeviceLockState.LOCKED) {
+                // 回调期间已锁定（如被取消/远程锁）：结果不得再产生副作用。
+                preCheckPending = false;
+                return;
+            }
+            if (outcome == null) {
+                outcome = PresenceOutcome.ABSENT;
+            }
+            if (outcome == PresenceOutcome.PENDING) {
+                // 异步复核进行中：不续期、不立刻锁、不阻塞 ticker；结果由 deliverPresenceResult 交付。
+                return;
+            }
+            preCheckPending = false;
+            if (outcome == PresenceOutcome.PRESENT) {
+                lastActivityElapsedMs = clock.elapsedRealtimeMs();
                 preCheckDone = false;
                 if (cameraCallback != null) {
                     cameraCallback.onStopCamera();

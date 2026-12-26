@@ -1,21 +1,36 @@
 package com.example.rk3288_opencv.assistant.lock;
 
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import com.example.rk3288_opencv.AndroidEnrollmentRepository;
+import com.example.rk3288_opencv.CameraForegroundService;
+import com.example.rk3288_opencv.FaceModelManager;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 
 import java.lang.ref.WeakReference;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * W4-1（E-01）：2A 人脸解锁识别事件桥与按需 10s 相机窗口。
  *
- * <p>纯 Java 逻辑（不引用 Android 类型），通过构造器注入单调时钟、门禁、能力探测、
- * 相机驱动与调度器，JVM 单测可完全控制时间与相机启停：
+ * <p>核心逻辑不引用 Android 类型（构造器注入单调时钟、门禁、能力探测、相机驱动与调度器），
+ * JVM 单测可完全控制时间与相机启停：
  * <ul>
  *   <li>{@link #isAvailable()} 严格 fail-closed：模型、模板库与授权白名单任一缺失即 false；</li>
- *   <li>{@link #startWindow(long, Callback)} 才按需启动相机，成功后调度超时任务；</li>
+ *   <li>{@link #startWindow(long, Callback)} 才按需启动相机，成功后调度超时（识别门禁窗口为
+ *       固定 10s，超出会被门禁按超窗拒绝；生产窗口时长应不超过该值）；</li>
  *   <li>授权命中（{@code UNLOCK_ACCEPTED}）立刻停采并取消超时，不等窗口结束；</li>
  *   <li>非白名单/低分/{@code AUTH_FAIL} 经 {@link FaceUnlockGate} 原样计数，窗口继续；</li>
  *   <li>超时、{@link #cancel()}（锁屏页 onPause/onDestroy）一律停采，且 cancel 幂等。</li>
  * </ul>
+ *
+ * <p>W4-2：新增 Android 设备端工厂 {@link #forDevice(Context, Set, ElapsedRealtimeClock)}，收敛
+ * 模型/模板探测、主线程相机驱动（{@code CameraForegroundService}）与主线程超时调度，供锁屏页与
+ * 首页/进程级锁控制器共用；核心逻辑与既有测试行为不变。
  *
  * <p>生产侧 activity 通过 {@link #setActiveBridge(AssistantFaceRecognitionBridge)} 登记当前
  * 实例，{@link #dispatchNativeResult(String)} 解析原生结果文本并路由到活动桥。静态方法吞掉
@@ -31,6 +46,8 @@ public final class AssistantFaceRecognitionBridge {
     public static final String REJECT_ALREADY_OPEN = "window_already_open";
     /** 相机驱动启动抛出异常时拒绝的原因码。 */
     public static final String REJECT_CAMERA_FAILED = "camera_start_failed";
+
+    private static final String DEVICE_TAG = "AssistantFaceBridge";
 
     /** 相机启停驱动：生产实现委托 {@code CameraForegroundService.start/stop}。 */
     public interface CameraDriver {
@@ -97,6 +114,139 @@ public final class AssistantFaceRecognitionBridge {
         this.availability = availability;
         this.cameraDriver = cameraDriver;
         this.scheduler = scheduler;
+    }
+
+    /**
+     * W4-2：Android 设备端工厂（收敛锁屏/首页重复的模型/模板探测、相机驱动与主线程调度）。
+     *
+     * <p>纯逻辑（构造器注入部分）不变：本工厂仅构造生产依赖：
+     * <ul>
+     *   <li>能力探测一次并缓存：模型 profile 与模板库任一缺失/异常即不可用（fail-closed）；</li>
+     *   <li>相机驱动经主线程 Handler 投递 {@code CameraForegroundService.start/stop}（不阻塞原生线程）；</li>
+     *   <li>窗口超时调度基于主线程 Handler（线程安全，原生线程可调用 cancel）；</li>
+     *   <li>授权白名单来自锁屏策略，配严格阈值门禁。</li>
+     * </ul>
+     */
+    public static AssistantFaceRecognitionBridge forDevice(Context context,
+                                                           Set<String> authorizedUserIds,
+                                                           ElapsedRealtimeClock clock) {
+        if (context == null) {
+            throw new IllegalArgumentException("context == null");
+        }
+        // 取 Application Context 避免持有 Activity；极少数测试/桩 Context 的
+        // getApplicationContext() 可能为 null，回退到传入 context 保证构造不中断。
+        Context appContext = context.getApplicationContext() != null
+                ? context.getApplicationContext() : context;
+        final ElapsedRealtimeClock effectiveClock = clock != null
+                ? clock : ElapsedRealtimeClock.system();
+        // 能力探测在调用线程（生产为主线程 onCreate）同步执行并缓存一次：只读模型/模板元数据，
+        // 避免每次复核都读盘；如未来探测变慢可改为异步预热（当前纳入 W4-2 的最小实现取舍）。
+        final boolean modelAvailable = probeFaceModel(appContext);
+        final boolean templatesAvailable = probeFaceTemplates(appContext);
+        Availability availability = new Availability() {
+            @Override
+            public boolean hasModel() {
+                return modelAvailable;
+            }
+
+            @Override
+            public boolean hasTemplates() {
+                return templatesAvailable;
+            }
+        };
+        FaceUnlockGate gate = new FaceUnlockGate(effectiveClock,
+                authorizedUserIds == null
+                        ? new HashSet<String>() : new HashSet<String>(authorizedUserIds),
+                FaceUnlockGate.DEFAULT_STRICT_THRESHOLD);
+        return new AssistantFaceRecognitionBridge(effectiveClock, gate, availability,
+                new MainThreadCameraDriver(appContext), new MainThreadScheduler());
+    }
+
+    /** 探测人脸模型 profile 是否就绪；异常一律判不可用（fail-closed）。 */
+    private static boolean probeFaceModel(Context appContext) {
+        try {
+            FaceModelManager manager = FaceModelManager.forDefault(appContext);
+            String active = manager.activeProfileId();
+            return (active != null && !active.isEmpty()) || !manager.listProfiles().isEmpty();
+        } catch (RuntimeException e) {
+            Log.w(DEVICE_TAG, "face_model_probe_failed: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 探测是否存在已注册模板；注册表损坏/读取异常一律判不可用（fail-closed）。 */
+    private static boolean probeFaceTemplates(Context appContext) {
+        try {
+            AndroidEnrollmentRepository.ListResult result =
+                    AndroidEnrollmentRepository.forDefaultGallery(appContext).list();
+            if (result == null || !result.isOk()) {
+                return false;
+            }
+            for (AndroidEnrollmentRepository.Entry entry : result.entries) {
+                if (entry != null && entry.userId != null && !entry.userId.isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (RuntimeException e) {
+            Log.w(DEVICE_TAG, "face_template_probe_failed: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 生产相机驱动：只向主线程队列投递启停，保持与 W4-1 相同的顺序与幂等停采语义。 */
+    private static final class MainThreadCameraDriver implements CameraDriver {
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final Context appContext;
+
+        MainThreadCameraDriver(Context appContext) {
+            this.appContext = appContext;
+        }
+
+        @Override
+        public void start() {
+            // FACE-PIPE-018：识别回调运行在引擎身份发射门临界区内，回调实现只能
+            // 「仅投递」——相机启停一律 post 到主线程，不阻塞引擎线程。start/stop
+            // 同一主线程队列保持投递顺序，后投递的 stop 排在 start 之后执行即最终停采。
+            // 注意：CameraForegroundService.start/stop 内部吞掉 Throwable 并记日志，
+            // 生产路径下桥的 REJECT_CAMERA_FAILED 分支通常不可达（单测注入异常驱动覆盖）。
+            mainHandler.post(() -> CameraForegroundService.start(appContext));
+        }
+
+        @Override
+        public void stop() {
+            // 同上：只投递不阻塞引擎线程；stop 幂等，桥的窗口状态已在同步路径关闭。
+            mainHandler.post(() -> {
+                try {
+                    CameraForegroundService.stop(appContext);
+                } catch (RuntimeException e) {
+                    Log.w(DEVICE_TAG, "face_camera_stop_failed: " + e.getClass().getSimpleName());
+                }
+            });
+        }
+    }
+
+    /** 生产窗口超时调度器：主线程 Handler 单 pending task；原生线程调用 cancel 也线程安全。 */
+    private static final class MainThreadScheduler implements Scheduler {
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private Runnable pending;
+
+        @Override
+        public synchronized void schedule(Runnable task, long delayMs) {
+            if (pending != null) {
+                mainHandler.removeCallbacks(pending);
+            }
+            pending = task;
+            mainHandler.postDelayed(task, delayMs);
+        }
+
+        @Override
+        public synchronized void cancel() {
+            if (pending != null) {
+                mainHandler.removeCallbacks(pending);
+                pending = null;
+            }
+        }
     }
 
     /**

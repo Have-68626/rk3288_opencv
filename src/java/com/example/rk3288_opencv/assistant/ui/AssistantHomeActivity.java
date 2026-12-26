@@ -28,6 +28,7 @@ import com.example.rk3288_opencv.assistant.AssistantTodoItem;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
+import com.example.rk3288_opencv.assistant.lock.AssistantFaceRecognitionBridge;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockAccessibilityService;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockController;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockState;
@@ -36,6 +37,7 @@ import com.example.rk3288_opencv.assistant.sync.NodeSyncCoordinator;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.List;
 
 /**
@@ -61,6 +63,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
     private FeedCardViewModel feed;
     private AssistantUiPresenter presenter;
     private AssistantLockController controller;
+    private AssistantFaceRecognitionBridge faceBridge;
     private NodeSyncCoordinator syncCoordinator;
     private boolean resumed;
     private boolean renderedOnce;
@@ -134,6 +137,12 @@ public class AssistantHomeActivity extends AppCompatActivity {
             finish();
             return;
         }
+        // W4-2：锁前 15s 在座复核使用设备端人脸桥（与锁屏页同一工厂）；仅解锁态绑定，
+        // 避免 LOCKED 重建的 Home 抢绑/清理锁屏页的桥。
+        faceBridge = AssistantFaceRecognitionBridge.forDevice(this,
+                new HashSet<>(store.getAuthorizedUserIds()), clock);
+        AssistantFaceRecognitionBridge.setActiveBridge(faceBridge);
+        controller.setFaceRecognitionBridge(faceBridge);
         presenter = new AssistantUiPresenter(feed, anchor, controller.getStateMachine());
 
         wireBottomBar();
@@ -603,6 +612,10 @@ public class AssistantHomeActivity extends AppCompatActivity {
             finish();
             return;
         }
+        if (faceBridge != null) {
+            // 后台在座复核经静态活动桥路由识别结果；Home 在锁屏页之上恢复时重新登记。
+            AssistantFaceRecognitionBridge.setActiveBridge(faceBridge);
+        }
         resumed = true;
         handler.removeCallbacks(ticker);
         startControllerAndBindListener();
@@ -635,6 +648,15 @@ public class AssistantHomeActivity extends AppCompatActivity {
     protected void onDestroy() {
         AssistantLockAccessibilityService.setForegroundListener(null);
         handler.removeCallbacks(ticker);
+        if (faceBridge != null) {
+            // W4-2：销毁时取消进行中复核窗口并仅解绑仍属于本实例的桥（不误清锁屏页/新实例）。
+            faceBridge.cancel();
+            AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);
+            if (controller != null) {
+                controller.clearFaceRecognitionBridge(faceBridge);
+            }
+            faceBridge = null;
+        }
         super.onDestroy();
     }
 }
