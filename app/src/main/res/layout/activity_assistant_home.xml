@@ -1,125 +1,180 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 1920×1080 横屏解锁态（Theme.VfAssistant）：左栏卡片流（时间/概览/黄历/扩展卡片，
+     天气与节假日只入概览不重复），右栏待办清单（编辑/删除按钮 + 底部新增行），
+     底栏主次分区（一键锁屏为主按钮，其余为次按钮）与可见同步状态徽标。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0B0B"
     android:orientation="vertical"
-    android:padding="20dp">
+    android:padding="@dimen/assistant_screen_margin">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <!-- 左栏：基础卡片 + 传统黄历摘要/完整展开入口 + 扩展卡片 -->
+        <!-- 左栏：卡片流 -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginEnd="@dimen/assistant_gap_lg"
             android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingEnd="16dp">
+            android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tv_home_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="--:--"
-                android:textColor="#FFFFFF"
-                android:textSize="44sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tv_home_date"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="时间待校准"
-                android:textColor="#CCCCCC"
-                android:textSize="20sp" />
-
-            <TextView
-                android:id="@+id/tv_home_clock_source"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="时钟来源：时间待校准"
-                android:textColor="#88AAFF"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/tv_home_feed_brief"
+            <LinearLayout
+                style="@style/Widget.VfAssistant.Card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text=""
-                android:textColor="#E0E0E0"
-                android:textSize="18sp" />
-
-            <TextView
-                android:id="@+id/tv_home_almanac_summary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="#171717"
-                android:padding="12dp"
-                android:text="时间待校准，暂停翻日"
-                android:textColor="#FFD27F"
-                android:textSize="20sp" />
-
-            <Button
-                android:id="@+id/btn_almanac_detail"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="展开完整传统黄历" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="扩展卡片区"
-                android:textColor="#888888"
-                android:textSize="16sp" />
-
-            <ScrollView
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:layout_marginTop="4dp">
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/tv_home_extension_cards"
+                    android:id="@+id/tv_home_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/assistant_lock_time_placeholder"
+                    android:textColor="@color/vf_color_text_primary"
+                    android:textSize="@dimen/assistant_text_time_home"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/assistant_gap_md"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_home_date"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text=""
+                        android:textColor="@color/vf_color_text_secondary"
+                        android:textSize="@dimen/assistant_text_body" />
+
+                    <TextView
+                        android:id="@+id/tv_home_clock_source"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/assistant_badge_padding_v"
+                        android:text=""
+                        android:textColor="@color/vf_color_sync_badge_text"
+                        android:textSize="@dimen/assistant_text_caption" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.VfAssistant.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/assistant_gap_md">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/assistant_home_feed_brief_title"
+                    android:textColor="@color/vf_color_text_primary"
+                    android:textSize="@dimen/assistant_text_headline"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_home_feed_brief"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:lineSpacingExtra="4dp"
-                    android:text="暂无扩展卡片"
-                    android:textColor="#DDDDDD"
-                    android:textSize="18sp" />
-            </ScrollView>
+                    android:layout_marginTop="@dimen/assistant_gap_sm"
+                    android:lineSpacingExtra="@dimen/assistant_line_spacing"
+                    android:text=""
+                    android:textColor="@color/vf_color_text_secondary"
+                    android:textSize="@dimen/assistant_text_body_sm" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.VfAssistant.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/assistant_gap_md">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/assistant_home_almanac_title"
+                    android:textColor="@color/vf_color_warning"
+                    android:textSize="@dimen/assistant_text_headline"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_home_almanac_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/assistant_gap_sm"
+                    android:lineSpacingExtra="@dimen/assistant_line_spacing"
+                    android:text="@string/assistant_wait_banner"
+                    android:textColor="@color/vf_color_text_primary"
+                    android:textSize="@dimen/assistant_text_body_sm" />
+
+                <Button
+                    android:id="@+id/btn_almanac_detail"
+                    style="@style/Widget.VfAssistant.Button.Secondary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="@dimen/assistant_button_height"
+                    android:layout_marginTop="@dimen/assistant_gap_sm"
+                    android:text="@string/assistant_almanac_detail_button" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.VfAssistant.Card"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="@dimen/assistant_gap_md"
+                android:layout_weight="1">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/assistant_extension_title"
+                    android:textColor="@color/vf_color_text_muted"
+                    android:textSize="@dimen/assistant_text_caption" />
+
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="@dimen/assistant_badge_padding_v"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/tv_home_extension_cards"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="@dimen/assistant_line_spacing"
+                        android:text=""
+                        android:textColor="@color/vf_color_text_secondary"
+                        android:textSize="@dimen/assistant_text_body_sm" />
+                </ScrollView>
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- 右栏：待办增删改勾 + [冲突副本] 标签 -->
+        <!-- 右栏：待办清单（编辑/删除按钮 + 冲突副本徽标 + 底部新增行） -->
         <LinearLayout
+            style="@style/Widget.VfAssistant.Card"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="#141414"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:layout_weight="1">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="待办清单"
-                android:textColor="#FFFFFF"
-                android:textSize="26sp"
+                android:text="@string/assistant_todo_title"
+                android:textColor="@color/vf_color_text_primary"
+                android:textSize="@dimen/assistant_text_title"
                 android:textStyle="bold" />
 
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:layout_marginTop="8dp">
+                android:layout_marginTop="@dimen/assistant_gap_sm"
+                android:layout_weight="1">
 
                 <LinearLayout
                     android:id="@+id/ll_todo_list"
@@ -131,69 +186,98 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="@dimen/assistant_gap_sm"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <EditText
                     android:id="@+id/et_new_todo"
+                    style="@style/Widget.VfAssistant.Input"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="@dimen/assistant_button_height"
                     android:layout_weight="1"
-                    android:hint="新增待办"
+                    android:hint="@string/assistant_new_todo_hint"
                     android:importantForAutofill="no"
                     android:inputType="text"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#888888" />
+                    android:maxLines="1"
+                    tools:ignore="TextFields" />
 
                 <Button
                     android:id="@+id/btn_add_todo"
+                    style="@style/Widget.VfAssistant.Button.Primary"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="+ 新增" />
+                    android:layout_height="@dimen/assistant_button_height"
+                    android:layout_marginStart="@dimen/assistant_gap_sm"
+                    android:text="@string/assistant_add_todo" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 底栏 -->
+    <!-- 底栏：可见同步状态徽标 + 次按钮组 + 主按钮「一键锁屏」 -->
     <LinearLayout
+        style="@style/Widget.VfAssistant.Card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="@dimen/assistant_gap_md"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btn_lock_now"
-            android:layout_width="0dp"
-            android:layout_height="64dp"
-            android:layout_weight="1"
-            android:text="一键锁屏" />
+        <TextView
+            android:id="@+id/tv_sync_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_assistant_badge"
+            android:paddingStart="@dimen/assistant_badge_padding_h"
+            android:paddingTop="@dimen/assistant_badge_padding_v"
+            android:paddingEnd="@dimen/assistant_badge_padding_h"
+            android:paddingBottom="@dimen/assistant_badge_padding_v"
+            android:text="@string/assistant_sync_local_only"
+            android:textColor="@color/vf_color_sync_badge_text"
+            android:textSize="@dimen/assistant_text_badge" />
 
-        <Button
-            android:id="@+id/btn_background"
+        <View
             android:layout_width="0dp"
-            android:layout_height="64dp"
-            android:layout_weight="1"
-            android:text="切后台/原桌面" />
-
-        <Button
-            android:id="@+id/btn_mirror_spacedesk"
-            android:layout_width="0dp"
-            android:layout_height="64dp"
-            android:layout_weight="1"
-            android:text="投屏 spacedesk" />
+            android:layout_height="@dimen/assistant_spacer_height"
+            android:layout_weight="1" />
 
         <Button
             android:id="@+id/btn_sync_status"
-            android:layout_width="0dp"
-            android:layout_height="64dp"
-            android:layout_weight="1"
-            android:text="同步状态" />
+            style="@style/Widget.VfAssistant.Button.Secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_sync_status" />
 
         <Button
             android:id="@+id/btn_visual_settings"
-            android:layout_width="0dp"
-            android:layout_height="64dp"
-            android:layout_weight="1"
-            android:text="视觉设置" />
+            style="@style/Widget.VfAssistant.Button.Secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_visual_settings" />
+
+        <Button
+            android:id="@+id/btn_mirror_spacedesk"
+            style="@style/Widget.VfAssistant.Button.Secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_mirror_spacedesk" />
+
+        <Button
+            android:id="@+id/btn_background"
+            style="@style/Widget.VfAssistant.Button.Secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_background" />
+
+        <Button
+            android:id="@+id/btn_lock_now"
+            style="@style/Widget.VfAssistant.Button.Primary"
+            android:layout_width="@dimen/assistant_primary_button_width"
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_lock_now" />
     </LinearLayout>
 </LinearLayout>

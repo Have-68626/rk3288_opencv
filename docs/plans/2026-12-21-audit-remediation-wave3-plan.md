@@ -166,17 +166,17 @@ flowchart TD
   - **锁定态**：左时间与状态卡 + 右今日黄历卡 + 统一空态天气/节假日卡；未校准时仅展示一条统一主提示「时间待校准 · 黄历暂停翻日」（保留必要 View ID 避免四处重复）；底部解锁面板保留 `btn_face_unlock`（2A 未接线时禁用并写「人脸解锁（待接入）」）、`et_pin`（`textPassword|textNoSuggestions`、`maxLength="64"`、`maxLines="1"`、`imeOptions="actionDone|flagNoExtractUi"`）、`btn_pin_regular`、`btn_pin_emergency` 与结果提示；
   - **解锁态**：左栏卡片流（修复 `A-12` 消除天气/节假日同时写入 brief 与 extension 重复）+ 右栏待办卡片（可见编辑/删除按钮 + 底部新增行；不再每秒整表重建待办或重算黄历）+ 底栏主次分区（一键锁屏为主按钮；「切后台/原桌面」使用明确 `Intent.ACTION_MAIN` + `CATEGORY_HOME`；同步状态改为徽标/详情而非仅 Toast）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `AssistantUiPresenterTest.java` 补充：
     - `unlockedCardProjectionDoesNotDuplicateWeatherOrHolidayInExtensions`；
     - `lockActivityKeepsGuardedIdsAndNoUnlockedCalls`（继续严格守护 `btn_face_unlock`、`btn_pin_regular`、`btn_pin_emergency`、`buildLockUiState` 且不含 `buildUnlockedCards`/`listTodos(`）；
     - `homeActivityUsesExplicitHomeIntentAndDiffsTodoRender`（验证仅在待办列表变更时重建子视图，仅在跨分钟/日期或状态变化时重算黄历）；
     - 布局 XML 静态断言：`activity_assistant_lock.xml` 中 `et_pin` 保留密文单行与 `flagNoExtractUi`、无硬编码字号/重复主提示。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.ui.AssistantUiPresenterTest"`
-- [ ] **Step 3: 创建资源体系并重做两套布局与渲染逻辑（GREEN）**
+- [x] **Step 3: 创建资源体系并重做两套布局与渲染逻辑（GREEN）**
   - 创建 `colors.xml`/`dimens.xml`/`styles.xml` 与按钮/卡片 drawable；全量抽取硬编码文案进 `strings.xml`；仅在 `AndroidManifest.xml` 中给两个 Activity 绑定 `Theme.VfAssistant`；更新 `AssistantLockActivity.java`、`AssistantHomeActivity.java`、`AssistantUiPresenter.java`；在 `docs/guides/rk3288-device-acceptance.md` 登记双态明暗/校准逐屏截图检查表（暂标待真机验收）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js`
   - 输出提交草案：`feat(android): 新增 Theme.VfAssistant 并重做 1920x1080 锁定/解锁双态界面`。
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面助手深色主题色板（Theme.VfAssistant）：布局与代码动态颜色统一从此取，不散落硬编码色值。 -->
+<resources>
+    <color name="vf_color_bg">#0B1220</color>
+    <color name="vf_color_surface">#141C2E</color>
+    <color name="vf_color_divider">#26334D</color>
+    <color name="vf_color_text_primary">#F2F5FA</color>
+    <color name="vf_color_text_secondary">#B4C0D4</color>
+    <color name="vf_color_text_muted">#8794AB</color>
+    <color name="vf_color_primary">#2F6BFF</color>
+    <color name="vf_color_primary_pressed">#1E54D6</color>
+    <color name="vf_color_on_primary">#FFFFFF</color>
+    <color name="vf_color_secondary">#24324D</color>
+    <color name="vf_color_secondary_pressed">#31446A</color>
+    <color name="vf_color_danger">#D93B3B</color>
+    <color name="vf_color_danger_pressed">#B02A2A</color>
+    <color name="vf_color_disabled_bg">#2B364B</color>
+    <color name="vf_color_warning">#F0B429</color>
+    <color name="vf_color_warning_bg">#3A2C07</color>
+    <color name="vf_color_input_bg">#0F1626</color>
+    <color name="vf_color_input_stroke">#2F3F5E</color>
+    <color name="vf_color_badge_conflict_bg">#7A1F1F</color>
+    <color name="vf_color_badge_conflict_text">#FFE3E3</color>
+    <color name="vf_color_sync_badge_bg">#1E3A5F</color>
+    <color name="vf_color_sync_badge_text">#A9CCFF</color>
+</resources>
