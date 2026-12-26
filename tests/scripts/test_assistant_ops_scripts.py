@@ -382,7 +382,10 @@ class AdbOpsScriptTests(unittest.TestCase):
             self.assertTrue(result)
             combined = out.getvalue() + "\n" + err.getvalue()
             assert_no_secret(combined, "成功输出")
-            self.assertNotIn("run-as-output", combined)
+            # 真实断言：FakeRunner 返回的原始 stdout/stderr 整串不得被转发到脚本输出/错误。
+            self.assertNotIn(secret_stdout, combined)
+            self.assertNotIn(secret_stderr, combined)
+            self.assertIn("节点配置已导入设备 fixture-serial", out.getvalue())
             self.assertIn("fixture-serial", out.getvalue())
 
             calls = runner.calls

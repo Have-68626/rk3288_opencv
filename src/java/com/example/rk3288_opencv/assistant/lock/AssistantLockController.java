@@ -83,6 +83,10 @@ public final class AssistantLockController {
     private final LockLaunchCallback launchCallback;
     private final Ticker ticker;
     private final long preTimeoutMs;
+    /**
+     * presenceExecutor 必须串行执行（单线程），以串行化同一 provider 的 start/cancel；
+     * 并发执行器下 stale post-start cancel 理论可能停到新窗口（生产默认单线程不可达）。
+     */
     private final Executor presenceExecutor;
     private final Set<UiListener> uiListeners = new LinkedHashSet<UiListener>();
     private final AtomicBoolean started = new AtomicBoolean(false);
@@ -125,6 +129,11 @@ public final class AssistantLockController {
         this(clock, launchCallback, ticker, ownPackageName, idleTimeoutMs, preTimeoutMs, null);
     }
 
+    /**
+     * @param presenceExecutor 在座复核异步执行器：必须串行执行（单线程），以串行化同一 provider 的
+     *                         start/cancel；并发执行器下 stale post-start cancel 理论可能停到
+     *                         新窗口（生产默认单线程不可达）；null 使用懒建单线程默认执行器
+     */
     public AssistantLockController(ElapsedRealtimeClock clock, LockLaunchCallback launchCallback,
                                    Ticker ticker, String ownPackageName,
                                    long idleTimeoutMs, long preTimeoutMs, Executor presenceExecutor) {
@@ -241,6 +250,11 @@ public final class AssistantLockController {
         PresenceCheckProvider previous;
         synchronized (presenceLock) {
             previous = presenceCheckProvider;
+            if (previous == provider && provider != null) {
+                // m-3：幂等重复注入同一 provider 时直接返回，保持现 provider 与在途 pending 不变，
+                // 不递增 generation、不取消窗口。
+                return;
+            }
             presenceCheckProvider = provider;
             boundFaceBridge = null;
             presenceGeneration++;

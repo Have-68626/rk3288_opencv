@@ -84,11 +84,17 @@ public class AssistantLockActivity extends AppCompatActivity {
     private Button faceUnlockButton;
     private Button regularPinButton;
     private Button emergencyPinButton;
+    private String lastLockRenderKey;
 
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            render();
+            // R2（W3-4）：ticker 只按「黄历渲染 key | 锚点来源」短路，同一分钟内不重算黄历；
+            // 跨分钟/跨日/校准或来源变化才触发 render()。
+            String key = currentLockRenderKey();
+            if (!key.equals(lastLockRenderKey)) {
+                render();
+            }
             if (resumed) {
                 handler.postDelayed(this, 1000L);
             }
@@ -274,25 +280,35 @@ public class AssistantLockActivity extends AppCompatActivity {
             return true;
         } catch (IOException e) {
             Log.w(TAG, "load: 读取本地待办失败: " + e.getClass().getSimpleName());
-            quarantineCorruptStore();
+            if (!quarantineCorruptStore()) {
+                Log.w(TAG, "load: 损坏本地存储隔离失败");
+            }
             return false;
         }
     }
 
-    private void quarantineCorruptStore() {
+    /**
+     * 把损坏的本地存储改名隔离（保留原文件不删除）。返回 true 表示隔离成功或原路径已不存在；
+     * 返回 false 表示改名失败/异常、损坏文件仍留在原路径。
+     */
+    private boolean quarantineCorruptStore() {
         try {
-            File corrupt = new File(getFilesDir(), "assistant_store.txt");
+            File corrupt = store.getFile();
             if (!corrupt.exists()) {
-                return;
+                return true;
             }
-            File isolated = new File(getFilesDir(),
-                    "assistant_store.txt.corrupt-" + System.currentTimeMillis());
+            File parent = corrupt.getAbsoluteFile().getParentFile();
+            File isolated = new File(parent,
+                    corrupt.getName() + ".corrupt-" + System.currentTimeMillis());
             if (!corrupt.renameTo(isolated)) {
                 Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储失败");
+                return false;
             }
+            return true;
         } catch (RuntimeException e) {
             Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储异常: "
                     + e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -610,8 +626,10 @@ public class AssistantLockActivity extends AppCompatActivity {
         try {
             faceBridge.startWindow(FaceUnlockGate.DEFAULT_WINDOW_MS, callback);
         } catch (RuntimeException e) {
-            // 兜底：桥或驱动意外异常时恢复按钮与可读提示，绝不把按钮卡在禁用态。
+            // 兜底：桥或驱动意外异常时先幂等取消桥（可能已部分打开窗口/登记状态），再恢复按钮与
+            // 可读提示，绝不把按钮卡在禁用态。
             Log.w(TAG, "face_unlock_start_failed: " + e.getClass().getSimpleName());
+            faceBridge.cancel();
             applyFaceUnlockButtonState();
             Toast.makeText(this, R.string.assistant_face_unlock_error, Toast.LENGTH_SHORT).show();
             return;
@@ -685,7 +703,16 @@ public class AssistantLockActivity extends AppCompatActivity {
         finishAndRemoveTask();
     }
 
+    /** 锁屏轻量渲染 key：黄历分钟/日期/校准 key 与锚点来源（R2，W3-4）。 */
+    private String currentLockRenderKey() {
+        String almanacKey = presenter == null ? "uninit" : presenter.currentAlmanacRenderKey();
+        String source = anchor == null ? "none" : anchor.getSource().name();
+        return almanacKey + "|" + source;
+    }
+
     private void render() {
+        // R2：每次渲染开头记录 key（事件/卡片回调直接调用 render() 仍立即刷新；ticker 据此短路）。
+        lastLockRenderKey = currentLockRenderKey();
         AssistantUiPresenter.LockUiState state = presenter.buildLockUiState();
         boolean uncalibrated = !state.waitBannerText.isEmpty();
         setText(R.id.tv_lock_time, state.timeText);

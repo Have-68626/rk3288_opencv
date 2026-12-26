@@ -208,6 +208,10 @@ public final class AssistantFaceRecognitionBridge {
             // FACE-PIPE-018：识别回调运行在引擎身份发射门临界区内，回调实现只能
             // 「仅投递」——相机启停一律 post 到主线程，不阻塞引擎线程。start/stop
             // 同一主线程队列保持投递顺序，后投递的 stop 排在 start 之后执行即最终停采。
+            // R-3：主线程 FIFO 之外，若出现 native 先 post stop、main 后 post start 的交错
+            // （队列顺序 stop→start），真正兜底是桥 startWindow 在 cameraDriver.start() 返回后
+            // 的 startedToken 复核触发的第二次 stop（最终队列 stop→start→stop）；当前
+            // startWindow 仅由主线程调用，多线程并发 startWindow 的理论停错窗口不可达。
             // 注意：CameraForegroundService.start/stop 内部吞掉 Throwable 并记日志，
             // 生产路径下桥的 REJECT_CAMERA_FAILED 分支通常不可达（单测注入异常驱动覆盖）。
             mainHandler.post(() -> CameraForegroundService.start(appContext));
@@ -268,6 +272,10 @@ public final class AssistantFaceRecognitionBridge {
     /**
      * 开启人脸识别窗口：仅可用且未退避时启动相机并调度超时；重复点击不叠相机。
      * 任何拒绝都通过 {@link Callback#onWindowRejected(String)} 通知，绝不启动相机。
+     *
+     * <p>线程/调用方前提（R-3）：本方法按单调用方设计，生产路径仅由主线程调用（锁屏页点击 /
+     * 控制器适配器）。{@code windowToken}/{@code startedToken} 复核兜底的是 start 期间同线程的
+     * 解锁/取消/超时/新窗口替换；多线程并发调用 startWindow 的理论停错窗口不在保护范围内。
      */
     public void startWindow(long durationMs, Callback cb) {
         if (!isAvailable()) {
@@ -479,7 +487,8 @@ public final class AssistantFaceRecognitionBridge {
      * <ul>
      *   <li>{@code VERIFIED <personId> <pct>%} → matched=true，分数归一化到 0..1；</li>
      *   <li>{@code AUTH_FAIL ...} → matched=false（计入窗口失败/退避）；</li>
-     *   <li>JSON 结果（{@code {} 开头）尽力提取首个 {@code personId} 与 {@code score}/{@code similarity}；</li>
+     *   <li>JSON 结果（{@code {} 开头）仅从 {@code TopK.hits} 首个命中对象内取 {@code personId}
+     *       与 {@code score}（不回退 {@code face.score}/{@code similarity}）；</li>
      *   <li>{@code NO_FACE}/{@code RECOGNIZING}/{@code FACES ...} 与畸形文本静默忽略。</li>
      * </ul>
      * 所有异常在入口吞掉，绝不向 {@code MainActivity.onNativeResult} 冒泡。

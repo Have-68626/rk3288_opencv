@@ -247,8 +247,10 @@ public final class AssistantLocalStore {
      * 整体替换信息流卡片缓存（W4-3）：过滤 null/非法卡片（见 {@link #isValidCardForStore}），
      * 最多保留前 {@link #MAX_FEED_CARDS} 张有效卡片，写入防御性副本；仅改内存，落盘由调用方
      * {@link #save()} 完成。
+     *
+     * @return true 表示替换后的缓存内容与替换前不同（字段完全比较）；false 表示无变化
      */
-    public void replaceFeedCards(List<AssistantFeedCard> cards) {
+    public boolean replaceFeedCards(List<AssistantFeedCard> cards) {
         List<AssistantFeedCard> copy = new ArrayList<>();
         if (cards != null) {
             for (AssistantFeedCard c : cards) {
@@ -261,8 +263,10 @@ public final class AssistantLocalStore {
             }
         }
         synchronized (lock) {
+            boolean changed = !feedCardsEqual(feedCards, copy);
             feedCards.clear();
             feedCards.addAll(copy);
+            return changed;
         }
     }
 
@@ -281,11 +285,15 @@ public final class AssistantLocalStore {
      * 按 cardId 更新/追加信息流卡片（W4-3，供入站卡片帧增量更新）：同 cardId 原地替换，
      * 新 cardId 追加；null/空 cardId/越界卡片被跳过；缓存已满（{@link #MAX_FEED_CARDS}）时
      * 拒绝新 cardId（已有 cardId 仍可更新）。仅改内存，落盘由调用方 {@link #save()} 完成。
+     *
+     * @return true 表示缓存实际发生变化（新增卡片，或同 cardId 替换且字段值有变化）；
+     *         false 表示无变化（相同内容重复帧、非法卡片被过滤或缓存已满丢弃新 cardId）
      */
-    public void upsertFeedCards(List<AssistantFeedCard> cards) {
+    public boolean upsertFeedCards(List<AssistantFeedCard> cards) {
         if (cards == null) {
-            return;
+            return false;
         }
+        boolean changed = false;
         synchronized (lock) {
             for (AssistantFeedCard c : cards) {
                 if (!isValidCardForStore(c)) {
@@ -300,12 +308,47 @@ public final class AssistantLocalStore {
                     }
                 }
                 if (index >= 0) {
-                    feedCards.set(index, c.copy());
+                    if (!feedCardEquals(feedCards.get(index), c)) {
+                        feedCards.set(index, c.copy());
+                        changed = true;
+                    }
                 } else if (feedCards.size() < MAX_FEED_CARDS) {
                     feedCards.add(c.copy());
+                    changed = true;
                 }
             }
         }
+        return changed;
+    }
+
+    /** 卡片全部持久化字段完全相等比较（R-5：用于判断 upsert/replace 是否实际变化）。 */
+    private static boolean feedCardEquals(AssistantFeedCard a, AssistantFeedCard b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return AssistantTodoItem.nz(a.cardId).equals(AssistantTodoItem.nz(b.cardId))
+                && AssistantTodoItem.nz(a.cardType).equals(AssistantTodoItem.nz(b.cardType))
+                && AssistantTodoItem.nz(a.source).equals(AssistantTodoItem.nz(b.source))
+                && AssistantTodoItem.nz(a.visibility).equals(AssistantTodoItem.nz(b.visibility))
+                && a.priority == b.priority
+                && a.docRev == b.docRev
+                && a.issuedUtcMs == b.issuedUtcMs
+                && a.ttlSec == b.ttlSec
+                && AssistantTodoItem.nz(a.title).equals(AssistantTodoItem.nz(b.title))
+                && AssistantTodoItem.nz(a.summary).equals(AssistantTodoItem.nz(b.summary))
+                && AssistantTodoItem.nz(a.payloadJson).equals(AssistantTodoItem.nz(b.payloadJson));
+    }
+
+    private static boolean feedCardsEqual(List<AssistantFeedCard> a, List<AssistantFeedCard> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            if (!feedCardEquals(a.get(i), b.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 卡片写入前校验（M-2）：非法卡片不得进入缓存，否则会写出无法被 load 读回的文件。 */

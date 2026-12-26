@@ -32,8 +32,9 @@ public final class AssistantUiPresenter {
     public static final String ALMANAC_PAUSED_TEXT = WAIT_BANNER;
     public static final String CONFLICT_BADGE = "冲突副本";
     /**
-     * 2A 人脸识别回调尚未接线：锁定态按钮已禁用并显示「人脸解锁（待接入）」，此常量保留作为
-     * 未来接线时的 10s 窗口目标文案（既有单测断言其包含 10s）。
+     * 2A 人脸解锁已由 W4-1/W4-2 接线：锁定态按钮在模型、模板库与授权白名单齐全时启用并显示
+     * 本文案（「点击开启 10s 人脸解锁」），能力缺失时 fail-closed 禁用并显示缺失提示；本常量
+     * 仍与 strings.xml 的 {@code assistant_face_unlock_available} 保持一致（既有单测断言其含 10s）。
      */
     public static final String LOCK_FACE_HINT = "点击开启 10s 人脸解锁";
 
@@ -128,20 +129,15 @@ public final class AssistantUiPresenter {
         public final List<FeedCardViewModel.ViewCard> extensionCards;
         public final List<String> almanacDetailLines;
         public final boolean almanacPaused;
-        public final String timeText;
-        public final String dateText;
 
         HomeUiState(List<TodoRow> todos, List<String> briefLines,
                     List<FeedCardViewModel.ViewCard> extensionCards,
-                    List<String> almanacDetailLines, boolean almanacPaused,
-                    String timeText, String dateText) {
+                    List<String> almanacDetailLines, boolean almanacPaused) {
             this.todos = todos;
             this.briefLines = briefLines;
             this.extensionCards = extensionCards;
             this.almanacDetailLines = almanacDetailLines;
             this.almanacPaused = almanacPaused;
-            this.timeText = timeText;
-            this.dateText = dateText;
         }
     }
 
@@ -320,7 +316,6 @@ public final class AssistantUiPresenter {
             feedCards.setAlmanacSnapshot(almanac);
         }
         boolean calibrated = isCalibrated(almanac);
-        ClockState clockState = clockStateFor(calibrated);
 
         List<TodoRow> todos = new ArrayList<TodoRow>();
         List<FeedCardViewModel.ViewCard> cardPool = new ArrayList<FeedCardViewModel.ViewCard>();
@@ -357,8 +352,7 @@ public final class AssistantUiPresenter {
             detailLines.add("彭祖百忌: " + almanac.pengZuTaboo);
         }
         return new HomeUiState(todos, projection.briefLines,
-                projection.extensionCards, detailLines, paused,
-                clockState.timeText, clockState.dateText);
+                projection.extensionCards, detailLines, paused);
     }
 
     /**

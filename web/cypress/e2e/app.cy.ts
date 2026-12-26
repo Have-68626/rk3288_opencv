@@ -530,11 +530,11 @@ describe('RK3288 本地控制台（mock 冒烟）', () => {
   for (const theme of ['light', 'dark'] as const) {
     it(`启动页 loading 态在 ${theme} 主题下文字对比度 >= 4.5 且背景随主题切换`, () => {
       // 在断言结束前让 settings 请求保持挂起，确保读到的是 loading 态而非已跳转的 /home。
-      // 15s 只是窗口上限（不是固定等待）：断言完成后用例立即结束，浏览器随之销毁请求，
-      // 不调用 cy.wait 等待响应，避免给 CI 加长耗时；apiTimeoutMs 同步放大防止前端先行超时。
-      cy.intercept('GET', '/api/v1/settings', {
-        delay: 15000,
-        body: { ok: true, data: Cypress._.cloneDeep(settingsFixture) },
+      // M-3（W3-3 续）：用不自动回复的 intercept handler 让请求一直 pending，不再依赖固定
+      // delay 时间窗口（请求 pending 不阻塞页面 load 事件）；断言完成后用例结束即销毁请求，
+      // 不调用 cy.wait 等待响应。apiTimeoutMs 放大避免前端先行超时。
+      cy.intercept('GET', '/api/v1/settings', () => {
+        // 故意不调用 req.reply / req.continue：拦截请求保持 pending。
       }).as('slowSettings')
       cy.visit('/', {
         onBeforeLoad(win) {

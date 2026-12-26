@@ -465,6 +465,20 @@ public class AssistantFaceRecognitionBridgeTest {
                         && lockSrc.contains("R.string.assistant_face_unlock_unavailable"));
         assertTrue("startWindow 意外异常必须有兜底提示",
                 lockSrc.contains("R.string.assistant_face_unlock_error"));
+        // R-1：startWindow catch 必须先幂等 cancel 桥，再恢复按钮与提示。
+        String clickBody = methodBody(lockSrc, "private void onFaceUnlockClicked()");
+        int faceCatchAt = clickBody.indexOf("catch (RuntimeException e)");
+        assertTrue("onFaceUnlockClicked 必须保留 startWindow 异常兜底", faceCatchAt >= 0);
+        String faceCatchBody = clickBody.substring(faceCatchAt);
+        assertTrue("startWindow 异常兜底必须先幂等取消桥",
+                faceCatchBody.contains("faceBridge.cancel()"));
+        assertTrue("取消桥必须先于恢复按钮与异常提示",
+                faceCatchBody.indexOf("faceBridge.cancel()")
+                        < faceCatchBody.indexOf("applyFaceUnlockButtonState()")
+                        && faceCatchBody.indexOf("faceBridge.cancel()")
+                        < faceCatchBody.indexOf("R.string.assistant_face_unlock_error"));
+        assertTrue("异常兜底仍必须显示失败提示",
+                faceCatchBody.contains("R.string.assistant_face_unlock_error"));
 
         int resumeIdx = lockSrc.indexOf("protected void onResume()");
         int pauseIdx = lockSrc.indexOf("protected void onPause()");
@@ -987,6 +1001,30 @@ public class AssistantFaceRecognitionBridgeTest {
         Matcher m = Pattern.compile("<string name=\"" + Pattern.quote(name) + "\">([^<]*)</string>")
                 .matcher(xml);
         return m.find() ? m.group(1) : null;
+    }
+
+    private static String methodBody(String src, String signature) {
+        int sig = src.indexOf(signature);
+        if (sig < 0) {
+            return "";
+        }
+        int open = src.indexOf('{', sig);
+        if (open < 0) {
+            return "";
+        }
+        int depth = 0;
+        for (int i = open; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return src.substring(open, i + 1);
+                }
+            }
+        }
+        return "";
     }
 
     private static String readRepoFile(String relativePath) throws IOException {

@@ -211,6 +211,8 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
     cy.contains('节点服务暂不可用')
     // Cypress 测试体同步入队后立即执行，开关必须在命令队列里切换，
     // 否则会在 cy.visit 真正运行前就被置为 false，导致首次请求直接成功。
+    // M-8（W3-3 续）：内存拦截在同一事件循环内同步处理请求；翻转命令已排在点击之前，
+    // StrictMode 第二次挂载的请求不存在晚于本轮 cy.then 才被处理的竞态，理论窗口不可达。
     cy.then(() => {
       nodesShouldFail = false
     })
@@ -325,6 +327,8 @@ describe('桌面助手管理页（#/assistant，mock 冒烟）', () => {
     // 首次策略加载失败态出现（不再等待固定次数的失败请求）。
     cy.contains('策略加载被拒绝')
     // 同节点用例：开关切换必须作为命令执行，不能同步发生在 cy.visit 入队之前。
+    // M-8（W3-3 续）：内存拦截同步处理请求，且翻转命令排在点击之前；StrictMode 第二次挂载
+    // 的请求不存在晚于 cy.then 才被处理的竞态，理论窗口不可达。
     cy.then(() => {
       policyShouldFail = false
     })

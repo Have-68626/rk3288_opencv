@@ -258,25 +258,35 @@ public class AssistantHomeActivity extends AppCompatActivity {
             return true;
         } catch (IOException e) {
             Log.w(TAG, "load: 读取本地待办失败: " + e.getClass().getSimpleName());
-            quarantineCorruptStore();
+            if (!quarantineCorruptStore()) {
+                Log.w(TAG, "load: 损坏本地存储隔离失败，禁止本地保存覆盖原文件");
+            }
             return false;
         }
     }
 
-    private void quarantineCorruptStore() {
+    /**
+     * 把损坏的本地存储改名隔离（保留原文件不删除）。返回 true 表示隔离成功或原路径已不存在；
+     * 返回 false 表示改名失败/异常、损坏文件仍留在原路径，调用方必须禁止本地保存以免覆盖。
+     */
+    private boolean quarantineCorruptStore() {
         try {
-            File corrupt = new File(getFilesDir(), "assistant_store.txt");
+            File corrupt = store.getFile();
             if (!corrupt.exists()) {
-                return;
+                return true;
             }
-            File isolated = new File(getFilesDir(),
-                    "assistant_store.txt.corrupt-" + System.currentTimeMillis());
+            File parent = corrupt.getAbsoluteFile().getParentFile();
+            File isolated = new File(parent,
+                    corrupt.getName() + ".corrupt-" + System.currentTimeMillis());
             if (!corrupt.renameTo(isolated)) {
                 Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储失败");
+                return false;
             }
+            return true;
         } catch (RuntimeException e) {
             Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储异常: "
                     + e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -470,6 +480,13 @@ public class AssistantHomeActivity extends AppCompatActivity {
     }
 
     private void persistStore() {
+        if (!storeLoaded) {
+            // R-3 fail-closed：store.load() 失败（尤其隔离改名也失败时损坏文件仍在原路径）禁止
+            // 本地 save() 以空库覆盖损坏文件；提示用户保存失败。
+            Log.w(TAG, "persist: 本地存储未成功加载，跳过保存以免覆盖原文件");
+            Toast.makeText(this, R.string.assistant_todo_save_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
         try {
             store.save();
         } catch (IOException e) {
@@ -801,6 +818,9 @@ public class AssistantHomeActivity extends AppCompatActivity {
         } else {
             // onTickRender 已包含 renderSyncStatus()，避免重复刷新同步徽标。
             onTickRender();
+            // R1（W3-4）：同实例恢复时补刷卡片区（brief/扩展卡片/天气新鲜度），不重建待办、
+            // 不重算黄历（ticker 每秒路径仍不刷卡片区）。
+            renderFeedCards();
         }
         if (resumed) {
             handler.postDelayed(ticker, 1000L);

@@ -540,8 +540,8 @@ public class AssistantLockControllerTest {
 
         executor.runAll();
         assertEquals(1, provider.startCalls);
-        assertEquals("复核窗口时长默认使用 preTimeoutMs", DeviceLockStateMachine.DEFAULT_PRE_TIMEOUT_MS,
-                provider.lastDurationMs);
+        assertEquals("provider 接口接收 preTimeoutMs（桥适配器再钳制到门禁 10s）",
+                DeviceLockStateMachine.DEFAULT_PRE_TIMEOUT_MS, provider.lastDurationMs);
         assertTrue(provider.windowOpen);
 
         // 授权结果到达：续期 + 立即停采 + 停 provider 窗口。
@@ -1134,6 +1134,38 @@ public class AssistantLockControllerTest {
     }
 
     @Test
+    public void settingSamePresenceProviderAgainDoesNotInvalidateInFlightCheck() {
+        FakeClock clock = new FakeClock(27_000_000L);
+        FakeLaunchCallback launcher = new FakeLaunchCallback();
+        QueueExecutor executor = new QueueExecutor();
+        AssistantLockController controller = newController(clock, launcher, executor);
+        controller.setCameraWakeCallback(new RecordingCameraWake());
+        FakePresenceProvider provider = new FakePresenceProvider();
+        controller.setPresenceCheckProvider(provider);
+        controller.unlockToAssistant();
+        clock.advance(285_000L);
+        controller.tick();
+        executor.runAll();
+        assertEquals(1, provider.startCalls);
+        assertTrue(provider.windowOpen);
+
+        // m-3：幂等重复注入同一 provider，不得作废在途复核/取消窗口。
+        controller.setPresenceCheckProvider(provider);
+        assertEquals("幂等设置不得停采在途窗口", 0, provider.cancelCalls);
+        assertTrue("幂等设置不得关闭在途窗口", provider.windowOpen);
+
+        provider.authorize("owner");
+        assertEquals("在途复核仍应被接受并续期", DeviceLockState.UNLOCKED_ASSISTANT,
+                controller.getState());
+        assertTrue("授权后必须确保 provider 停采", provider.cancelCalls >= 1);
+        clock.advance(DeviceLockStateMachine.DEFAULT_PRE_TIMEOUT_MS);
+        controller.tick();
+        assertEquals("续期后原超时点不得锁屏", DeviceLockState.UNLOCKED_ASSISTANT,
+                controller.getState());
+        assertEquals(0, launcher.calls);
+    }
+
+    @Test
     public void stopCancelsPendingPresenceCheckAndIgnoresLateAuthorizedResult() {
         FakeClock clock = new FakeClock(23_000_000L);
         FakeLaunchCallback launcher = new FakeLaunchCallback();
@@ -1273,7 +1305,7 @@ public class AssistantLockControllerTest {
     }
 
     @Test
-    public void lockAndHomeActivitiesBindDeviceFaceBridgeAndHomeClearsOnDestroy() throws Exception {
+    public void lockAndHomeActivitiesBindDeviceFaceBridgeAndBothClearOnTeardown() throws Exception {
         String lockSrc = readRepoFile(
                 "src/java/com/example/rk3288_opencv/assistant/ui/AssistantLockActivity.java");
         assertTrue("锁屏页必须经设备端工厂构造人脸桥",

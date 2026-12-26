@@ -768,9 +768,14 @@ public final class NodeSyncCoordinator {
         }
         AssistantFeedCard card = parseFeedCardFromJson(json);
         if (card == null) return;
+        final boolean changed;
         try {
-            store.upsertFeedCards(Collections.singletonList(card));
+            changed = store.upsertFeedCards(Collections.singletonList(card));
         } catch (RuntimeException ignored) {
+            return;
+        }
+        if (!changed) {
+            // R-5：相同卡片重复帧或缓存已满丢弃新 cardId 时无实际变化，跳过落盘与监听器通知。
             return;
         }
         try {

@@ -758,12 +758,30 @@ public class AssistantNodeImportManagerTest {
             assertTrue("!storeLoaded 早退必须位于 buildNodeConfig 之前",
                     setup.indexOf("if (!storeLoaded)") >= 0
                             && setup.indexOf("if (!storeLoaded)") < setup.indexOf("buildNodeConfig"));
-            assertTrue("load 失败必须隔离损坏文件而非静默覆盖",
-                    src.contains("assistant_store.txt.corrupt-"));
             String loadHelper = methodBody(src, "private boolean loadLocalStore()");
             assertTrue(loadHelper.contains("store.load()")
                     && loadHelper.contains("quarantineCorruptStore()"));
+            assertTrue("load 失败必须返回 false", loadHelper.contains("return false;"));
+            // R-3：隔离改用 store.getFile() 与 name + ".corrupt-" 后缀，不再硬编码文件名。
+            String quarantine = methodBody(src, "private boolean quarantineCorruptStore()");
+            assertTrue("必须存在返回 boolean 的 quarantineCorruptStore()", quarantine.length() > 0);
+            assertTrue("隔离必须经 store.getFile() 取实际存储路径",
+                    quarantine.contains("store.getFile()"));
+            assertTrue("隔离文件名必须附加 .corrupt- 后缀",
+                    quarantine.contains("\".corrupt-\""));
+            assertFalse("隔离路径不得再硬编码 assistant_store.txt",
+                    quarantine.contains("\"assistant_store.txt\""));
+            assertTrue("隔离失败必须返回 false（供调用方禁止覆盖）",
+                    quarantine.contains("return false;"));
         }
+        // R-3：Home 本地保存必须在 storeLoaded 为 false 时早退，禁止覆盖损坏文件。
+        String persist = methodBody(home, "private void persistStore()");
+        assertTrue("Home 必须存在 persistStore()", persist.length() > 0);
+        assertTrue("persistStore 必须含 storeLoaded 早退", persist.contains("if (!storeLoaded)"));
+        assertTrue("storeLoaded 早退必须位于 store.save() 之前",
+                persist.indexOf("if (!storeLoaded)") >= 0
+                        && persist.indexOf("if (!storeLoaded)") < persist.indexOf("store.save()"));
+        assertFalse("Lock 不得新增本地 store.save() 覆盖路径", lock.contains("store.save()"));
         assertFalse(lock.contains("buildUnlockedCards"));
         assertFalse(lock.contains("listTodos("));
     }

@@ -451,6 +451,19 @@ public class AssistantUiPresenterTest {
         assertTrue("ticker 必须经签名差分待办刷新路径", tickBody.contains("renderTodos()"));
         assertFalse("ticker 不得调用全量 buildHomeUiState", tickBody.contains("buildHomeUiState"));
         assertFalse("ticker 不得调用 buildUnlockedCards", tickBody.contains("buildUnlockedCards"));
+        assertFalse("ticker 轻量路径不得每秒钟重建卡片区", tickBody.contains("renderFeedCards"));
+
+        // R1（W3-4）：同实例 onResume（renderedOnce 为 true）轻量路径必须补刷卡片区，
+        // 使后台/视觉设置返回后 brief/扩展卡片/天气新鲜度可刷新。
+        String resumeBody = methodBody(homeSrc, "protected void onResume()");
+        assertTrue("必须存在 onResume()", resumeBody.length() > 0);
+        int resumeElseAt = resumeBody.indexOf("} else {");
+        assertTrue("onResume 必须保留 renderedOnce 的 else 分支", resumeElseAt >= 0);
+        String resumeElseBody = resumeBody.substring(resumeElseAt);
+        assertTrue("同实例 onResume 必须走 onTickRender()",
+                resumeElseBody.contains("onTickRender()"));
+        assertTrue("同实例 onResume else 分支必须补 renderFeedCards()",
+                resumeElseBody.contains("renderFeedCards()"));
 
         // I-1：render() 不得再硬编码 force=true 绕过签名门控；待办重建只能走签名差分路径。
         assertFalse("不得保留绕过签名门控的 renderTodos(true)", homeSrc.contains("renderTodos(true)"));
@@ -602,6 +615,62 @@ public class AssistantUiPresenterTest {
                 attrValue(elementNode(homeLayout, "Button", "btn_lock_now"), "style"));
         assertEquals("@style/Widget.VfAssistant.Button.Secondary",
                 attrValue(elementNode(homeLayout, "Button", "btn_background"), "style"));
+    }
+
+    @Test
+    public void lockTickerShortCircuitsRenderByAlmanacKeyAndAnchorSource() throws Exception {
+        String lockSrc = readSource(
+                "src/java/com/example/rk3288_opencv/assistant/ui/AssistantLockActivity.java");
+        // R2（W3-4）：锁屏 ticker 先算 key，与上次相同时跳过 render()，仍保留 render() 调用。
+        String tickerBody = methodBody(lockSrc, "private final Runnable ticker");
+        assertTrue("锁屏必须存在 ticker 字段", tickerBody.length() > 0);
+        assertTrue("ticker 必须计算当前渲染 key", tickerBody.contains("currentLockRenderKey()"));
+        assertTrue("ticker 必须与上次 key 比较短路",
+                tickerBody.contains("!key.equals(lastLockRenderKey)"));
+        assertTrue("ticker 仍必须调用 render()", tickerBody.contains("render();"));
+        assertTrue("key 比较短路必须位于 render() 之前",
+                tickerBody.indexOf("key.equals(lastLockRenderKey)")
+                        < tickerBody.indexOf("render();"));
+
+        String keyBody = methodBody(lockSrc, "private String currentLockRenderKey()");
+        assertTrue("锁屏必须提供 currentLockRenderKey()", keyBody.length() > 0);
+        assertTrue("key 必须包含黄历渲染 key",
+                keyBody.contains("presenter.currentAlmanacRenderKey()"));
+        assertTrue("key 必须包含锚点来源", keyBody.contains("getSource().name()"));
+
+        String renderBody = methodBody(lockSrc, "private void render()");
+        assertTrue("render() 开头必须记录渲染 key",
+                renderBody.contains("lastLockRenderKey = currentLockRenderKey()"));
+        assertTrue("render() 必须在构建锁屏状态之前记录 key",
+                renderBody.indexOf("lastLockRenderKey = currentLockRenderKey()")
+                        < renderBody.indexOf("buildLockUiState()"));
+        // 保留未校准统一主提示与既有锁屏守卫。
+        assertTrue("未校准统一主提示必须保留", renderBody.contains("assistant_wait_banner"));
+    }
+
+    @Test
+    public void conflictProjectionHandlesFlagAndTitlePrefixIndependently() {
+        // R5（W3-4）：isConflictCopy 标志位与「[冲突副本]」标题前缀是两条独立判定分支。
+        AssistantTodoItem flagOnly = new AssistantTodoItem();
+        flagOnly.todoId = "todo-c-flag";
+        flagOnly.title = "买快递";
+        flagOnly.isConflictCopy = true;
+        List<AssistantUiPresenter.TodoRow> byFlag =
+                AssistantUiPresenter.todoRowsFromItems(Collections.singletonList(flagOnly));
+        assertEquals(1, byFlag.size());
+        assertTrue("仅 isConflictCopy=true（标题无前缀）必须判冲突副本", byFlag.get(0).conflictCopy);
+        assertEquals(AssistantUiPresenter.CONFLICT_BADGE, byFlag.get(0).badgeText);
+
+        AssistantTodoItem prefixOnly = new AssistantTodoItem();
+        prefixOnly.todoId = "todo-c-prefix";
+        prefixOnly.title = "[冲突副本] 买快递";
+        prefixOnly.isConflictCopy = false;
+        List<AssistantUiPresenter.TodoRow> byPrefix =
+                AssistantUiPresenter.todoRowsFromItems(Collections.singletonList(prefixOnly));
+        assertEquals(1, byPrefix.size());
+        assertTrue("仅标题以 [冲突副本] 开头（isConflictCopy=false）必须判冲突副本",
+                byPrefix.get(0).conflictCopy);
+        assertEquals(AssistantUiPresenter.CONFLICT_BADGE, byPrefix.get(0).badgeText);
     }
 
     private static int countOccurrences(String text, String needle) {
