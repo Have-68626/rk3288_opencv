@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-20
+as_of=2026-12-27
 -->
 
 # 终端能力矩阵（Android / Windows / Linux / Web / CLI）
@@ -54,14 +54,14 @@ as_of=2026-12-20
 - **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/windows-web-spa/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
 - **限制**：默认仅监听 `127.0.0.1`（不暴露局域网/公网）；M4-2b 起 `--host` 可显式绑定非回环地址，但**必须**同时配置 `VF_SERVICE_HTTP_AUTH_TOKEN`，否则拒绝启动。需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
 - **变体**：`win_unit_tests`（+ `win_face_database_perf`）、`win_face_eval_cli`、`win_face_bench_cli`。
-- **桌面助手服务端（Phase 1）**：`/ws/assistant` 无墙钟双向 PSK-HMAC 握手 + HKDF/AES-256-GCM 帧加密 WS 枢纽（`AssistantWsHub`，单帧 1 MiB、严格单调序号反重放）；`AssistantStore` 持久化待办冲突副本、通用卡片信封、双级 PIN 信封（拒绝降级、PBKDF2 ≥210,000 轮）与锁屏策略；天气 Open-Meteo 适配器与年度节假日表加载器（`WeatherFetcher`/`HolidayTableLoader`）；REST `/api/v1/assistant/*`：Admin 管理 Token/策略/PIN/节点快照，L0 只读帧与视觉事件/公开信息流/待办，L1 推通用卡片与单向远程上锁，L2（远程解锁、PIN/模板/PSK 导出与逃生机制）协议层零暴露；`/ws/assistant` 不使用全局 Admin Token。跨端回环集成测试见 `tests/win/test_assistant_e2e_sync.cpp`。
+- **桌面助手服务端（Phase 1）**：`/ws/assistant` 无墙钟双向 PSK-HMAC 握手 + HKDF/AES-256-GCM 帧加密 WS 枢纽（`AssistantWsHub`，单帧 1 MiB、严格单调序号反重放）；`AssistantStore` 持久化待办冲突副本、通用卡片信封、双级 PIN 信封（拒绝降级、PBKDF2 ≥210,000 轮）与锁屏策略；天气 Open-Meteo 适配器与年度节假日表加载器（`WeatherFetcher`/`HolidayTableLoader`）；REST `/api/v1/assistant/*`：Admin 管理 Token/策略/PIN/节点快照，L0 只读帧与视觉事件/公开信息流/待办，L1 推通用卡片与单向远程上锁，L2（远程解锁、PIN/模板/PSK 导出与逃生机制）协议层零暴露；`/ws/assistant` 不使用全局 Admin Token。同进程 C++ 集成测试（真实 `HttpFacesServer`/`AssistantWsHub` 与模拟节点客户端，不覆盖 Android/Web 真实客户端）见 `tests/win/test_assistant_e2e_sync.cpp`。
 
 ### 2.3 Web SPA
 
 - **产物 / 构建**：`source → ../src/service/app/webroot`（Vite `emptyOutDir: true`、`base: './'`），构建产物入库供 Windows 服务托管；`pnpm -C web install && pnpm -C web build`（`tsc -b && vite build`）。
 - **开发**：`pnpm -C web dev`（Vite），`/api` 代理到 `http://127.0.0.1:8080`，可用 `VITE_DEV_PROXY_TARGET` 覆盖。
-- **页面**：`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、`SettingsPage`（含 `LocalSettingsTab`/`ServerSettingsTab`）与懒加载「桌面助手」管理页 `AssistantPage`（`#/assistant`）；栈为 React 18 + TypeScript 5.9 + Ant Design 5 + react-router。
-- **能力**：MJPEG 预览、相机/分辨率/FPS、翻转 X/Y、注册 `personId`、清空库、模型状态/重载、设置读写（写 `%APPDATA%\rk_wcfr\config.json` 并热生效）、打开隐私设置、主题/语言/启动页本地偏好；`#/assistant` 懒加载管理页管理三节点在线状态、待办、锁屏公开策略与授权白名单、常规 PIN 轮换（不回显明文）、L0/L1 Token 签发与吊销（独立懒加载分 chunk，首屏 eager JS 预算 ≤700 KB）。
+- **页面**：`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、懒加载人员库页 `PersonsPage`（`#/persons`，人员库列表、删除二次确认、重命名 409 冲突提示）、`SettingsPage`（含 `LocalSettingsTab`/`ServerSettingsTab`）与懒加载「桌面助手」管理页 `AssistantPage`（`#/assistant`）；栈为 React 18 + TypeScript 5.9 + Ant Design 5 + react-router。
+- **能力**：MJPEG 预览、相机/分辨率/FPS、翻转 X/Y、注册 `personId`、清空库、模型状态/重载、设置读写（写 `%APPDATA%\rk_wcfr\config.json` 并热生效）、打开隐私设置、主题/语言/启动页本地偏好；`#/persons` 人员库管理（列表、删除二次确认、重命名冲突 409 保留弹窗）；`#/assistant` 懒加载管理页管理三节点在线状态、待办、锁屏公开策略与授权白名单、常规 PIN 轮换（不回显明文）、L0/L1 Token 签发与吊销（独立懒加载分 chunk，首屏 eager JS 预算 ≤700 KB）。
 - **限制**：主题/语言/API 超时/缓存策略仅存浏览器本地，不写后端；不接触硬件与密钥；E2E 需要运行中的后端。
 
 ### 2.4 目标设备外设能力（Android 现场端，2026-09-18 实测）

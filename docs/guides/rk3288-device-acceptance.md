@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-26
+as_of=2026-12-27
 -->
 
 # RK3288 Android 设备验收清单（人工执行）
@@ -185,21 +185,21 @@ as_of=2026-12-26
 
 A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZATION.md](../RK3288_OPTIMIZATION.md) §5。
 
-## 7. 个人桌面助手终端 Phase 1 真机人工验收（待人工实机执行）
+## 7. 个人桌面助手终端 Phase 1 真机人工验收（分阶段实测，整体未全部通过）
 
-> **执行状态：待人工实机执行**。本节清单尚未在机 A（脱敏设备标识 `69d83c2ce659`）与机 B（`f09acaca146d`）上执行；下方全部条目在当前仓库状态下**没有任何 RK3288 实机通过证据**，不得标记为“已通过”。本机自动化测试（Windows/Linux C++ 服务单测、Gradle 单测/lint、Web Vitest/E2E、Python 脚本测试与跨端回环集成测试 `tests/win/test_assistant_e2e_sync.cpp`）只证明软件逻辑与协议闭环，不替代实机验收。
+> **执行状态：已分阶段实测，部分通过、整体未全部通过**。2026-12-20 至 2026-12-27 已在机 A（`192.168.5.2:5555`，脱敏设备标识 `69d83c2ce659`）与机 B（`192.168.5.3:5555`，`f09acaca146d`）上执行多轮实测，结果见 §7.1（2026-12-20 无人值守实测，部分通过，整体未通过）、§7.2（2026-12-20 M4-9 真机复验，部分通过）、§7.3（2026-12-21 A 组锁屏修复，单机尚无真机复测）、§7.4/§7.5（2026-12-27 `Theme.VfAssistant` 双态界面与 Wave 4 双机验收，部分通过）；下方「验收结果登记表」为首轮清单模板，逐项实测结论以 §7.1–§7.5 对照表为准。**未覆盖项、阻塞项与失败项见各节说明，不得视为整体通过**；无对应测量与判据记录不得标记为“已通过”。本机自动化测试（Windows/Linux C++ 服务单测、Gradle 单测/lint、Web Vitest/E2E、Python 脚本测试，以及同进程 C++ 集成测试 `tests/win/test_assistant_e2e_sync.cpp`：真实 `HttpFacesServer`/`AssistantWsHub` 与模拟节点客户端，不覆盖 Android/Web 真实客户端）只证明软件逻辑与协议闭环，不替代实机验收。
 >
 > **通用前置**：
 > 1. 两台 RK3288（Android 7.1.2 API 25，`armeabi-v7a`，无 NPU）均安装当前 debug APK，并完成 [助手配对脚本](../../scripts/README.md) 生成的三对 PSK 与保底 PIN 信封导入（明文 PIN 仅离线保管，不落盘、不入日志）。
-> 2. 启用强控锁屏与开机自启前，先执行 `scripts/assistant_adb_ops.py` 的 `verify_adb_tcp_5555`，确认本机 TCP ADB 调试端口已开启且可达；**禁止**在验收过程中关闭 ADB 调试、修改网络配置、执行 `adb root`/`remount`/`setprop` 或卸载/清数据。
+> 2. 启用强控锁屏与开机自启前，先执行 `python scripts/assistant_adb_ops.py verify --serial <serial>`（所有子命令 `verify` / `provision` / `emergency-unlock` / `import-node-config` 均必填 `--serial`），确认本机 TCP ADB 调试端口（`service.adb.tcp.port=5555`）已开启且目标可达，未开启时脚本 fail-closed 拒绝继续；**禁止**在验收过程中关闭 ADB 调试、修改网络配置、执行 `adb root`/`remount`/`setprop` 或卸载/清数据。
 > 3. 记录 commit 哈希、APK 构建信息、设备画像（脱敏）、三节点连接拓扑与 `adb logcat` 关键 Tag（`AssistantLockUI` / `AssistantHomeUI` / `AssistantBootReceiver` / `AssistantDeviceAdmin` / `AssistantLockA11y`）。日志先脱敏，不保存 PIN 明文、模板或密钥。
-> 4. 每项均需留存原始测量/日志证据与判据结论；无证据不得判通过。异常时可使用 `/data/local/tmp/vf_assistant_escape` 逃生标记（见第 ② 项）或 `scripts/assistant_adb_ops.py` 的 `emergency_unlock`。
+> 4. 每项均需留存原始测量/日志证据与判据结论；无证据不得判通过。异常时可使用 `/data/local/tmp/vf_assistant_escape` 逃生标记（见第 ② 项）或运行 `python scripts/assistant_adb_ops.py emergency-unlock --serial <serial>`。
 
 ### ① TCP ADB `:5555` 前置检查与 `dpm set-device-owner`
 
-- **步骤**：在笔记本通过 `adb connect <机 A/机 B 局域网地址>:5555` 分别确认两台设备 TCP ADB 开启且 `adb shell id` 为 root；运行 `scripts/assistant_adb_ops.py verify_adb_tcp_5555`（如脚本提供参数以脚本帮助为准）；再对两台设备执行一次性 `adb shell dpm set-device-owner com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`（或脚本封装流程）。
-- **判据**：两台设备 `:5555` 均可达且 TCP ADB 处于开启态；`dpm` 返回 success 且 `dumpsys device_policy` 可见本 App 为 Device Owner；未修改任何 ADB/网络设置。
-- **留证**：命令输出（脱敏）、`dumpsys device_policy` 摘要、设备标识脱敏值。
+- **步骤**：在笔记本通过 `adb connect <机 A/机 B 局域网地址>:5555` 分别确认两台设备 TCP ADB 开启且 `adb shell id` 为 root；运行 `python scripts/assistant_adb_ops.py verify --serial <serial>`（如 `192.168.5.2:5555`）；再对两台设备执行一次性 `python scripts/assistant_adb_ops.py provision --serial <serial>`（或等价的手工 `adb shell dpm set-device-owner com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`）。`provision` 先执行同一 `:5555` 前置核验（不通过即 fail-closed），再执行 `dpm set-device-owner`，随后读取既有 `settings get secure enabled_accessibility_services`，**合并**（不覆盖原有服务）追加 `com.example.rk3288_opencv/.assistant.lock.AssistantLockAccessibilityService` 后写回，最后设置 `accessibility_enabled=1`。
+- **判据**：两台设备 `:5555` 均可达且 TCP ADB 处于开启态；`dpm` 返回 success 且 `dumpsys device_policy` 可见本 App 为 Device Owner；`settings get secure enabled_accessibility_services` 含完整组件名 `com.example.rk3288_opencv/.assistant.lock.AssistantLockAccessibilityService` 且保留既有服务，`accessibility_enabled=1`；未修改任何 ADB/网络设置。
+- **留证**：命令输出（脱敏）、`dumpsys device_policy` 摘要、`settings get secure enabled_accessibility_services` 与 `accessibility_enabled` 输出、设备标识脱敏值。
 
 ### ② 物理断电重启后时钟回退态下的开机自启锁屏 + 最终保底离线 PIN 脱困 + ADB 逃生演练
 
@@ -207,7 +207,7 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
   1. 确认 `assistant_mode_enabled = true`、无 `/data/local/tmp/vf_assistant_escape` 标记；断开笔记本网络；物理断电重启机 A/机 B（暴露纽扣电池耗尽导致的墙钟回退/未校准态）。
   2. 开机完成广播后观察是否自动拉起 `AssistantLockActivity` 并进入 `LOCKED`（`startLockTask()` / 无障碍降级任一路径生效）；确认锁屏仅展示公开信息，无 2017 年虚构黄历，出现“时间待校准”并暂停翻日。
   3. 在常规 PIN 被退避或未同步/无网场景下，使用最终保底离线 PIN 在锁屏页解锁；观察解锁成功、审计事件写入本地日志并待笔记本重连后回传。
-  4. 重新锁定后执行 ADB 逃生演练：在设备上创建 `/data/local/tmp/vf_assistant_escape`（或运行 `scripts/assistant_adb_ops.py` 的 `emergency_unlock`），确认广播 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK` 后退出 Kiosk / 回到原桌面；再次重启设备确认存在逃生标记时 `AssistantBootReceiver` 跳过锁屏。
+  4. 重新锁定后执行 ADB 逃生演练：在设备上创建 `/data/local/tmp/vf_assistant_escape`（或运行 `python scripts/assistant_adb_ops.py emergency-unlock --serial <serial>`，脚本会写入标记并广播 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK`），确认广播后退出 Kiosk / 回到原桌面；再次重启设备确认存在逃生标记时 `AssistantBootReceiver` 跳过锁屏。
   5. 清理逃生标记并复核设备未变砖、ADB `:5555` 仍开启。
 - **判据**：断电重启自动锁屏生效；无锚点不显示错误日期/黄历；保底 PIN 在无网/常规退避下独立可用且审计可查；逃生标记存在时重启不锁屏且可退出 Kiosk；全程未修改 ADB/网络设置。
 - **留证**：重启前后 `adb logcat`、锁屏界面截图（不出现在仓库的敏感内容）、保底审计记录、逃生标记存在/删除的 `ls -l /data/local/tmp` 输出。
@@ -236,7 +236,7 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 - **判据**：笔记本离线后 15s 内感知并建立 `.2`↔`.3` P2P；两机对同一待办的并行修改按 `laptop > node_a > node_b` 确定性规则保留胜方主版本，败方生成带 `[冲突副本] ` 前缀的新待办；笔记本重连后三端收拢一致、无待办静默丢失；对端伪造的 PIN/策略帧被拒绝并记录安全告警。
 - **留证**：三端待办列表（脱敏）、P2P/重连日志、冲突副本标题与 `doc_rev` 记录、安全告警日志。
 
-### 验收结果登记表（待填写）
+### 验收结果登记表（首轮历史模板，最新结果见 §7.1–§7.5）
 
 | 项 | 机 A 结果 | 机 B 结果 | 证据位置 | 执行人/日期 |
 |---|---|---|---|---|
@@ -253,12 +253,12 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 
 | 项 | 结果 | 实测证据与说明 |
 |---|---|---|
-| ① ADB `:5555` 前置核验 | **通过（两机）** | `scripts/assistant_adb_ops.py verify --serial 192.168.5.2:5555 / .3` 均 rc=0；`service.adb.tcp.port=5555`、`id` 为 `uid=0(root)`。 |
-| ① Device Owner 与无障碍白名单 | **通过（两机）** | `scripts/assistant_adb_ops.py provision` 均 rc=0；`dumpsys device_policy` 显示 `Device Owner: com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`（provisioningState: 3）；`enabled_accessibility_services` 含 `AssistantLockAccessibilityService`，`accessibility_enabled=1`。 |
+| ① ADB `:5555` 前置核验 | **通过（两机）** | `python scripts/assistant_adb_ops.py verify --serial 192.168.5.2:5555` / `--serial 192.168.5.3:5555` 均 rc=0；`service.adb.tcp.port=5555`、`id` 为 `uid=0(root)`。 |
+| ① Device Owner 与无障碍白名单 | **通过（两机；合并去重待修订后脚本真机复测）** | 2026-12-20 执行当时版本的 `provision`（两机 rc=0；当时组件常量与无障碍写入尚未修复，合并去重与完整组件名系 2026-12-22 提交 `01a527e` 引入，首轮未留存完整组件名与保留既有服务证据）；`dumpsys device_policy` 显示 `Device Owner: com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`（provisioningState: 3）；首轮文档记录原文称 `enabled_accessibility_services` 含 `AssistantLockAccessibilityService`、`accessibility_enabled=1`（与当时脚本旧组件常量不一致，且未留存原始 `settings get secure` 输出，待真机复核，不作为已证实证据）。2026-12-27（§7.5）以 `settings put secure enabled_accessibility_services com.example.rk3288_opencv/.assistant.lock.AssistantLockAccessibilityService` 重新启用并确认生效（未重跑 `provision`）；修订后 `provision` 的读取合并去重契约由自动化测试覆盖，合并写入不覆盖既有服务待后续以修订后脚本真机复测。 |
 | ② 重启自启锁屏 + 墙钟回退/无锚点降级 | **通过（两机，`adb reboot` 非物理断电）** | 注入 `assistant_mode_enabled=true` 且无逃生标记后执行 `adb reboot`；两机 `sys.boot_completed=1` 后前台均为 `AssistantLockActivity`；UI 文本含「--:--」「时间待校准」「时间待校准，暂停翻日」，不含「2017」虚构日期。 |
 | ② 最终保底离线 PIN 解锁 | **失败（两机）** | 生成一次性配对产物并仅内存持有 PIN，向 `assistant_runtime` 注入保底 PIN 信封；锁屏输入 PIN 并点击「保底 PIN 解锁」后前台仍停留在 `AssistantLockActivity`，`AssistantLockUI` 日志无 `emergency_pin_accepted` 审计行。根因：`activity_assistant_lock.xml` 中 `et_pin` 为 `inputType="numberPassword"`，只能输入数字，无法输入含字母与 `-` 的保底 PIN（真机 UI 缺陷）。 |
 | ② 逃生标记存在时跳过锁屏 | **通过（两机）** | 写入 `/data/local/tmp/vf_assistant_escape` 后 `adb reboot`，两机启动后前台均为 `Launcher`，未进入锁屏；验证后已删除标记。 |
-| ② 运行时 `EXIT_KIOSK` 逃生广播 | **失败（机 A 实测）** | 无逃生标记下拉起 `AssistantLockActivity` 后执行 `assistant_adb_ops.py emergency-unlock`（写标记并广播 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK`），前台仍为 `AssistantLockActivity`；App 当前未注册该广播接收器（仅 `AssistantBootReceiver` 启动时检查标记文件）。随后通过 `am force-stop` 恢复桌面。 |
+| ② 运行时 `EXIT_KIOSK` 逃生广播 | **失败（机 A 实测）** | 无逃生标记下拉起 `AssistantLockActivity` 后执行 `python scripts/assistant_adb_ops.py emergency-unlock --serial <serial>`（写标记并广播 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK`），前台仍为 `AssistantLockActivity`；App 当前未注册该广播接收器（仅 `AssistantBootReceiver` 启动时检查标记文件）。随后通过 `am force-stop` 恢复桌面。 |
 | ③ 2A 触摸 10s 人脸解锁 + 白名单拒访客 | **未通过 / 阻塞** | 锁屏 UI 存在「点击开启 10S 人脸解锁」按钮，但 `FaceUnlockGate.onRecognitionEvent` 未接入 App 相机识别回调，且设备无授权白名单/已注册人脸模板与模型权重（应用 files 下仅有 `lbpcascade_frontalface.xml`）；真实人脸解锁与访客拒绝无法实测。 |
 | ④ 解锁切原桌面 / 投屏 spacedesk / 一键锁屏 | **部分通过（机 B 全部；机 A 切后台通过）** | 机 B 以坐标点击实测：切后台/原桌面后前台为 `Launcher`；点击投屏后前台切至 spacedesk 窗口（`Auto-connecting to 192.168.5.1`）；点击一键锁屏后进入 `AssistantLockActivity`，`dumpsys activity` 显示 `mLockTaskModeState=LOCKED` 且 LockTask 任务为本 App。机 A（`Override density=186`，应用区 1920×1015）实测切后台/原桌面回到 `Launcher`；投屏与一键锁屏两次坐标点击未命中对应按钮（无通过证据）。 |
 | ④ 无操作自动回锁 | **通过（两机，300s 观测点）** | 两机启动 `AssistantHomeActivity` 后不做交互，300.8s / 303.0s 检查前台均已变为 `AssistantLockActivity`。说明：当前 `CameraWakeCallback.onPresenceCheck()` 在 UI 中固定返回 `false`，未接入真实 15s 前相机复核，因此「机主在座则续期」未实测。 |
@@ -316,7 +316,7 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 
 | 项 | 结果 | 实测证据与说明 |
 |---|---|---|
-| ① ADB `:5555` 前置与 Device Owner | **通过（两机）** | `scripts/assistant_adb_ops.py verify --serial 192.168.5.2:5555 / .3` 均 rc=0（`service.adb.tcp.port=5555`，root）；`dumpsys device_policy` 显示 Device Owner 为本 App `AssistantDeviceAdminReceiver`（provisioningState 3）；无障碍服务按需重新启用后生效。 |
+| ① ADB `:5555` 前置与 Device Owner | **通过（两机）** | `python scripts/assistant_adb_ops.py verify --serial 192.168.5.2:5555` 与 `python scripts/assistant_adb_ops.py verify --serial 192.168.5.3:5555` 均 rc=0（`service.adb.tcp.port=5555`，root）；`dumpsys device_policy` 显示 Device Owner 为本 App `AssistantDeviceAdminReceiver`（provisioningState 3）；无障碍服务按需重新启用后生效（本轮以 `settings put secure enabled_accessibility_services com.example.rk3288_opencv/.assistant.lock.AssistantLockAccessibilityService` 重新启用，未重跑 `provision`）。 |
 | ② 重启自启锁屏 + 无锚点降级（`adb reboot` 非物理断电） | **通过（两机）** | 注入 `assistant_mode_enabled=true` 且无逃生标记后执行 `adb reboot`，开机完成广播后两机前台均为 `AssistantLockActivity`；无锚点 UI 显示 `--:--`、仅一条「时间待校准 · 黄历暂停翻日」，日期/时钟来源/黄历摘要与详情隐藏，天气/节假日为空态文案，`btn_face_unlock` 禁用并显示缺失提示。注入 `anchor_utc_ms` 后校准态显示 15:12/15:13、`2026-12-27 周日`、「时钟来源：笔记本已校准」、黄历摘要与干支/宜忌/冲煞/值星/胎神。局限：仅 `adb reboot`，未做物理断电/断纽扣电池；首次开机两机曾弹出 `com.android.settings` 的「请输入密码」悬浮窗，点「否」后锁屏正常，原因未定位，记录为异常观察。 |
 | ② 常规/保底 PIN（合成测试 PIN） | **通过（两机）** | 常规 PIN 区分大小写：机 A 全小写错误等待 14s 仍锁屏，正确大小写约 7–11.3s 解锁；保底 PIN（含大写字母与 `-`）机 B 约 8.0–9.7s 解锁，`logcat` 有 `audit emergency_pin_accepted version=1`；PBKDF2 210k 单次校验在 RK3288 约 7–11s；`et_pin` 为密文单行、不触发全屏 ExtractUI。测试后临时配对目录与含 PIN 文件已删除。 |
 | ② `EXIT_KIOSK` 逃生门禁 | **通过（两机）** | 机 A 无标记广播被拒绝（`audit exit_kiosk_ignored marker=false lock_screen_active=true`）；写标记后广播被接受（`audit exit_to_launcher ... mode=released outcome_reason=ok`）→ Launcher 且修复令牌泄漏后等待 ≥4s 无回拉；机 B 写标记重启后 `BootReceiver` 跳过锁屏直接 Launcher；两机标记测试后删除，未变砖。 |

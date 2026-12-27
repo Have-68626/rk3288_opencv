@@ -196,12 +196,12 @@ flowchart TD
 - Consumes: Wave 1 `Task W1-4` 的 `assistant_adb_ops.py` Manifest 交叉测试结果、Wave 2 `Task W2-3` 的 OpenAPI 端点更新
 - Produces: 文档事实与现行代码 100% 对齐、全量门禁全绿、可交接进入便携包计划与文档治理 Wave G4。
 
-- [ ] **Step 1: 逐项修正文档事实与 OpenAPI**
+- [x] **Step 1: 逐项修正文档事实与 OpenAPI**
   - `docs/guides/rk3288-device-acceptance.md`：修正 §7 前导“未执行实机”与 §7.1–7.3 记录矛盾，统一真实 CLI 子命令名与 `provision` 无障碍证据（`D-01`、`D-02b`）；
   - `docs/specs/2026-12-06-assistant-terminal-phase1-design.md`：§4.3 明确标注未实现项（节假日表导入、天气城市配置、PIN 吊销、待办备注编辑）为延期（`D-03`）；§8.1 对齐真实 DPAPI/0600 实现口径（`R-17`/`D-05`）；
   - `docs/capability-matrix.md` 补列既有 `PersonsPage`；`CREDITS.md` 登记 `tyme4j`（MIT 许可与来源）；`docs/windows-web-spa/openapi.yaml` 补全助手新端点的 `requestBody` 与错误码响应并校准 E2E 措辞（`R-18`、`W-09`）；
   - `web/src/App.tsx` L12 注释 `600KB` 改为 `700KB`（`W-08`）；清理 `src/service/app/webroot/` 生成物行尾空白（`W-10`）；复核 `docs/specs/2026-12-06-docs-governance-consolidation-design.md` 头部状态（`D-04`）。
-- [ ] **Step 2: 跑全套文档与契约门禁（PASS）**
+- [x] **Step 2: 跑全套文档与契约门禁（PASS）**
   - Run: `node --test tests/scripts/openapi-mirror.test.js tests/scripts/config-contract.test.js tests/scripts/docs-sync-audit*.test.js tests/scripts/security-policy-audit.test.js`
   - Run: `node scripts/docs-sync-audit.js`（完整含 `xref` 链接校验，`high=0, medium=0`）
   - Run: `git diff --check`（0 空白/格式问题）
