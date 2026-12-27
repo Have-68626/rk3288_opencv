@@ -1,127 +1,152 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 1920×1080 横屏锁定态（Theme.VfAssistant）：左栏时间/状态卡 + 统一空态天气/节假日卡，
+     右栏今日黄历卡，底部解锁面板；零私人待办，颜色/字号/间距全部走资源。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0B0B"
     android:orientation="vertical"
-    android:padding="24dp">
+    android:padding="@dimen/assistant_screen_margin">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <!-- 左栏：时间 / 锚点状态 / 节假日 / 天气（仅公开信息） -->
+        <!-- 左栏：时间 / 锚点状态卡 + 天气/节假日空态卡（仅公开信息） -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginEnd="@dimen/assistant_gap_lg"
             android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingEnd="24dp">
+            android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tv_lock_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="--:--"
-                android:textColor="#FFFFFF"
-                android:textSize="96sp"
-                android:textStyle="bold" />
+            <LinearLayout
+                style="@style/Widget.VfAssistant.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
 
-            <TextView
-                android:id="@+id/tv_lock_date"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="时间待校准"
-                android:textColor="#CCCCCC"
-                android:textSize="28sp" />
+                <TextView
+                    android:id="@+id/tv_lock_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/assistant_lock_time_placeholder"
+                    android:textColor="@color/vf_color_text_primary"
+                    android:textSize="@dimen/assistant_text_time_lock"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tv_lock_clock_source"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="时钟来源：时间待校准"
-                android:textColor="#88AAFF"
-                android:textSize="20sp" />
+                <TextView
+                    android:id="@+id/tv_lock_date"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/assistant_gap_sm"
+                    android:text=""
+                    android:textColor="@color/vf_color_text_secondary"
+                    android:textSize="@dimen/assistant_text_headline" />
 
-            <TextView
-                android:id="@+id/tv_wait_banner"
+                <TextView
+                    android:id="@+id/tv_lock_clock_source"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/assistant_gap_sm"
+                    android:text=""
+                    android:textColor="@color/vf_color_sync_badge_text"
+                    android:textSize="@dimen/assistant_text_body_sm" />
+
+                <!-- 未校准时唯一一条统一主提示（文案见 strings 的 assistant_wait_banner） -->
+                <TextView
+                    android:id="@+id/tv_wait_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/assistant_gap_md"
+                    android:background="@color/vf_color_warning_bg"
+                    android:padding="@dimen/assistant_card_padding_sm"
+                    android:text="@string/assistant_wait_banner"
+                    android:textColor="@color/vf_color_warning"
+                    android:textSize="@dimen/assistant_text_headline"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.VfAssistant.Card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="#553300"
-                android:padding="8dp"
-                android:text="时间待校准"
-                android:textColor="#FFCC66"
-                android:textSize="22sp"
-                android:visibility="gone" />
+                android:layout_marginTop="@dimen/assistant_gap_md">
 
-            <TextView
-                android:id="@+id/tv_lock_holiday"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:text="节假日信息待同步"
-                android:textColor="#E0E0E0"
-                android:textSize="24sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/assistant_lock_weather_title"
+                    android:textColor="@color/vf_color_text_primary"
+                    android:textSize="@dimen/assistant_text_title"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tv_lock_weather"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="天气信息待同步"
-                android:textColor="#E0E0E0"
-                android:textSize="24sp" />
+                <TextView
+                    android:id="@+id/tv_lock_weather"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/assistant_gap_md"
+                    android:text=""
+                    android:textColor="@color/vf_color_text_secondary"
+                    android:textSize="@dimen/assistant_text_body" />
+
+                <TextView
+                    android:id="@+id/tv_lock_holiday"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/assistant_gap_sm"
+                    android:text=""
+                    android:textColor="@color/vf_color_text_secondary"
+                    android:textSize="@dimen/assistant_text_body" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- 右栏：传统黄历摘要 -->
+        <!-- 右栏：今日黄历卡 -->
         <LinearLayout
+            style="@style/Widget.VfAssistant.Card"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="#171717"
-            android:orientation="vertical"
-            android:padding="20dp">
+            android:layout_weight="1">
 
             <TextView
                 android:id="@+id/tv_lock_almanac_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="今日黄历"
-                android:textColor="#FFD27F"
-                android:textSize="32sp"
+                android:text="@string/assistant_almanac_title"
+                android:textColor="@color/vf_color_warning"
+                android:textSize="@dimen/assistant_text_title"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tv_lock_almanac_summary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="时间待校准，暂停翻日"
-                android:textColor="#FFFFFF"
-                android:textSize="24sp" />
+                android:layout_marginTop="@dimen/assistant_gap_md"
+                android:text=""
+                android:textColor="@color/vf_color_text_primary"
+                android:textSize="@dimen/assistant_text_headline" />
 
             <TextView
                 android:id="@+id/tv_lock_almanac_extra"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:lineSpacingExtra="6dp"
+                android:layout_marginTop="@dimen/assistant_gap_sm"
+                android:lineSpacingExtra="@dimen/assistant_line_spacing"
                 android:text=""
-                android:textColor="#DDDDDD"
-                android:textSize="22sp" />
+                android:textColor="@color/vf_color_text_secondary"
+                android:textSize="@dimen/assistant_text_body" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 底栏：人脸解锁窗口 + 常规 PIN / 保底 PIN 键盘 -->
+    <!-- 底部解锁面板：人脸解锁（2A 未接线，禁用） + 常规/保底 PIN -->
     <LinearLayout
+        style="@style/Widget.VfAssistant.Card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="@dimen/assistant_gap_md"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -129,44 +154,46 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="已锁定 · 仅展示公开信息"
-            android:textColor="#AAAAAA"
-            android:textSize="20sp" />
+            android:text="@string/assistant_locked_notice"
+            android:textColor="@color/vf_color_text_secondary"
+            android:textSize="@dimen/assistant_text_body" />
 
         <Button
             android:id="@+id/btn_face_unlock"
+            style="@style/Widget.VfAssistant.Button.Secondary"
             android:layout_width="wrap_content"
-            android:layout_height="64dp"
-            android:text="点击开启 10s 人脸解锁" />
+            android:layout_height="@dimen/assistant_button_height"
+            android:enabled="false"
+            android:text="@string/assistant_face_unlock_disabled" />
 
         <EditText
-            xmlns:tools="http://schemas.android.com/tools"
             android:id="@+id/et_pin"
-            android:layout_width="220dp"
-            android:layout_height="64dp"
-            android:layout_marginStart="12dp"
-            android:hint="输入 PIN"
+            style="@style/Widget.VfAssistant.Input"
+            android:layout_width="@dimen/assistant_pin_width"
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:hint="@string/assistant_pin_hint"
             android:importantForAutofill="no"
             android:inputType="textPassword|textNoSuggestions"
             android:imeOptions="actionDone|flagNoExtractUi"
             android:maxLength="64"
             android:maxLines="1"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#888888"
             tools:ignore="TextFields" />
 
         <Button
             android:id="@+id/btn_pin_regular"
+            style="@style/Widget.VfAssistant.Button.Primary"
             android:layout_width="wrap_content"
-            android:layout_height="64dp"
-            android:layout_marginStart="8dp"
-            android:text="常规 PIN 解锁" />
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_pin_regular" />
 
         <Button
             android:id="@+id/btn_pin_emergency"
+            style="@style/Widget.VfAssistant.Button.Danger"
             android:layout_width="wrap_content"
-            android:layout_height="64dp"
-            android:layout_marginStart="8dp"
-            android:text="保底 PIN 解锁" />
+            android:layout_height="@dimen/assistant_button_height"
+            android:layout_marginStart="@dimen/assistant_gap_sm"
+            android:text="@string/assistant_pin_emergency" />
     </LinearLayout>
 </LinearLayout>

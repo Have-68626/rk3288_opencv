@@ -1,6 +1,6 @@
 import { DeleteOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Checkbox, Input, Space, Spin, Tag, message } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { getErrorMessage } from '../api/error'
 import {
@@ -24,6 +24,9 @@ export function AssistantTodosPanel() {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
   const [newTitle, setNewTitle] = useState('')
+  // 写操作进行中禁用新增/勾选/删除按钮，并配合同步 ref 防同一事件循环内的连点。
+  const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -51,11 +54,14 @@ export function AssistantTodosPanel() {
   }
 
   const handleAdd = async () => {
+    if (busyRef.current) return
     const title = newTitle.trim()
     if (!title) {
       message.warning(t('assistant.todos.required'))
       return
     }
+    busyRef.current = true
+    setBusy(true)
     try {
       const env = await createAssistantTodo(prefs, { title })
       if (!env.ok) {
@@ -67,10 +73,16 @@ export function AssistantTodosPanel() {
       refresh()
     } catch (e: unknown) {
       message.error(getErrorMessage(e) || t('assistant.todos.addFail'))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
     }
   }
 
   const handleToggle = async (todo: AssistantTodo, completed: boolean) => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
     try {
       const env = await patchAssistantTodo(prefs, { todo_id: todo.todo_id, completed })
       if (!env.ok) {
@@ -80,19 +92,29 @@ export function AssistantTodosPanel() {
       refresh()
     } catch (e: unknown) {
       message.error(getErrorMessage(e) || t('assistant.todos.updateFail'))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
     }
   }
 
   const handleDelete = async (todoId: string) => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
     try {
       const env = await deleteAssistantTodo(prefs, todoId)
       if (!env.ok) {
-        message.error(env.error.message)
+        // 删除失败走独立文案，不再复用 updateFail 误导用户。
+        message.error(env.error.message || t('assistant.todos.deleteFail'))
         return
       }
       refresh()
     } catch (e: unknown) {
-      message.error(getErrorMessage(e) || t('assistant.todos.updateFail'))
+      message.error(getErrorMessage(e) || t('assistant.todos.deleteFail'))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
     }
   }
 
@@ -100,7 +122,12 @@ export function AssistantTodosPanel() {
     <Card
       title={t('assistant.todos.title')}
       extra={
-        <Button icon={<ReloadOutlined />} onClick={refresh} loading={state.status === 'loading'}>
+        <Button
+          icon={<ReloadOutlined />}
+          onClick={refresh}
+          loading={state.status === 'loading'}
+          disabled={busy}
+        >
           {t('common.refresh')}
         </Button>
       }
@@ -112,7 +139,12 @@ export function AssistantTodosPanel() {
           onChange={(e) => setNewTitle(e.target.value)}
           style={{ width: 320 }}
         />
-        <Button icon={<PlusOutlined />} onClick={() => { void handleAdd() }}>
+        <Button
+          icon={<PlusOutlined />}
+          loading={busy}
+          disabled={busy}
+          onClick={() => { void handleAdd() }}
+        >
           {t('assistant.todos.add')}
         </Button>
       </Space>
@@ -135,6 +167,7 @@ export function AssistantTodosPanel() {
               <Space key={todo.todo_id} wrap>
                 <Checkbox
                   checked={todo.completed}
+                  disabled={busy}
                   onChange={(e) => { void handleToggle(todo, e.target.checked) }}
                 >
                   <span style={{ textDecoration: todo.completed ? 'line-through' : 'none' }}>
@@ -145,6 +178,7 @@ export function AssistantTodosPanel() {
                 <Button
                   size="small"
                   danger
+                  disabled={busy}
                   icon={<DeleteOutlined />}
                   aria-label={t('assistant.todos.deleteAria', { id: todo.todo_id })}
                   onClick={() => { void handleDelete(todo.todo_id) }}

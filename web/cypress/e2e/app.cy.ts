@@ -24,6 +24,135 @@ function expandPanel(label: string) {
   cy.contains('.ant-collapse-header', label).click()
 }
 
+// ── W3-3（W-01 / D-06）：真实浏览器计算样式与 WCAG 对比度辅助 ───────────────────────
+// W3-1 的颜色来自 antd CSS-in-JS 与 theme token，组件内联 style 只是中间产物；
+// 只有读取浏览器的 getComputedStyle 才能证明明暗主题下实际渲染出的前景/背景可读，
+// 并抓住「Result 副标题/按钮仍沿用 antd 默认 token」这类仅靠组件探针单测覆盖不到的缺口。
+type RgbaColor = { r: number; g: number; b: number; a: number }
+
+function parseCssColor(value: string): RgbaColor {
+  const match = value.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i)
+  if (!match) throw new Error(`无法解析 CSS 颜色：${value}`)
+  return {
+    r: Number(match[1]),
+    g: Number(match[2]),
+    b: Number(match[3]),
+    a: match[4] === undefined ? 1 : Number(match[4]),
+  }
+}
+
+// alpha 合成：把带透明度的前景叠到不透明背景上，得到浏览器实际显示的颜色。
+function compositeOver(fg: RgbaColor, bg: RgbaColor): RgbaColor {
+  const a = fg.a
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+    a: 1,
+  }
+}
+
+// WCAG 2.x 的 sRGB 线性化（0.04045 为勘误后阈值）。
+function srgbToLinear(channel: number): number {
+  const s = channel / 255
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+}
+
+function relativeLuminance(color: RgbaColor): number {
+  return 0.2126 * srgbToLinear(color.r) + 0.7152 * srgbToLinear(color.g) + 0.0722 * srgbToLinear(color.b)
+}
+
+function contrastRatio(fg: RgbaColor, bg: RgbaColor): number {
+  const l1 = relativeLuminance(compositeOver(fg, bg))
+  const l2 = relativeLuminance(bg)
+  const lighter = Math.max(l1, l2)
+  const darker = Math.min(l1, l2)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+// 从元素自身向上找实际承载底色的节点：就近的不透明 backgroundColor 决定底色，
+// 途中遇到的 backgroundImage（SplashPage 的 radial-gradient）作为可能叠在底色上的渐变层。
+// 一旦遇到不透明底色就停止上溯：像主按钮这种自带背景的元素，祖先渐变不会透过来。
+// 注意：Cypress 的 spec 与 AUT 分属不同 document，必须用元素自身的 ownerDocument 取计算样式，
+// 不能用 spec 上下文的全局 window/document。
+function viewOf(el: HTMLElement): Window {
+  return el.ownerDocument.defaultView ?? window
+}
+
+function backdropOf(el: HTMLElement): { base: RgbaColor | null; withGradient: RgbaColor | null } {
+  const view = viewOf(el)
+  let node: HTMLElement | null = el
+  let base: RgbaColor | null = null
+  let gradientFirst: RgbaColor | null = null
+  while (node) {
+    const cs = view.getComputedStyle(node)
+    if (!gradientFirst && cs.backgroundImage && cs.backgroundImage !== 'none') {
+      const firstColor = cs.backgroundImage.match(/rgba?\([^)]*\)/i)
+      if (firstColor) gradientFirst = parseCssColor(firstColor[0])
+    }
+    const bg = parseCssColor(cs.backgroundColor)
+    if (bg.a >= 1) {
+      base = bg
+      break
+    }
+    node = node.parentElement
+  }
+  // 找不到不透明底色时不兜底为白色：让调用方按「无法判定」失败，避免浅色主题假阳性。
+  if (!base) return { base: null, withGradient: null }
+  return {
+    base,
+    withGradient: gradientFirst ? compositeOver(gradientFirst, base) : base,
+  }
+}
+
+// 批量断言：同时校验「纯背景色」与「渐变首色叠加后」两种可能底色，任一 < 4.5 都失败。
+// 汇总抛错而不是遇错即停，便于一次报告里同时看到标题/正文/状态/按钮的真实数值。
+function expectReadable(entries: Array<{ el: HTMLElement; label: string }>): void {
+  const failures: string[] = []
+  const details: string[] = []
+  for (const { el, label } of entries) {
+    const cs = viewOf(el).getComputedStyle(el)
+    const fg = parseCssColor(cs.color)
+    const { base, withGradient } = backdropOf(el)
+    if (!base || !withGradient) {
+      failures.push(`${label} (fg=${cs.color}): 未能解析不透明底色`)
+      details.push(`${label}: 底色未解析`)
+      continue
+    }
+    const onBase = contrastRatio(fg, base)
+    const onGradient = contrastRatio(fg, withGradient)
+    details.push(`${label}: 底色 ${onBase.toFixed(2)} / 渐变 ${onGradient.toFixed(2)}`)
+    if (onBase < 4.5 || onGradient < 4.5) {
+      failures.push(
+        `${label} (fg=${cs.color}, base=${JSON.stringify(base)}, gradient=${JSON.stringify(withGradient)})`,
+      )
+    }
+  }
+  expect(
+    failures,
+    `对比度不足 4.5 的文字：${failures.join('; ')}；实测：${details.join('; ')}`,
+  ).to.deep.equal([])
+}
+
+// 核对主题背景方向：浅色主题必须是亮底（相对亮度 > 0.5），深色主题必须是暗底（< 0.05），
+// 并排除旧实现固定 #0b1220（rgb(11,18,32)）深底在浅色主题下残留。
+function expectThemeBackdrop(el: HTMLElement, theme: 'light' | 'dark'): void {
+  const { base, withGradient } = backdropOf(el)
+  if (!base || !withGradient) {
+    throw new Error('未能解析不透明底色，无法判定主题背景方向')
+  }
+  const baseLum = relativeLuminance(base)
+  const gradientLum = relativeLuminance(withGradient)
+  if (theme === 'light') {
+    expect(baseLum, `浅色主题应渲染亮底（底色 ${JSON.stringify(base)}，亮度 ${baseLum.toFixed(3)}）`).to.be.greaterThan(0.5)
+    expect(gradientLum, `浅色主题渐变叠层后仍应为亮底（亮度 ${gradientLum.toFixed(3)}）`).to.be.greaterThan(0.5)
+    expect(base, '浅色主题不得回退到旧硬编码深色 #0b1220').to.not.deep.equal({ r: 11, g: 18, b: 32, a: 1 })
+  } else {
+    expect(baseLum, `深色主题应渲染暗底（底色 ${JSON.stringify(base)}，亮度 ${baseLum.toFixed(3)}）`).to.be.lessThan(0.05)
+    expect(gradientLum, `深色主题渐变叠层后仍应为暗底（亮度 ${gradientLum.toFixed(3)}）`).to.be.lessThan(0.1)
+  }
+}
+
 describe('RK3288 本地控制台（mock 冒烟）', () => {
   beforeEach(() => {
     // 未单独声明的 API 也明确隔离，避免 CI 意外依赖本机 8080 后端。
@@ -395,6 +524,131 @@ describe('RK3288 本地控制台（mock 冒烟）', () => {
     serveSettings()
     cy.contains('button', '重新加载').click()
     cy.contains('RK3288 控制台')
+  })
+
+  // ── W3-3（W-01 / D-06）：启动页明暗主题真实渲染对比度 ───────────────────────────
+  for (const theme of ['light', 'dark'] as const) {
+    it(`启动页 loading 态在 ${theme} 主题下文字对比度 >= 4.5 且背景随主题切换`, () => {
+      // 在断言结束前让 settings 请求保持挂起，确保读到的是 loading 态而非已跳转的 /home。
+      // 15s 只是窗口上限（不是固定等待）：断言完成后用例立即结束，浏览器随之销毁请求，
+      // 不调用 cy.wait 等待响应，避免给 CI 加长耗时；apiTimeoutMs 同步放大防止前端先行超时。
+      cy.intercept('GET', '/api/v1/settings', {
+        delay: 15000,
+        body: { ok: true, data: Cypress._.cloneDeep(settingsFixture) },
+      }).as('slowSettings')
+      cy.visit('/', {
+        onBeforeLoad(win) {
+          win.localStorage.setItem(
+            'rk_wcfr_web_prefs_v1',
+            JSON.stringify({ theme, startPage: 'home', apiTimeoutMs: 20000, cacheStrategy: 'no-cache' }),
+          )
+        },
+      })
+      cy.contains('h1', 'RK3288 本地控制台').should('be.visible')
+      cy.get('.ant-spin').should('be.visible')
+      cy.get('h1').should(($h1) => {
+        const title = $h1[0]
+        // spec 与 AUT 不在同一 document，查询元素必须走 AUT 的 ownerDocument。
+        const typographies = Array.from(
+          title.ownerDocument.querySelectorAll<HTMLElement>('.ant-typography'),
+        )
+        const paragraph = typographies.find((el) => (el.textContent ?? '').includes('正在初始化 UI 与后端设置'))
+        const status = typographies.find((el) => (el.textContent ?? '').includes('连接状态'))
+        // 页面结构缺失时给出明确失败，而不是静默跳过对比度计算。
+        expect(paragraph, '未找到启动页正文').to.not.equal(undefined)
+        expect(status, '未找到启动页连接状态').to.not.equal(undefined)
+        expectThemeBackdrop(title, theme)
+        expectReadable([
+          { el: title, label: '启动页标题' },
+          { el: paragraph as HTMLElement, label: '启动页正文' },
+          { el: status as HTMLElement, label: '启动页连接状态' },
+        ])
+      })
+    })
+
+    it(`启动页 error 态（Result）在 ${theme} 主题下标题/副标题/按钮文字对比度 >= 4.5`, () => {
+      cy.intercept('GET', '/api/v1/settings', {
+        statusCode: 503,
+        body: { ok: false, error: { code: 'unavailable', message: '合成后端不可用' } },
+      }).as('failedSettings')
+      cy.visit('/', {
+        onBeforeLoad(win) {
+          win.localStorage.setItem(
+            'rk_wcfr_web_prefs_v1',
+            JSON.stringify({ theme, startPage: 'home', cacheStrategy: 'no-cache' }),
+          )
+        },
+      })
+      cy.contains('.ant-result-title', '后端设置拉取失败').should('be.visible')
+      cy.contains('.ant-result-subtitle', '合成后端不可用').should('be.visible')
+      cy.get('.ant-result').should(($result) => {
+        const result = $result[0]
+        const title = result.querySelector<HTMLElement>('.ant-result-title')
+        const subtitle = result.querySelector<HTMLElement>('.ant-result-subtitle')
+        const buttons = Array.from(result.querySelectorAll<HTMLElement>('.ant-result-extra button'))
+        expect(title, '未找到 Result 标题').to.not.equal(null)
+        expect(subtitle, '未找到 Result 副标题').to.not.equal(null)
+        expect(buttons.length, '应渲染重试与离线继续两个按钮').to.be.at.least(2)
+        expectThemeBackdrop(title as HTMLElement, theme)
+        expectReadable([
+          { el: title as HTMLElement, label: 'Result 标题' },
+          { el: subtitle as HTMLElement, label: 'Result 副标题' },
+          ...buttons.map((el, index) => ({
+            el,
+            label: `Result 按钮[${index}]（${(el.textContent ?? '').trim()}）`,
+          })),
+        ])
+      })
+    })
+  }
+
+  // ── W3-3（W-02 / D-06）：侧栏折叠 64px 且无文字逐字换行 ──────────────────────────
+  it('侧栏折叠后宽度约 64px，品牌区仅保留无文字溢出的紧凑图标', () => {
+    serveSettings()
+    cy.visit('/#/home', {
+      onBeforeLoad(win) {
+        win.localStorage.setItem(
+          'rk_wcfr_web_prefs_v1',
+          JSON.stringify({ theme: 'light', startPage: 'home', cacheStrategy: 'no-cache' }),
+        )
+      },
+    })
+    // 展开态：品牌标题与副标题在侧栏内可见，侧栏宽度为 220px。
+    cy.get('.ant-layout-sider').should(($sider) => {
+      expect($sider.width(), '展开态侧栏宽度').to.be.closeTo(220, 2)
+    })
+    cy.get('.ant-layout-sider').contains('RK3288 控制台').should('be.visible')
+    cy.get('.ant-layout-sider').contains('本地 SPA（v1）').should('be.visible')
+    cy.get('.ant-layout-sider-trigger').should('be.visible').click()
+
+    // 折叠动画（antd 约 0.2s）结束前 should 会自动重试；断言真实布局宽度约 64px。
+    cy.get('.ant-layout-sider').should(($sider) => {
+      const sider = $sider[0]
+      expect(sider.getBoundingClientRect().width, '折叠态侧栏渲染宽度').to.be.closeTo(64, 1)
+      expect(viewOf(sider).getComputedStyle(sider).width, '折叠态侧栏计算宽度').to.equal('64px')
+    })
+    // 折叠态品牌区：仅有 role="img" + aria-label 的紧凑图标容器，不再渲染标题/副标题文字。
+    cy.get('.ant-layout-sider [role="img"][aria-label="RK3288 控制台"]')
+      .should('be.visible')
+      .and(($icon) => {
+        const icon = $icon[0]
+        const cs = viewOf(icon).getComputedStyle(icon)
+        expect((icon.textContent ?? '').trim(), '折叠品牌容器不应残留可见文字节点').to.equal('')
+        expect(cs.whiteSpace, '折叠品牌容器应禁止换行').to.equal('nowrap')
+        expect(cs.overflow, '折叠品牌容器应裁掉溢出内容').to.equal('hidden')
+        expect(icon.clientHeight, '折叠品牌容器高度应保持紧凑单行').to.be.within(48, 80)
+        expect(icon.scrollHeight, '折叠品牌容器不应出现纵向溢出').to.be.at.most(icon.clientHeight + 1)
+        expect(icon.getBoundingClientRect().width, '折叠品牌容器宽度不得超过侧栏').to.be.at.most(64)
+      })
+    cy.get('.ant-layout-sider').contains('本地 SPA（v1）').should('not.exist')
+    cy.get('.ant-layout-sider').contains('RK3288 控制台').should('not.exist')
+
+    // 反向可控性：再次点击可展开并恢复品牌文字，证明折叠状态由受控 state 驱动。
+    cy.get('.ant-layout-sider-trigger').click()
+    cy.get('.ant-layout-sider').should(($sider) => {
+      expect($sider[0].getBoundingClientRect().width, '重新展开后侧栏宽度').to.be.closeTo(220, 2)
+    })
+    cy.get('.ant-layout-sider').contains('RK3288 控制台').should('be.visible')
   })
 })
 

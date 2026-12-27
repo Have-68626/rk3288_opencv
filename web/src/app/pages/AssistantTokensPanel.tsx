@@ -1,6 +1,6 @@
-import { SafetyCertificateOutlined } from '@ant-design/icons'
+import { ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Input, Space, Spin, Tag, message } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { getErrorMessage } from '../api/error'
 import {
@@ -27,6 +27,15 @@ export function AssistantTokensPanel() {
   const [label, setLabel] = useState('')
   const [issuedToken, setIssuedToken] = useState('')
   const [busy, setBusy] = useState(false)
+  // 同步防重入锁：state 更新要等下一次渲染，同一事件循环内的连点只有 ref 能拦住。
+  const busyRef = useRef(false)
+
+  // 组件卸载时清空明文状态，避免已签发 Token 的明文残留在内存引用中。
+  useEffect(() => {
+    return () => {
+      setIssuedToken('')
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -53,7 +62,20 @@ export function AssistantTokensPanel() {
     setReloadKey((v) => v + 1)
   }
 
+  // 显式刷新/重试列表时先丢弃已展示的明文：用户主动刷新即表示已保存完毕。
+  // 签发/吊销后的列表更新走 refresh()，不得清掉刚签发的明文。
+  const handleRefreshList = () => {
+    setIssuedToken('')
+    refresh()
+  }
+
+  const handleClearToken = () => {
+    setIssuedToken('')
+  }
+
   const handleIssue = async (scope: 'l0_read' | 'l1_write') => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     try {
       const env = await issueAssistantToken(prefs, scope, label.trim())
@@ -63,15 +85,19 @@ export function AssistantTokensPanel() {
       }
       setIssuedToken(env.data.token)
       message.success(t('assistant.tokens.issued'))
+      // 刷新列表但保留刚签发的明文，用户需要时间复制保存。
       refresh()
     } catch (e: unknown) {
       message.error(getErrorMessage(e) || t('assistant.tokens.issueFail'))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
 
   const handleRevoke = async (tokenId: string) => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     try {
       const env = await revokeAssistantToken(prefs, tokenId)
@@ -84,12 +110,26 @@ export function AssistantTokensPanel() {
     } catch (e: unknown) {
       message.error(getErrorMessage(e) || t('assistant.tokens.revokeFail'))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
 
   return (
-    <Card title={t('assistant.tokens.title')}>
+    <Card
+      title={t('assistant.tokens.title')}
+      extra={
+        <Button
+          icon={<ReloadOutlined />}
+          aria-label={t('assistant.tokens.refreshAria')}
+          loading={state.status === 'loading'}
+          disabled={busy}
+          onClick={handleRefreshList}
+        >
+          {t('common.refresh')}
+        </Button>
+      }
+    >
       <Space wrap>
         <Input
           placeholder={t('assistant.tokens.labelPlaceholder')}
@@ -100,6 +140,7 @@ export function AssistantTokensPanel() {
         <Button
           icon={<SafetyCertificateOutlined />}
           loading={busy}
+          disabled={busy}
           onClick={() => { void handleIssue('l0_read') }}
         >
           {t('assistant.tokens.issueL0')}
@@ -107,6 +148,7 @@ export function AssistantTokensPanel() {
         <Button
           icon={<SafetyCertificateOutlined />}
           loading={busy}
+          disabled={busy}
           onClick={() => { void handleIssue('l1_write') }}
         >
           {t('assistant.tokens.issueL1')}
@@ -121,6 +163,9 @@ export function AssistantTokensPanel() {
             message={t('assistant.tokens.issuedOnce')}
             description={issuedToken}
           />
+          <Button size="small" onClick={handleClearToken} style={{ marginTop: 8 }}>
+            {t('assistant.tokens.clear')}
+          </Button>
         </div>
       ) : null}
 
@@ -133,7 +178,7 @@ export function AssistantTokensPanel() {
             showIcon
             message={t('assistant.tokens.title')}
             description={state.message}
-            action={<Button size="small" onClick={refresh}>{t('common.retry')}</Button>}
+            action={<Button size="small" onClick={handleRefreshList}>{t('common.retry')}</Button>}
           />
         ) : state.tokens.length === 0 ? (
           <Alert type="info" message={t('assistant.tokens.empty')} />

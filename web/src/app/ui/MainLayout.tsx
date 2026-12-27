@@ -1,6 +1,7 @@
-import { AppstoreOutlined, CloudServerOutlined, IdcardOutlined, ReloadOutlined, SettingOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons'
-import { Badge, Button, Layout, Menu, Space, Typography } from 'antd'
+import { AppstoreOutlined, CloudServerOutlined, DesktopOutlined, IdcardOutlined, ReloadOutlined, SettingOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons'
+import { Badge, Button, Layout, Menu, Space, Tooltip, Typography } from 'antd'
 import type { MenuProps } from 'antd'
+import { useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAppStore } from '../state/AppStore'
@@ -17,6 +18,9 @@ export function MainLayout() {
   const loc = useLocation()
   const { serverSettings, refreshServerSettings, healthProbe } = useAppStore()
   const { t } = useI18n()
+  // W3-1（W-02）：折叠状态提升为受控 state（此前由 Sider 内部管理，品牌文字始终渲染，
+  // 收起后 64px 宽度把标题/副标题挤成逐字换行）。受控后可据此隐藏文字、改为紧凑图标。
+  const [collapsed, setCollapsed] = useState(false)
 
   const selectedKey =
     loc.pathname.startsWith('/settings')
@@ -43,15 +47,63 @@ export function MainLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider collapsible width={220} theme="dark">
-        <div style={{ padding: 16 }}>
-          <Typography.Title level={5} style={{ margin: 0, color: 'rgba(255,255,255,0.88)' }}>
-            {t('layout.title')}
-          </Typography.Title>
-          <Typography.Text style={{ color: 'rgba(255,255,255,0.65)' }}>
-            {t('layout.subtitle')}
-          </Typography.Text>
-        </div>
+      <Sider
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        collapsedWidth={64}
+        width={220}
+        theme="dark"
+      >
+        {collapsed ? (
+          // 收起态：不再渲染标题/副标题文字（避免窄宽度下逐字换行），改为居中紧凑图标，
+          // 并通过 Tooltip 与 aria-label 保留品牌文案的可发现性与无障碍名。
+          <Tooltip title={t('layout.title')} placement="right">
+            <div
+              role="img"
+              aria-label={t('layout.title')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                height: 64,
+                color: 'rgba(255,255,255,0.88)',
+                fontSize: 20,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+              }}
+            >
+              {/* 图标对读屏隐藏：品牌名由外层容器的 aria-label 提供，避免读出图标库默认标签。 */}
+              <DesktopOutlined aria-hidden />
+            </div>
+          </Tooltip>
+        ) : (
+          <div style={{ padding: 16, overflow: 'hidden' }}>
+            <Typography.Title
+              level={5}
+              style={{
+                margin: 0,
+                color: 'rgba(255,255,255,0.88)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {t('layout.title')}
+            </Typography.Title>
+            <Typography.Text
+              style={{
+                color: 'rgba(255,255,255,0.65)',
+                display: 'block',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {t('layout.subtitle')}
+            </Typography.Text>
+          </div>
+        )}
         <Menu
           theme="dark"
           mode="inline"
@@ -70,7 +122,8 @@ export function MainLayout() {
             { key: 'preview', icon: <VideoCameraOutlined />, label: t('nav.preview') },
             { key: 'faces', icon: <TeamOutlined />, label: t('nav.faces') },
             { key: 'persons', icon: <IdcardOutlined />, label: t('nav.persons') },
-            { key: 'assistant', icon: <AppstoreOutlined />, label: t('nav.assistant') },
+            // W3-1（W-02）：桌面助手此前与概览共用 AppstoreOutlined，菜单中无法区分；改用独立图标。
+            { key: 'assistant', icon: <DesktopOutlined />, label: t('nav.assistant') },
             { key: 'service', icon: <CloudServerOutlined />, label: t('nav.service') },
             { key: 'settings', icon: <SettingOutlined />, label: t('nav.settings') },
           ]}

@@ -101,12 +101,14 @@
             android:name=".assistant.ui.AssistantLockActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:theme="@style/Theme.VfAssistant"
             android:configChanges="orientation|screenSize|screenLayout" />
 
         <activity
             android:name=".assistant.ui.AssistantHomeActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:theme="@style/Theme.VfAssistant"
             android:configChanges="orientation|screenSize|screenLayout" />
 
         <provider

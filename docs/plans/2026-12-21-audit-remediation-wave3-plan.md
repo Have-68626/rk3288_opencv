@@ -79,14 +79,14 @@ flowchart TD
   - `SplashPage` 全部背景渐变、标题、正文、状态文字与 `Result` 组件均使用 `token`（`colorBgLayout`/`colorPrimaryBg`/`colorText`/`colorTextSecondary`），明暗主题各自自适应；
   - `MainLayout` 受控 `const [collapsed, setCollapsed] = useState(false)` + `<Sider collapsible collapsed={collapsed} onCollapse={setCollapsed} collapsedWidth={64}>`；收起时隐藏品牌标题/副标题文字改为居中紧凑图标（配 `aria-label` 与 `Tooltip`）；「桌面助手」改为独立图标 `DesktopOutlined`（与概览 `AppstoreOutlined` 和服务管理 `CloudServerOutlined` 互不重复）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `SplashPage.test.tsx`：在 `theme.defaultAlgorithm`（浅色）与 `theme.darkAlgorithm`（深色）下渲染 loading/error 态，断言不再硬编码 `#0b1220` 与固定白色文字 `rgba(255,255,255,0.92)`；
   - `MainLayout.test.tsx`：断言点击折叠按钮后品牌标题/副标题不再渲染、`collapsedWidth` 为 `64`、且 `home`/`assistant`/`service` 三个菜单项使用不同图标类名。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（**Windows PowerShell**）：`pnpm -C web test`
-- [ ] **Step 3: 最小实现 `SplashPage.tsx` 与 `MainLayout.tsx`（GREEN）**
+- [x] **Step 3: 最小实现 `SplashPage.tsx` 与 `MainLayout.tsx`（GREEN）**
   - 按 Interfaces 改写两文件，保持既有路由跳转、徽标与 `DegradedBanner` 接线不变。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（**Windows PowerShell**）：`pnpm -C web lint && pnpm -C web test`
   - 输出提交草案：`fix(web): 使用主题 token 修复启动页对比度并重构侧栏受控折叠`。
 
@@ -109,7 +109,7 @@ flowchart TD
   - PIN 提交**严禁 `.trim()`**，校验字节长度 `6 <= len <= 64`；
   - Token 签发后的明文展示区提供显式「清除」按钮，并在刷新 Token 列表或组件卸载时自动清空明文状态。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantPage.test.tsx`：
     - `rejectsInvalidPolicyInputsWithoutSubmittingZero`（输入 `"abc"`、`""`、`0`、`86401`、阈值 `1.5` 均不发请求且显示字段错误）；
     - `preventsDuplicateSubmitWhileBusy`（mock 慢 Promise 连点两次仅发 1 次请求）；
@@ -117,11 +117,11 @@ flowchart TD
     - `pinSubmitPreservesWhitespaceAndValidatesLength`（`" 123456 "` 原样发送；`"12345"` 被拒）；
     - `issuedTokenPlaintextClearedOnRefreshAndManualClear`；
   - `AssistantApi.test.ts`：stub `fetch` 校验每个助手 API 方法的精确 URL、HTTP method、`Authorization: Bearer ...` 请求头与单次调用行为。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（**Windows PowerShell**）：`pnpm -C web test`
-- [ ] **Step 3: 最小实现（GREEN）**
+- [x] **Step 3: 最小实现（GREEN）**
   - 逐文件更新 3 个面板、`zh-CN.ts` 与 `en-US.ts`（确保中英键集合完全对称，通过 `i18n.test.ts`）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（**Windows PowerShell**）：`pnpm -C web lint && pnpm -C web test`
   - 输出提交草案：`fix(web): 强化助手表单校验与防连点并补齐 AssistantApi 契约单测`。
 
@@ -138,12 +138,12 @@ flowchart TD
 - Consumes: `Task W3-1` 与 `Task W3-2` 的 UI 行为
 - Produces: 可在真实浏览器验证明暗主题对比度、侧栏 64px 折叠不换行及无 `StrictMode` 脆弱耦合的 Cypress 用例，以及更新后的生产 `webroot/`。
 
-- [ ] **Step 1: 编写/调整 Cypress 断言（RED）**
+- [x] **Step 1: 编写/调整 Cypress 断言（RED）**
   - 在 `web/cypress/e2e/app.cy.ts` 新增：
     - 浅色与深色主题下 `SplashPage` loading 态与 error 态 `Result` 标题/正文与背景的 WCAG 相对亮度对比度计算断言（`>= 4.5`）；
     - `MainLayout` 折叠后断言 `aside` 宽度约 `64px`、品牌容器无文字溢出/异常换行。
   - 在 `web/cypress/e2e/assistant.cy.ts` 消除重试断言对 React `StrictMode` 双挂载次数的耦合，改为基于交互触发后请求语义判定。
-- [ ] **Step 2: 运行构建与 E2E（GREEN / PASS）**
+- [x] **Step 2: 运行构建与 E2E（GREEN / PASS）**
   - Run（**Windows PowerShell `pnpm 10.33.0`**）：`pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（确认首屏 eager `<= 700 KB`）
   - Run（**Windows PowerShell**）：运行 Cypress 全量 E2E（记录真实通过/失败/跳过数，非阻断项如实汇报）
   - 核对 `git diff --stat -- src/service/app/webroot/`，仅随本次前端变更更新。
@@ -166,17 +166,17 @@ flowchart TD
   - **锁定态**：左时间与状态卡 + 右今日黄历卡 + 统一空态天气/节假日卡；未校准时仅展示一条统一主提示「时间待校准 · 黄历暂停翻日」（保留必要 View ID 避免四处重复）；底部解锁面板保留 `btn_face_unlock`（2A 未接线时禁用并写「人脸解锁（待接入）」）、`et_pin`（`textPassword|textNoSuggestions`、`maxLength="64"`、`maxLines="1"`、`imeOptions="actionDone|flagNoExtractUi"`）、`btn_pin_regular`、`btn_pin_emergency` 与结果提示；
   - **解锁态**：左栏卡片流（修复 `A-12` 消除天气/节假日同时写入 brief 与 extension 重复）+ 右栏待办卡片（可见编辑/删除按钮 + 底部新增行；不再每秒整表重建待办或重算黄历）+ 底栏主次分区（一键锁屏为主按钮；「切后台/原桌面」使用明确 `Intent.ACTION_MAIN` + `CATEGORY_HOME`；同步状态改为徽标/详情而非仅 Toast）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `AssistantUiPresenterTest.java` 补充：
     - `unlockedCardProjectionDoesNotDuplicateWeatherOrHolidayInExtensions`；
     - `lockActivityKeepsGuardedIdsAndNoUnlockedCalls`（继续严格守护 `btn_face_unlock`、`btn_pin_regular`、`btn_pin_emergency`、`buildLockUiState` 且不含 `buildUnlockedCards`/`listTodos(`）；
     - `homeActivityUsesExplicitHomeIntentAndDiffsTodoRender`（验证仅在待办列表变更时重建子视图，仅在跨分钟/日期或状态变化时重算黄历）；
     - 布局 XML 静态断言：`activity_assistant_lock.xml` 中 `et_pin` 保留密文单行与 `flagNoExtractUi`、无硬编码字号/重复主提示。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.ui.AssistantUiPresenterTest"`
-- [ ] **Step 3: 创建资源体系并重做两套布局与渲染逻辑（GREEN）**
+- [x] **Step 3: 创建资源体系并重做两套布局与渲染逻辑（GREEN）**
   - 创建 `colors.xml`/`dimens.xml`/`styles.xml` 与按钮/卡片 drawable；全量抽取硬编码文案进 `strings.xml`；仅在 `AndroidManifest.xml` 中给两个 Activity 绑定 `Theme.VfAssistant`；更新 `AssistantLockActivity.java`、`AssistantHomeActivity.java`、`AssistantUiPresenter.java`；在 `docs/guides/rk3288-device-acceptance.md` 登记双态明暗/校准逐屏截图检查表（暂标待真机验收）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run: `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js`
   - 输出提交草案：`feat(android): 新增 Theme.VfAssistant 并重做 1920x1080 锁定/解锁双态界面`。
 
@@ -184,8 +184,8 @@ flowchart TD
 
 ## 5. Wave 3 交付自检 Checklist
 
-- [ ] `Task W3-1` 至 `W3-4` 全部完成，零触碰 `CLAUDE.md`、`src/cpp/` 与非助手 Activity 主题；
-- [ ] Windows PowerShell `pnpm 10.33.0` 跑通 `lint`/`test`/`build`/`bundle:check`（首屏 `<= 700 KB`）与 Cypress；
-- [ ] Gradle `:app:testDebugUnitTest :app:lintDebug` 与 `android-boundary-contract.test.js` 全绿；
-- [ ] `node scripts/docs-sync-audit.js --skip-links` 保持 `high=0, medium=0`；
-- [ ] 诚实声明：Android 双态真实屏幕截图验收需待在线 RK3288（归属 Wave 4 `Task W4-4`）。
+- [x] `Task W3-1` 至 `W3-4` 全部完成，零触碰 `CLAUDE.md`、`src/cpp/` 与非助手 Activity 主题；
+- [x] Windows PowerShell `pnpm 10.33.0` 跑通 `lint`/`test`/`build`/`bundle:check`（首屏 `<= 700 KB`）与 Cypress；
+- [x] Gradle `:app:testDebugUnitTest :app:lintDebug` 与 `android-boundary-contract.test.js` 全绿；
+- [x] `node scripts/docs-sync-audit.js --skip-links` 保持 `high=0, medium=0`；
+- [x] 诚实声明：Android 双态真实屏幕截图验收需待在线 RK3288（归属 Wave 4 `Task W4-4`）。
