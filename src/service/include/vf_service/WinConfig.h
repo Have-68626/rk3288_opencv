@@ -324,5 +324,12 @@ int clampLogMaxRollFiles(std::uint64_t maxFileBytes, int v);
 enum class PathPolicy { Strict, Warn };
 bool checkConfigPath(const std::filesystem::path& p, PathPolicy pol, std::string& reasonOut);
 
+// B8 便携可写根白名单：便携模式下写型路径（databasePath / logDir）必须落在 dataDir 内。
+// 空路径/不含父目录引用的相对路径合法；绝对路径须经规范化后位于 dataDir 内；
+// 越出 dataDir 的绝对路径、UNC/跨盘符、含 `..` 或 Windows 可疑分量的相对路径返回 false。
+bool checkPortableWritablePath(const std::filesystem::path& p,
+                               const std::filesystem::path& dataDir,
+                               std::string& reasonOut);
+
 }  // namespace vf_service
 

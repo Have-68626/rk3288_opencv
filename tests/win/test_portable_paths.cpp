@@ -635,3 +635,98 @@ TEST(PortablePathsTest, SystemModePreservesExistingAbsolutePathRoundtrip) {
     EXPECT_EQ(vf_service::resolveAssistantDataDir(portableEmptyData, cfgPath),
               (exeDir / "data" / "assistant").lexically_normal());
 }
+
+// 6) 观察项收口：便携写型路径可写根白名单（PUT/手工配置均不得越出 dataDir）、
+//    `--data-dir --portable` 等选项值缺值不得吞掉后续选项、便携相对 --config 按 exeDir 解析。
+TEST(PortablePathsTest, PortableWritableWhitelistAndCliMissingValueGuard) {
+    EnvVarGuard cfgEnv(L"VF_SERVICE_CONFIG", nullptr);
+    EnvVarGuard legacyCfgEnv(L"RK_WCFR_CONFIG", nullptr);
+    EnvVarGuard dataEnv(L"VF_SERVICE_DATA_DIR", nullptr);
+
+    const auto root = makeTempDir("portable_writable_whitelist");
+    std::error_code ec;
+    const auto exeDir = root / "exe";
+    const auto dataDir = exeDir / "data";
+    const auto outside = root / "outside";
+    std::filesystem::create_directories(exeDir, ec);
+    std::filesystem::create_directories(outside, ec);
+
+    // 观察项 2：取值选项后紧跟另一选项时按 missing_value 拒绝，不把 `--portable` 当目录名吞掉。
+    {
+        vf_service::ServiceCliOptions badData;
+        EXPECT_EQ(vf_service::parseServiceCliArgs({"--data-dir", "--portable"}, badData),
+                  vf_service::ServiceCliParseResult::Error);
+        EXPECT_EQ(badData.errorCode, "missing_value");
+        vf_service::ServiceCliOptions badCfg;
+        EXPECT_EQ(vf_service::parseServiceCliArgs({"--config", "--portable"}, badCfg),
+                  vf_service::ServiceCliParseResult::Error);
+        EXPECT_EQ(badCfg.errorCode, "missing_value");
+    }
+
+    const auto cli = parseOk({"--portable"});
+    const auto roots = vf_service::resolveServicePathRoots(cli, exeDir);
+    ASSERT_TRUE(roots.portableMode);
+    ASSERT_EQ(roots.dataDir, dataDir);
+
+    // 观察项 1：PUT 写型路径的绝对路径必须位于 dataDir 内；越界拒绝且不落盘。
+    vf_service::WinJsonConfigStore store(roots);
+    std::string warn;
+    ASSERT_TRUE(store.initialize(warn)) << warn;
+    const auto outsideDb = (outside / "db.yml").string();
+    const auto outsideLogs = (outside / "logs").string();
+    {
+        const auto res = store.updateFromJsonBody(
+            "{\"recognition\":{\"databasePath\":\"" + jsonEscape(outsideDb) + "\"}}");
+        EXPECT_FALSE(res.ok);
+        EXPECT_EQ(res.httpStatus, 400);
+        EXPECT_EQ(store.current().recognition.databasePath, dataDir / "storage" / "win_face_db.yml");
+        const auto resLog = store.updateFromJsonBody("{\"log\":{\"logDir\":\"" + jsonEscape(outsideLogs) + "\"}}");
+        EXPECT_FALSE(resLog.ok);
+        EXPECT_EQ(resLog.httpStatus, 400);
+        EXPECT_EQ(store.current().log.logDir, dataDir / "storage" / "win_logs");
+    }
+
+    // dataDir 内的绝对路径合法：内存指向该路径，磁盘保留相对路径。
+    const auto insideDb = dataDir / "custom" / "inside_db.yml";
+    {
+        const auto res = store.updateFromJsonBody(
+            "{\"recognition\":{\"databasePath\":\"" + jsonEscape(insideDb.string()) + "\"}}");
+        ASSERT_TRUE(res.ok) << res.message;
+        EXPECT_EQ(store.current().recognition.databasePath, insideDb.lexically_normal());
+        vf_service::JsonValue doc;
+        ASSERT_TRUE(readSettingsDoc(store.configPath(), doc));
+        EXPECT_EQ(std::filesystem::path(jsonStringField(doc, "recognition", "databasePath")),
+                  std::filesystem::path("custom") / "inside_db.yml");
+    }
+
+    // 观察项 1（手工配置）：既有 config.json 携带越界绝对写路径时，启动装载不失败（只钳不拒），
+    // 写型路径回退到 dataDir 默认值并产生可见告警，绝不把落盘外路径带入运行时。
+    {
+        vf_service::JsonValue doc;
+        ASSERT_TRUE(readSettingsDoc(store.configPath(), doc));
+        vf_service::JsonValue* rec = doc.find("recognition");
+        vf_service::JsonValue* log = doc.find("log");
+        ASSERT_NE(rec, nullptr);
+        ASSERT_NE(log, nullptr);
+        ASSERT_NE(rec->find("databasePath"), nullptr);
+        ASSERT_NE(log->find("logDir"), nullptr);
+        rec->find("databasePath")->s = outsideDb;
+        log->find("logDir")->s = outsideLogs;
+        ASSERT_TRUE(writeAllText(store.configPath(), vf_service::toJsonString(doc, true)));
+
+        vf_service::WinJsonConfigStore reloaded(roots);
+        std::string reloadWarn;
+        ASSERT_TRUE(reloaded.initialize(reloadWarn));
+        EXPECT_FALSE(reloadWarn.empty());
+        EXPECT_NE(reloadWarn.find("便携模式写型路径"), std::string::npos) << reloadWarn;
+        EXPECT_EQ(reloaded.current().recognition.databasePath, dataDir / "storage" / "win_face_db.yml");
+        EXPECT_EQ(reloaded.current().log.logDir, dataDir / "storage" / "win_logs");
+    }
+
+    // 观察项 3：便携相对 --config 按 exeDir（而非进程 CWD）解析的契约已明示并钉死。
+    EXPECT_NE(vf_service::serviceCliUsageText().find("便携模式相对路径按 <exeDir> 解析"), std::string::npos);
+    const auto relativeCfg = parseOk({"--portable", "--config", "cfg/relative.json"});
+    const auto relativeRoots = vf_service::resolveServicePathRoots(relativeCfg, exeDir);
+    ASSERT_TRUE(relativeRoots.explicitConfigPath.has_value());
+    EXPECT_EQ(*relativeRoots.explicitConfigPath, (exeDir / "cfg" / "relative.json").lexically_normal());
+}

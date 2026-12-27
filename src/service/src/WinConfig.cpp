@@ -418,6 +418,29 @@ std::optional<std::filesystem::path> makePathRelativeToRoot(const std::filesyste
     return rel;
 }
 
+bool checkPortableWritablePath(const std::filesystem::path& p,
+                               const std::filesystem::path& dataDir,
+                               std::string& reasonOut) {
+    reasonOut.clear();
+    if (p.empty()) return true;
+    if (p.is_relative()) {
+        if (p.has_root_name() || hasParentRefComponent(p)) {
+            reasonOut = "便携模式写型路径含父目录引用/可疑分量: " + p.string();
+            return false;
+        }
+        return true;
+    }
+    if (dataDir.empty() || !dataDir.is_absolute()) {
+        reasonOut = "便携模式数据根无效: " + dataDir.string();
+        return false;
+    }
+    if (!makePathRelativeToRoot(p, dataDir).has_value()) {
+        reasonOut = "便携模式写型路径必须位于数据根内: " + p.string();
+        return false;
+    }
+    return true;
+}
+
 std::filesystem::path resolveAssistantDataDir(const ServicePathRoots& roots, const std::filesystem::path& configPath) {
     if (roots.portableMode) {
         // 便携：固定 <dataDir>/assistant；相对 dataDir 按 exeDir 解析，空 dataDir 回退 <exeDir>/data

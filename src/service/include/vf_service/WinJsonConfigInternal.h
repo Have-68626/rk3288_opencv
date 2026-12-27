@@ -40,6 +40,7 @@ bool getNumber(const JsonValue& o, const char* k, double& out);
 bool getBool(const JsonValue& o, const char* k, bool& out);
 bool getString(const JsonValue& o, const char* k, std::string& out);
 std::string takeNormalizeWarnings();
+void addNormalizeWarning(std::string msg);
 AppConfig defaultAppConfig();
 void normalizeRecognitionKeys(JsonValue& doc);
 void normalizeLogBudgetKeys(JsonValue& doc);

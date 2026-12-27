@@ -542,7 +542,14 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
         std::string s;
         double v = 0;
         if (detail::getString(*r, "cascadePath", s)) cfg.recognition.cascadePath = resolveReadOnlyAssetPath(roots, s);
-        if (detail::getString(*r, "databasePath", s)) cfg.recognition.databasePath = resolveWritableStatePath(roots, s);
+        if (detail::getString(*r, "databasePath", s)) {
+            std::string why;
+            if (!portableMode_ || checkPortableWritablePath(s, portableDataDir_, why)) {
+                cfg.recognition.databasePath = resolveWritableStatePath(roots, s);
+            } else {
+                detail::addNormalizeWarning("写型路径字段 recognition.databasePath：" + why);
+            }
+        }
         if (detail::getString(*r, "arcFaceModelPath", s)) cfg.recognition.arcFaceModelPath = resolveReadOnlyAssetPath(roots, s);
         // 节点名不是路径：原样读入，绝不做 resolvePathFromExeDir。
         // detail::getString 仅要求"键存在且为字符串"（空串亦满足），故显式置空可覆盖 cfg 的旧值；
@@ -661,7 +668,14 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
     if (const JsonValue* l = doc.find("log"); l && l->isObject()) {
         std::string s;
         double v = 0;
-        if (detail::getString(*l, "logDir", s)) cfg.log.logDir = resolveWritableStatePath(roots, s);
+        if (detail::getString(*l, "logDir", s)) {
+            std::string why;
+            if (!portableMode_ || checkPortableWritablePath(s, portableDataDir_, why)) {
+                cfg.log.logDir = resolveWritableStatePath(roots, s);
+            } else {
+                detail::addNormalizeWarning("写型路径字段 log.logDir：" + why);
+            }
+        }
         // FACE-CONFIG-017 的两个读取点：同 identifyThreshold 的处置理由——detail::normalizeLogBudgetKeys 已在
         //   schema 校验前按总预算的**单份均分额**就地钳制，schema 又保证两者必须存在且落在各自区间内
         //   ⇒ 这里读到的是已钳值，其乘积**必满足**单份均分额（≤ 总预算）（在此再钳一次是死代码）。
@@ -1177,6 +1191,11 @@ WinJsonConfigStore::UpdateResult WinJsonConfigStore::updateFromJsonBody(const st
                 r.message = "settings 未应用：写型路径字段不合法";
                 r.details = {std::string(wt.section) + "." + wt.key + "：" + why};
                 return r;  // r.httpStatus/r.code 已在函数入口初始化为 400 / invalid_request
+            }
+            if (portableMode_ && !checkPortableWritablePath(std::filesystem::path(v->s), portableDataDir_, why)) {
+                r.message = "settings 未应用：写型路径字段不合法";
+                r.details = {std::string(wt.section) + "." + wt.key + "：" + why};
+                return r;
             }
         }
     }

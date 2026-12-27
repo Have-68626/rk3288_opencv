@@ -24,6 +24,8 @@ struct ServiceCliOptions {
     bool hasDataDir = false;
     std::filesystem::path dataDir;
 
+    // 显式 config 路径：CLI --config 优先于 VF_SERVICE_CONFIG/RK_WCFR_CONFIG。
+    // 便携模式下相对路径按 exeDir 解析（保证绿色目录整体搬移后不依赖进程 CWD）。
     bool hasConfigPath = false;
     std::filesystem::path configPath;
 

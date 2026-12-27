@@ -90,6 +90,11 @@ ServiceCliParseResult parseServiceCliArgs(const std::vector<std::string>& args, 
                 fail(out, "missing_value", std::string(option) + " 参数值不能为空");
                 return false;
             }
+            if (value.rfind("--", 0) == 0) {
+                // 紧随其后的选项（如 `--data-dir --portable`）不得被当成取值吞掉。
+                fail(out, "missing_value", std::string(option) + " 缺少参数值");
+                return false;
+            }
             return true;
         };
 
@@ -214,7 +219,7 @@ ServicePathRoots resolveServicePathRoots(const ServiceCliOptions& args, const st
 std::string serviceCliUsageText() {
     return
         "用法: win_local_service [options]\n"
-        "  --config <path>   指定 config.json（优先于 VF_SERVICE_CONFIG/RK_WCFR_CONFIG，仅本次进程）\n"
+        "  --config <path>   指定 config.json（优先于 VF_SERVICE_CONFIG/RK_WCFR_CONFIG，仅本次进程；便携模式相对路径按 <exeDir> 解析）\n"
         "  --portable        便携模式：数据根为 <exeDir>/data（配置/密钥/数据库/日志/助手数据），不读宿主机 rk_wcfr\n"
         "  --data-dir <dir>  便携模式数据根目录（优先于 --portable 与 VF_SERVICE_DATA_DIR）\n"
         "  --port <port>     覆盖 HTTP 端口（1-65535；CLI > 环境变量 > config.json > 默认值）\n"
