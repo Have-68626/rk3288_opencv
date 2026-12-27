@@ -1,6 +1,8 @@
 package com.example.rk3288_opencv.assistant.lock;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 
@@ -49,7 +51,39 @@ public class DeviceLockStateMachineTest {
         }
     }
 
-    private static DeviceLockStateMachine newMachine(FakeClock clock, FakeCamera camera) {
+    /** W4-2：异步在座复核桩（PENDING 协议，不阻塞 tick）。 */
+    static final class AsyncFakeCamera implements DeviceLockStateMachine.CameraWakeCallback {
+        int stopCalls;
+        int presenceChecks;
+        int cancelledCalls;
+        DeviceLockStateMachine.PresenceOutcome nextOutcome =
+                DeviceLockStateMachine.PresenceOutcome.PENDING;
+
+        @Override
+        public void onStopCamera() {
+            stopCalls++;
+        }
+
+        @Override
+        public boolean onPresenceCheck() {
+            presenceChecks++;
+            return nextOutcome == DeviceLockStateMachine.PresenceOutcome.PRESENT;
+        }
+
+        @Override
+        public DeviceLockStateMachine.PresenceOutcome onPresenceCheckRequested() {
+            presenceChecks++;
+            return nextOutcome;
+        }
+
+        @Override
+        public void onPresenceCheckCancelled() {
+            cancelledCalls++;
+        }
+    }
+
+    private static DeviceLockStateMachine newMachine(FakeClock clock,
+                                                     DeviceLockStateMachine.CameraWakeCallback camera) {
         return new DeviceLockStateMachine(
                 clock, camera, Collections.singleton(SPACEDESK), FIVE_MINUTES_MS, PRE_TIMEOUT_MS);
     }
@@ -148,5 +182,151 @@ public class DeviceLockStateMachineTest {
         clock.advance(10L * 60_000L);
         sm.tick();
         assertEquals(checksBefore, camera.presenceChecks);
+    }
+
+    // ---------------------------------------------------------------------
+    // W4-2：异步在座复核协议（PENDING / deliverPresenceResult / cancel）
+    // ---------------------------------------------------------------------
+
+    @Test
+    public void pendingPresenceCheckDoesNotBlockOrLockAndAuthorizedResultRenews() {
+        FakeClock clock = new FakeClock(4_000_000L);
+        AsyncFakeCamera camera = new AsyncFakeCamera();
+        camera.nextOutcome = DeviceLockStateMachine.PresenceOutcome.PENDING;
+        DeviceLockStateMachine sm = newMachine(clock, camera);
+        sm.unlockToAssistant();
+
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS - 1L);
+        sm.tick();
+        assertEquals("距超时前 15s 之前不得触发复核", 0, camera.presenceChecks);
+
+        clock.advance(1L);
+        sm.tick();
+        assertEquals("到 15s 检查点必须发起一次异步复核", 1, camera.presenceChecks);
+        assertEquals("PENDING 不得立刻锁定", DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+
+        // pending 期间继续 tick（尚未到 deadline）：不得重复触发也不得提前锁。
+        clock.advance(5_000L);
+        sm.tick();
+        assertEquals(1, camera.presenceChecks);
+        assertEquals(DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+
+        // 授权结果到达：续期 + 立即停采。
+        int stopsBefore = camera.stopCalls;
+        assertTrue("pending 期间授权结果必须被接受", sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+        assertEquals("授权后必须立即停采", stopsBefore + 1, camera.stopCalls);
+
+        // 原 5 分钟时间点不得锁屏（已续期）。
+        clock.advance(10_000L);
+        sm.tick();
+        assertEquals(DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+        assertEquals(1, camera.presenceChecks);
+
+        // 续期后新的空闲窗口：4m45s 前 1ms 不触发，到点再次复核。
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS - 1L - 10_000L);
+        sm.tick();
+        assertEquals(1, camera.presenceChecks);
+        clock.advance(1L);
+        sm.tick();
+        assertEquals(2, camera.presenceChecks);
+    }
+
+    @Test
+    public void unauthorizedPresenceResultLocksOnlyAtDeadline() {
+        FakeClock clock = new FakeClock(1_000_000L);
+        AsyncFakeCamera camera = new AsyncFakeCamera();
+        camera.nextOutcome = DeviceLockStateMachine.PresenceOutcome.PENDING;
+        DeviceLockStateMachine sm = newMachine(clock, camera);
+        sm.unlockToAssistant();
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS);
+        sm.tick();
+        assertEquals(1, camera.presenceChecks);
+
+        assertTrue(sm.deliverPresenceResult(false));
+        assertEquals("未授权不得立刻锁屏（等 5 分钟 deadline）",
+                DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+
+        // 同一空闲窗口内不得重复触发复核。
+        clock.advance(10_000L);
+        sm.tick();
+        assertEquals(1, camera.presenceChecks);
+        assertEquals(DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+
+        // 到点必须锁屏；此后晚到授权结果一律忽略。
+        clock.advance(5_000L);
+        sm.tick();
+        assertEquals(DeviceLockState.LOCKED, sm.getState());
+        assertFalse("已锁定后晚到授权结果必须被忽略", sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.LOCKED, sm.getState());
+    }
+
+    @Test
+    public void pendingPresenceCheckAtDeadlineCancelsAndLocks() {
+        FakeClock clock = new FakeClock(2_000_000L);
+        AsyncFakeCamera camera = new AsyncFakeCamera();
+        camera.nextOutcome = DeviceLockStateMachine.PresenceOutcome.PENDING;
+        DeviceLockStateMachine sm = newMachine(clock, camera);
+        sm.unlockToAssistant();
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS);
+        sm.tick();
+        assertEquals(1, camera.presenceChecks);
+
+        clock.advance(PRE_TIMEOUT_MS);
+        sm.tick();
+        assertEquals("pending 到点必须锁屏", DeviceLockState.LOCKED, sm.getState());
+        assertEquals("到点取消 pending 必须通知停采", 1, camera.cancelledCalls);
+        assertFalse("取消后晚到结果不得续期/解锁", sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.LOCKED, sm.getState());
+    }
+
+    @Test
+    public void userActivityRemoteLockAndUnlockCancelPendingAndIgnoreLateResult() {
+        // 用户活动取消 pending 并重置计时。
+        FakeClock clock = new FakeClock(3_000_000L);
+        AsyncFakeCamera camera = new AsyncFakeCamera();
+        camera.nextOutcome = DeviceLockStateMachine.PresenceOutcome.PENDING;
+        DeviceLockStateMachine sm = newMachine(clock, camera);
+        sm.unlockToAssistant();
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS);
+        sm.tick();
+        sm.onUserActivity();
+        assertEquals("用户活动必须取消 pending 并通知停采", 1, camera.cancelledCalls);
+        assertFalse(sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS - 1L);
+        sm.tick();
+        assertEquals(1, camera.presenceChecks);
+        clock.advance(1L);
+        sm.tick();
+        assertEquals(2, camera.presenceChecks);
+
+        // 远程锁屏取消 pending 并锁定。
+        sm.onRemoteLockCommand();
+        assertEquals(DeviceLockState.LOCKED, sm.getState());
+        assertEquals(2, camera.cancelledCalls);
+        assertFalse(sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.LOCKED, sm.getState());
+
+        // 解锁路径同样取消 pending。
+        sm.unlockToAssistant();
+        camera.nextOutcome = DeviceLockStateMachine.PresenceOutcome.PENDING;
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS);
+        sm.tick();
+        assertEquals(3, camera.presenceChecks);
+        sm.unlockToAssistant();
+        assertEquals(3, camera.cancelledCalls);
+        assertFalse(sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.UNLOCKED_ASSISTANT, sm.getState());
+
+        // 投屏白名单切换同样取消 pending。
+        clock.advance(FIVE_MINUTES_MS - PRE_TIMEOUT_MS);
+        sm.tick();
+        assertEquals(4, camera.presenceChecks);
+        sm.switchToBackground(SPACEDESK);
+        assertEquals(DeviceLockState.UNLOCKED_MIRROR_WHITELIST, sm.getState());
+        assertEquals(4, camera.cancelledCalls);
+        assertFalse(sm.deliverPresenceResult(true));
+        assertEquals(DeviceLockState.UNLOCKED_MIRROR_WHITELIST, sm.getState());
     }
 }

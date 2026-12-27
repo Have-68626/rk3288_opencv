@@ -9,7 +9,7 @@ import { ErrorBoundary } from './app/ui/ErrorBoundary'
 import { MainLayout } from './app/ui/MainLayout'
 
 // 路由懒加载（Q-CQ-B08-011 拆包）：
-// 非首屏页面按路由拆成独立 chunk，主 chunk 控制在批准预算 600KB raw 内。
+// 非首屏页面按路由拆成独立 chunk，主 chunk 控制在批准预算 700KB raw 内。
 // 页面文件为 named export，经 then 映射为 default 以满足 React.lazy 要求。
 // SplashPage 保持静态导入：首屏立即渲染，不享受懒加载收益。
 const HomePage = lazy(() =>

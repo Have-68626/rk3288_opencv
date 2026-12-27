@@ -23,26 +23,36 @@ import com.example.rk3288_opencv.R;
 import com.example.rk3288_opencv.assistant.AssistantLocalStore;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
+import com.example.rk3288_opencv.assistant.feed.AssistantFeedCard;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
 import com.example.rk3288_opencv.assistant.lock.AssistantExitKioskReceiver;
+import com.example.rk3288_opencv.assistant.lock.AssistantFaceRecognitionBridge;
 import com.example.rk3288_opencv.assistant.lock.AssistantLockController;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockStateMachine;
+import com.example.rk3288_opencv.assistant.lock.FaceUnlockGate;
 import com.example.rk3288_opencv.assistant.lock.KioskLockController;
 import com.example.rk3288_opencv.assistant.lock.OfflinePinVerifier;
+import com.example.rk3288_opencv.assistant.sync.AssistantNodeImportManager;
+import com.example.rk3288_opencv.assistant.sync.NodeSyncCoordinator;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 1920×1080 横屏锁定态界面（A4-3，Theme.VfAssistant）：左栏公开时间/锚点/节假日/天气，
- * 右栏传统黄历摘要，底栏 PIN 解锁（常规/保底）。`btn_face_unlock` 因 2A 人脸识别回调未接线
- * 而禁用并显示「人脸解锁（待接入）」；{@link AssistantUiPresenter#LOCK_FACE_HINT} 保留为未来
- * 接线时的 10s 窗口目标文案。零私人待办展示。
+ * 右栏传统黄历摘要，底栏 PIN 解锁（常规/保底）与 2A 人脸解锁。
+ * W4-1（E-01）：人脸按钮经 {@link AssistantFaceRecognitionBridge} 按需开启 10s 相机窗口，
+ * 仅在模型、模板库与锁屏策略授权白名单齐全时启用；能力缺失时保持禁用并显示明确缺失提示，
+ * 绝不启动虚假人脸流程。零私人待办展示。
  */
 public class AssistantLockActivity extends AppCompatActivity {
 
@@ -51,28 +61,40 @@ public class AssistantLockActivity extends AppCompatActivity {
     private static final String KEY_ANCHOR_UTC_MS = "anchor_utc_ms";
     private static final String KEY_NODE_PRICE_PREFIX = "pin_";
     private static final String KEY_PIN_VERIFIER_STATE = "pin_verifier_state";
+    private static final String PENDING_NODE_IMPORT_FILE = "node_import.json";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pinExecutor = Executors.newSingleThreadExecutor();
     private ElapsedRealtimeClock clock;
     private MonotonicClockAnchor anchor;
+    private AssistantLocalStore store;
     private FeedCardViewModel feed;
     private AssistantUiPresenter presenter;
     private AssistantLockController controller;
     private OfflinePinVerifier pinVerifier;
+    private AssistantFaceRecognitionBridge faceBridge;
+    private NodeSyncCoordinator syncCoordinator;
+    private boolean storeLoaded;
     private long lockScreenToken;
     private boolean resumed;
     private boolean verifyingPin;
     private boolean exiting;
     private boolean exitReceiverRegistered;
     private AssistantExitKioskReceiver exitKioskReceiver;
+    private Button faceUnlockButton;
     private Button regularPinButton;
     private Button emergencyPinButton;
+    private String lastLockRenderKey;
 
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            render();
+            // R2（W3-4）：ticker 只按「黄历渲染 key | 锚点来源」短路，同一分钟内不重算黄历；
+            // 跨分钟/跨日/校准或来源变化才触发 render()。
+            String key = currentLockRenderKey();
+            if (!key.equals(lastLockRenderKey)) {
+                render();
+            }
             if (resumed) {
                 handler.postDelayed(this, 1000L);
             }
@@ -86,18 +108,19 @@ public class AssistantLockActivity extends AppCompatActivity {
         clock = ElapsedRealtimeClock.system();
         anchor = new MonotonicClockAnchor(clock);
         SharedPreferences runtimePrefs = getSharedPreferences(PREFS_RUNTIME, MODE_PRIVATE);
+        AssistantNodeImportManager.Storage nodeStorage = prefsStorage(runtimePrefs);
+        consumePendingNodeImport(nodeStorage);
         long savedAnchor = runtimePrefs.getLong(KEY_ANCHOR_UTC_MS, 0L);
         if (savedAnchor > 0L) {
             anchor.updateFromLaptop(savedAnchor);
         }
 
-        AssistantLocalStore store = new AssistantLocalStore(new File(getFilesDir(), "assistant_store.txt"));
-        try {
-            store.load();
-        } catch (IOException e) {
-            Log.w(TAG, "load: 读取本地待办失败: " + e.getMessage());
-        }
+        store = new AssistantLocalStore(new File(getFilesDir(), "assistant_store.txt"));
+        // I-2：load 失败时隔离损坏文件并禁止启动同步协调器，避免入站帧以空库覆盖原文件。
+        storeLoaded = loadLocalStore();
         feed = new FeedCardViewModel(store, clock);
+        // W4-3：锁屏只把公开 weather/holiday 缓存注入 feed，私有/未知卡片绝不进入锁屏数据流。
+        feed.setCards(filterPublicFeedCards(store.listFeedCards()));
         controller = AssistantLockController.getInstance();
         controller.bindContext(this);
         controller.setCameraWakeCallback(new DeviceLockStateMachine.CameraWakeCallback() {
@@ -157,12 +180,17 @@ public class AssistantLockActivity extends AppCompatActivity {
             Log.w(TAG, "registerReceiver: " + e.getMessage());
         }
 
-        Button faceButton = findViewById(R.id.btn_face_unlock);
-        if (faceButton != null) {
-            // W3-4（E-01）：2A 人脸识别回调尚未接线，按钮禁用并显示「人脸解锁（待接入）」，
-            // 不得启动虚假人脸流程或用 Toast 误导为可用。
-            faceButton.setEnabled(false);
-            faceButton.setText(R.string.assistant_face_unlock_disabled);
+        // W4-1（E-01）：2A 人脸解锁识别事件桥。白名单来自锁屏策略（AssistantLocalStore），
+        // 模型/模板库能力与相机驱动/主线程调度统一由设备端工厂探测与构造（W4-2）；
+        // 任一能力缺失时 isAvailable() 为 false，按钮保持禁用并明确提示。
+        faceBridge = AssistantFaceRecognitionBridge.forDevice(this,
+                new HashSet<>(store.getAuthorizedUserIds()), clock);
+        AssistantFaceRecognitionBridge.setActiveBridge(faceBridge);
+        controller.setFaceRecognitionBridge(faceBridge);
+        faceUnlockButton = findViewById(R.id.btn_face_unlock);
+        if (faceUnlockButton != null) {
+            faceUnlockButton.setOnClickListener(v -> onFaceUnlockClicked());
+            applyFaceUnlockButtonState();
         }
         final EditText pinInput = findViewById(R.id.et_pin);
         regularPinButton = findViewById(R.id.btn_pin_regular);
@@ -175,26 +203,233 @@ public class AssistantLockActivity extends AppCompatActivity {
             emergencyPinButton.setOnClickListener(v ->
                     verifyPinAsync(pinInput, regularPinButton, emergencyPinButton, true));
         }
+        setupNodeSync(runtimePrefs);
         render();
+    }
+
+    /**
+     * W4-3：SharedPreferences 的 {@link AssistantNodeImportManager.Storage} 适配（单 Editor 批量提交）。
+     * 两 Activity 各保留一份薄适配，避免 manager 引入 Android 类型破坏纯 JVM 单测。
+     * 注意：SharedPreferences.commit() 返回 false 时内存副本可能已更新且无法回滚，此处仅如实抛
+     * IOException，调用方据此 fail-closed（保留 pending 文件供重试），不宣称严格全成/全败。
+     */
+    private static AssistantNodeImportManager.Storage prefsStorage(final SharedPreferences prefs) {
+        return new AssistantNodeImportManager.Storage() {
+            @Override
+            public String getString(String key, String defaultValue) {
+                try {
+                    return prefs.getString(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public long getLong(String key, long defaultValue) {
+                try {
+                    return prefs.getLong(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public int getInt(String key, int defaultValue) {
+                try {
+                    return prefs.getInt(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public boolean getBoolean(String key, boolean defaultValue) {
+                try {
+                    return prefs.getBoolean(key, defaultValue);
+                } catch (ClassCastException e) {
+                    return defaultValue;
+                }
+            }
+
+            @Override
+            public void commitAll(Map<String, Object> values) throws IOException {
+                SharedPreferences.Editor editor = prefs.edit();
+                for (Map.Entry<String, Object> entry : values.entrySet()) {
+                    Object value = entry.getValue();
+                    if (value instanceof Boolean) {
+                        editor.putBoolean(entry.getKey(), (Boolean) value);
+                    } else if (value instanceof Integer) {
+                        editor.putInt(entry.getKey(), (Integer) value);
+                    } else if (value instanceof Long) {
+                        editor.putLong(entry.getKey(), (Long) value);
+                    } else {
+                        editor.putString(entry.getKey(), value == null ? "" : String.valueOf(value));
+                    }
+                }
+                if (!editor.commit()) {
+                    throw new IOException("prefs_commit_failed");
+                }
+            }
+        };
+    }
+
+    /** 加载本地存储；失败时把损坏文件改名隔离（保留原文件不删除）并返回 false。 */
+    private boolean loadLocalStore() {
+        try {
+            store.load();
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "load: 读取本地待办失败: " + e.getClass().getSimpleName());
+            if (!quarantineCorruptStore()) {
+                Log.w(TAG, "load: 损坏本地存储隔离失败");
+            }
+            return false;
+        }
+    }
+
+    /**
+     * 把损坏的本地存储改名隔离（保留原文件不删除）。返回 true 表示隔离成功或原路径已不存在；
+     * 返回 false 表示改名失败/异常、损坏文件仍留在原路径。
+     */
+    private boolean quarantineCorruptStore() {
+        try {
+            File corrupt = store.getFile();
+            if (!corrupt.exists()) {
+                return true;
+            }
+            File parent = corrupt.getAbsoluteFile().getParentFile();
+            File isolated = new File(parent,
+                    corrupt.getName() + ".corrupt-" + System.currentTimeMillis());
+            if (!corrupt.renameTo(isolated)) {
+                Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储失败");
+                return false;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "quarantineCorruptStore: 隔离损坏本地存储异常: "
+                    + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 消费 ADB 导入脚本落地的 pending 节点配置；失败/不存在静默处理且日志不含任何秘密。 */
+    private void consumePendingNodeImport(AssistantNodeImportManager.Storage storage) {
+        try {
+            AssistantNodeImportManager.ImportResult result =
+                    AssistantNodeImportManager.consumePendingImport(
+                            new File(getFilesDir(), PENDING_NODE_IMPORT_FILE), storage);
+            if (result.success) {
+                Log.i(TAG, "consumePendingNodeImport: 已导入节点配置 node=" + result.nodeId);
+            } else if (!AssistantNodeImportManager.REASON_NOT_FOUND.equals(result.reason)) {
+                Log.w(TAG, "consumePendingNodeImport: 节点配置导入被拒绝 reason=" + result.reason);
+            }
+            if (!result.pendingFileRemoved
+                    && !AssistantNodeImportManager.REASON_NOT_FOUND.equals(result.reason)) {
+                Log.w(TAG, "consumePendingNodeImport: pending 文件未清理 reason=" + result.reason);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "consumePendingNodeImport: 处理失败: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** 锁屏可见卡片过滤：仅 public_lockscreen 且 weather/holiday，私有/未知卡片一律丢弃。 */
+    private static List<AssistantFeedCard> filterPublicFeedCards(List<AssistantFeedCard> cards) {
+        List<AssistantFeedCard> out = new ArrayList<>();
+        if (cards != null) {
+            for (AssistantFeedCard c : cards) {
+                if (c == null) {
+                    continue;
+                }
+                String type = c.cardType == null ? "" : c.cardType;
+                if (!FeedCardViewModel.CARD_TYPE_WEATHER.equals(type)
+                        && !FeedCardViewModel.CARD_TYPE_HOLIDAY.equals(type)) {
+                    continue;
+                }
+                if (!FeedCardViewModel.VISIBILITY_PUBLIC.equals(c.visibility)) {
+                    continue;
+                }
+                out.add(c.copy());
+            }
+        }
+        return out;
+    }
+
+    /** 有效导入配置存在时创建同步协调器并注入锁屏公开卡片；否则保持本地离线展示。 */
+    private void setupNodeSync(SharedPreferences runtimePrefs) {
+        if (!storeLoaded) {
+            // I-2 fail-closed：store.load() 失败时不创建协调器/不注册监听，防止入站帧覆盖损坏文件。
+            return;
+        }
+        NodeSyncCoordinator.NodeConfig config =
+                AssistantNodeImportManager.buildNodeConfig(prefsStorage(runtimePrefs));
+        if (config == null) {
+            return;
+        }
+        NodeSyncCoordinator coordinator = new NodeSyncCoordinator(config, store, anchor, clock);
+        coordinator.setFeedCardListener(cards -> {
+            final List<AssistantFeedCard> publicCards = filterPublicFeedCards(cards);
+            runOnUiThread(() -> {
+                if (exiting || isFinishing() || isDestroyed() || feed == null) {
+                    return;
+                }
+                feed.setCards(publicCards);
+                if (presenter != null) {
+                    render();
+                }
+            });
+        });
+        syncCoordinator = coordinator;
+    }
+
+    private void startNodeSync() {
+        if (syncCoordinator == null) {
+            return;
+        }
+        try {
+            syncCoordinator.start();
+        } catch (IOException e) {
+            Log.w(TAG, "startNodeSync: 同步启动失败: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void stopNodeSync() {
+        if (syncCoordinator == null) {
+            return;
+        }
+        try {
+            syncCoordinator.stop();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "stopNodeSync: 同步停止异常: " + e.getClass().getSimpleName());
+        }
     }
 
     /**
      * 接管或登记锁屏令牌引用计数：控制器主动拉起会先递增计数并下发令牌；开机直启等无令牌
      * 路径在此自行登记。若本次 Intent 携带了另一个活跃 token，只释放本实例此前持有的旧
-     * token，避免 t1 泄漏；无活跃 token 的重复 Intent 保持现有令牌不变。
+     * token，避免 t1 泄漏；无活跃 token 的重复 Intent 保持现有令牌不变。并发拉起（如无障碍
+     * 拉回覆盖了控制器 Intent）导致 extra 丢失时，优先认领控制器预登记的 pending 令牌，
+     * 避免旧令牌悬空泄漏。
      */
     private void adoptOrAcquireLockToken(Intent intent) {
         long extraToken = intent == null ? 0L
                 : intent.getLongExtra(AssistantLockController.EXTRA_LOCK_SCREEN_TOKEN, 0L);
         if (KioskLockController.isLockScreenTokenActive(extraToken)) {
+            KioskLockController.confirmLockScreenActive(extraToken);
             if (lockScreenToken != 0L && lockScreenToken != extraToken) {
                 KioskLockController.releaseLockScreenActive(lockScreenToken);
             }
             lockScreenToken = extraToken;
             return;
         }
+        long pending = KioskLockController.claimPendingLockScreenActive();
         if (lockScreenToken == 0L) {
-            lockScreenToken = KioskLockController.acquireLockScreenActive();
+            lockScreenToken = pending != 0L
+                    ? pending : KioskLockController.acquireLockScreenActive();
+        } else if (pending != 0L && pending != lockScreenToken) {
+            // M-1：已有旧实例持令牌时若控制器又预登记了新的 pending（快速回锁），
+            // 认领新 pending 并释放本实例旧令牌，避免旧 pending 无人接管成为孤儿。
+            KioskLockController.releaseLockScreenActive(lockScreenToken);
+            lockScreenToken = pending;
         }
     }
 
@@ -325,6 +560,119 @@ public class AssistantLockActivity extends AppCompatActivity {
         }
     }
 
+    /** 按能力与窗口状态刷新人脸按钮：不可用保持禁用并显示明确缺失提示。 */
+    private void applyFaceUnlockButtonState() {
+        if (faceUnlockButton == null || faceBridge == null) {
+            return;
+        }
+        boolean available = faceBridge.isAvailable();
+        if (faceBridge.isWindowOpen()) {
+            faceUnlockButton.setEnabled(false);
+            faceUnlockButton.setText(R.string.assistant_face_unlock_window);
+            return;
+        }
+        faceUnlockButton.setEnabled(available);
+        faceUnlockButton.setText(available
+                ? R.string.assistant_face_unlock_available
+                : R.string.assistant_face_unlock_unavailable);
+    }
+
+    /** 点击人脸按钮：仅按需开启 10s 窗口，授权成功经现有 unlockAndEnterHome 解锁。 */
+    private void onFaceUnlockClicked() {
+        if (exiting || faceBridge == null || faceUnlockButton == null) {
+            return;
+        }
+        if (faceBridge.isWindowOpen()) {
+            return;
+        }
+        faceUnlockButton.setEnabled(false);
+        faceUnlockButton.setText(R.string.assistant_face_unlock_window);
+        AssistantFaceRecognitionBridge.Callback callback = new AssistantFaceRecognitionBridge.Callback() {
+            @Override
+            public void onUnlocked(String userId, double score) {
+                // 不打印 userId/score 明文（生物特征识别结果）。
+                handler.post(() -> {
+                    if (exiting || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    Log.i(TAG, "audit face_unlock_success");
+                    unlockAndEnterHome();
+                });
+            }
+
+            @Override
+            public void onWindowFailed(FaceUnlockGate.Decision reason) {
+                handler.post(() -> {
+                    if (exiting || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    Toast.makeText(AssistantLockActivity.this, faceFailureText(reason),
+                            Toast.LENGTH_SHORT).show();
+                });
+            }
+
+            @Override
+            public void onWindowEnded() {
+                handler.post(() -> {
+                    if (exiting || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    applyFaceUnlockButtonState();
+                });
+            }
+
+            @Override
+            public void onWindowRejected(String reasonCode) {
+                handler.post(() -> {
+                    if (exiting || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    applyFaceUnlockButtonState();
+                    Toast.makeText(AssistantLockActivity.this,
+                            faceRejectionText(reasonCode), Toast.LENGTH_SHORT).show();
+                });
+            }
+        };
+        try {
+            faceBridge.startWindow(FaceUnlockGate.DEFAULT_WINDOW_MS, callback);
+        } catch (RuntimeException e) {
+            // 兜底：桥或驱动意外异常时先幂等取消桥（可能已部分打开窗口/登记状态），再恢复按钮与
+            // 可读提示，绝不把按钮卡在禁用态。
+            Log.w(TAG, "face_unlock_start_failed: " + e.getClass().getSimpleName());
+            faceBridge.cancel();
+            applyFaceUnlockButtonState();
+            Toast.makeText(this, R.string.assistant_face_unlock_error, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        applyFaceUnlockButtonState();
+    }
+
+    private static int faceFailureText(FaceUnlockGate.Decision reason) {
+        if (reason == FaceUnlockGate.Decision.REJECTED_BACKOFF) {
+            return R.string.assistant_face_unlock_backoff;
+        }
+        if (reason == FaceUnlockGate.Decision.REJECTED_LOW_SCORE) {
+            return R.string.assistant_face_unlock_low_score;
+        }
+        if (reason == FaceUnlockGate.Decision.REJECTED_AUTH_FAIL) {
+            return R.string.assistant_face_unlock_auth_fail;
+        }
+        return R.string.assistant_face_unlock_not_authorized;
+    }
+
+    private static int faceRejectionText(String reasonCode) {
+        if (AssistantFaceRecognitionBridge.REJECT_BACKOFF.equals(reasonCode)) {
+            return R.string.assistant_face_unlock_backoff;
+        }
+        if (AssistantFaceRecognitionBridge.REJECT_UNAVAILABLE.equals(reasonCode)) {
+            return R.string.assistant_face_unlock_unavailable;
+        }
+        if (AssistantFaceRecognitionBridge.REJECT_CAMERA_FAILED.equals(reasonCode)) {
+            return R.string.assistant_face_unlock_camera_failed;
+        }
+        return R.string.assistant_face_unlock_window;
+    }
+
     private void unlockAndEnterHome() {
         if (exiting) {
             return;
@@ -365,7 +713,16 @@ public class AssistantLockActivity extends AppCompatActivity {
         finishAndRemoveTask();
     }
 
+    /** 锁屏轻量渲染 key：黄历分钟/日期/校准 key 与锚点来源（R2，W3-4）。 */
+    private String currentLockRenderKey() {
+        String almanacKey = presenter == null ? "uninit" : presenter.currentAlmanacRenderKey();
+        String source = anchor == null ? "none" : anchor.getSource().name();
+        return almanacKey + "|" + source;
+    }
+
     private void render() {
+        // R2：每次渲染开头记录 key（事件/卡片回调直接调用 render() 仍立即刷新；ticker 据此短路）。
+        lastLockRenderKey = currentLockRenderKey();
         AssistantUiPresenter.LockUiState state = presenter.buildLockUiState();
         boolean uncalibrated = !state.waitBannerText.isEmpty();
         setText(R.id.tv_lock_time, state.timeText);
@@ -449,8 +806,13 @@ public class AssistantLockActivity extends AppCompatActivity {
         if (exiting || isFinishing()) {
             return;
         }
+        if (faceBridge != null) {
+            AssistantFaceRecognitionBridge.setActiveBridge(faceBridge);
+            applyFaceUnlockButtonState();
+        }
         resumed = true;
         handler.removeCallbacks(ticker);
+        startNodeSync();
         ticker.run();
     }
 
@@ -458,11 +820,33 @@ public class AssistantLockActivity extends AppCompatActivity {
     protected void onPause() {
         resumed = false;
         handler.removeCallbacks(ticker);
+        // W4-3：锁屏退到后台/进入 Home 时停止节点同步（按生命周期启停）。
+        stopNodeSync();
+        if (faceBridge != null) {
+            faceBridge.cancel();
+            AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);
+            // M-1：按实例解绑控制器默认桥（不误清锁屏解锁后 Home 新绑定的桥）。
+            if (controller != null) {
+                controller.clearFaceRecognitionBridge(faceBridge);
+            }
+        }
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        stopNodeSync();
+        if (syncCoordinator != null) {
+            syncCoordinator.setFeedCardListener(null);
+            syncCoordinator = null;
+        }
+        if (faceBridge != null) {
+            faceBridge.cancel();
+            AssistantFaceRecognitionBridge.clearActiveBridge(faceBridge);
+            if (controller != null) {
+                controller.clearFaceRecognitionBridge(faceBridge);
+            }
+        }
         if (exitReceiverRegistered) {
             try {
                 unregisterReceiver(exitKioskReceiver);

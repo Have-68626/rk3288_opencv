@@ -4,10 +4,13 @@ import com.example.rk3288_opencv.assistant.AssistantLocalStore;
 import com.example.rk3288_opencv.assistant.AssistantTodoItem;
 import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
+import com.example.rk3288_opencv.assistant.feed.AssistantFeedCard;
+import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -28,6 +31,13 @@ public final class NodeSyncCoordinator {
     public static final long HEARTBEAT_TIMEOUT_MS = 15_000L;
     public static final long INITIAL_RECONNECT_BACKOFF_MS = 1000L;
     public static final long MAX_RECONNECT_BACKOFF_MS = 30_000L;
+    /** 安全告警留存量上限（M-5）：超限丢弃最旧，避免长连下无界增长。 */
+    public static final int MAX_SECURITY_ALERTS = 64;
+
+    /** 入站信息流卡片更新监听（W4-3）：在协调器锁外回调，收到的是完整卡片列表副本。 */
+    public interface FeedCardListener {
+        void onFeedCardsUpdated(List<AssistantFeedCard> cards);
+    }
 
     public static final class NodeConfig {
         public String localNodeId = "";
@@ -57,6 +67,14 @@ public final class NodeSyncCoordinator {
         public final long displayUtcMs;
         public final long laptopHeartbeatAgeMs;  // 无笔记本连接时为 -1
         public final int securityAlertCount;
+
+        /** 面向界面的可读状态标签：laptop / peer:<nodeId> / disconnected。 */
+        public String summary() {
+            if ("peer".equals(link) && peerNodeId != null && !peerNodeId.isEmpty()) {
+                return "peer:" + peerNodeId;
+            }
+            return (link == null || link.isEmpty()) ? "disconnected" : link;
+        }
 
         SyncState(String link, String peerNodeId, String anchorSource, long displayUtcMs,
                   long laptopHeartbeatAgeMs, int securityAlertCount) {
@@ -90,6 +108,7 @@ public final class NodeSyncCoordinator {
     private final List<String> securityAlerts = new ArrayList<>();
     private String latestPinUpdateMessage;
     private String latestPolicyUpdateMessage;
+    private FeedCardListener feedCardListener;
     private Thread workerThread;
     private Thread senderThread;
 
@@ -318,6 +337,18 @@ public final class NodeSyncCoordinator {
         synchronized (lock) {
             return lastSyncElapsedMs;
         }
+    }
+
+    /** 注册/注销入站卡片更新监听；stop() 保留注册以便重启后继续生效，Activity 销毁时置 null。 */
+    public void setFeedCardListener(FeedCardListener listener) {
+        synchronized (lock) {
+            this.feedCardListener = listener;
+        }
+    }
+
+    /** 已持久化（或入站更新后）的信息流卡片副本（W4-3）。 */
+    public List<AssistantFeedCard> getFeedCards() {
+        return store.listFeedCards();
     }
 
     private void workerLoop(long gen) {
@@ -648,13 +679,17 @@ public final class NodeSyncCoordinator {
     }
 
     private void handleInbound(boolean fromLaptop, String senderNodeId, String json) {
+        final String type = AssistantWsProtocol.extractJsonString(json, "type");
+        if (isCardFrameType(type)) {
+            handleInboundCardFrame(fromLaptop, senderNodeId, json);
+            return;
+        }
         synchronized (lock) {
             if (!running) return;
             if (fromLaptop) {
                 hasLaptopHeartbeat = true;
                 lastLaptopHeartbeatElapsedMs = clock.elapsedRealtimeMs();
             }
-            final String type = AssistantWsProtocol.extractJsonString(json, "type");
             if (type == null) return;
             if ("heartbeat".equals(type)) {
                 Long utc = AssistantWsProtocol.extractJsonLong(json, "server_utc_ms");
@@ -677,6 +712,7 @@ public final class NodeSyncCoordinator {
             if ("todo_upsert".equals(type) || "todo_sync".equals(type)) {
                 AssistantTodoItem remote = parseTodoFromJson(json);
                 if (remote == null) return;
+                if (!store.isLoadSucceeded()) return;  // fail-closed：未成功加载不得覆盖原文件
                 Long baseRev = AssistantWsProtocol.extractJsonLong(json, "base_rev");
                 long base = baseRev != null ? baseRev : Math.max(0L, remote.docRev - 1L);
                 try {
@@ -697,12 +733,151 @@ public final class NodeSyncCoordinator {
                         latestPolicyUpdateMessage = json;
                     }
                 } else {
-                    securityAlerts.add("rejected_" + type + "_from_" + senderNodeId);
+                    addSecurityAlertLocked("rejected_" + type + "_from_" + senderNodeId);
                 }
                 return;
             }
             // 其他未知类型忽略（向前兼容）
         }
+    }
+
+    /** 安全告警有界追加（持 lock 调用）：超限丢弃最旧。 */
+    private void addSecurityAlertLocked(String alert) {
+        securityAlerts.add(alert);
+        while (securityAlerts.size() > MAX_SECURITY_ALERTS) {
+            securityAlerts.remove(0);
+        }
+    }
+
+    private static boolean isCardFrameType(String type) {
+        return "card_upsert".equals(type) || "card_sync".equals(type) || "feed_card".equals(type);
+    }
+
+    /**
+     * 入站卡片帧（W4-3）：仅笔记本可下发公开 weather/holiday；邻机帧拒绝并记安全告警。
+     * 解析与落盘在全局锁外执行（M-7），避免慢磁盘 IO 阻塞 UI 线程 getSyncState()/tick；
+     * 锁内仅做状态判定、心跳更新与监听器快照。
+     */
+    private void handleInboundCardFrame(boolean fromLaptop, String senderNodeId, String json) {
+        synchronized (lock) {
+            if (!running) return;
+            if (fromLaptop) {
+                hasLaptopHeartbeat = true;
+                lastLaptopHeartbeatElapsedMs = clock.elapsedRealtimeMs();
+            }
+            if (!fromLaptop) {
+                addSecurityAlertLocked("rejected_card_from_" + senderNodeId);
+                return;
+            }
+            if (!store.isLoadSucceeded()) {
+                // I-2 fail-closed：load 失败/从未加载时，入站帧不得触发 store.save() 覆盖原文件。
+                return;
+            }
+        }
+        AssistantFeedCard card = parseFeedCardFromJson(json);
+        if (card == null) return;
+        final boolean changed;
+        try {
+            changed = store.upsertFeedCards(Collections.singletonList(card));
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        if (!changed) {
+            // R-5：相同卡片重复帧或缓存已满丢弃新 cardId 时无实际变化，跳过落盘与监听器通知。
+            return;
+        }
+        try {
+            store.save();
+        } catch (IOException | RuntimeException ignored) {
+            // 落盘失败不破坏链路（内存已更新，监听器仍收到本次更新）。
+        }
+        final FeedCardListener listener;
+        final List<AssistantFeedCard> cards;
+        synchronized (lock) {
+            if (!running) return;
+            lastSyncElapsedMs = clock.elapsedRealtimeMs();
+            if (feedCardListener == null) return;
+            listener = feedCardListener;
+            cards = store.listFeedCards();
+        }
+        try {
+            listener.onFeedCardsUpdated(cards);
+        } catch (RuntimeException ignored) {
+            // 监听器异常（含 UI 刷新失败）不得影响协调器读线程。
+        }
+    }
+
+    /**
+     * 解析入站卡片帧（W4-3）：仅接受 weather/holiday 且 public_lockscreen 的公开卡片；
+     * 其它类型/可见性/超长帧一律返回 null 忽略（私有卡片不得进入锁屏数据流）。
+     */
+    private static AssistantFeedCard parseFeedCardFromJson(String json) {
+        String cardId = AssistantWsProtocol.extractJsonString(json, "card_id");
+        if (cardId == null || cardId.isEmpty()
+                || cardId.length() > AssistantLocalStore.MAX_CARD_ID_LENGTH) {
+            return null;
+        }
+        String cardType = AssistantWsProtocol.extractJsonString(json, "card_type");
+        if (!FeedCardViewModel.CARD_TYPE_WEATHER.equals(cardType)
+                && !FeedCardViewModel.CARD_TYPE_HOLIDAY.equals(cardType)) {
+            return null;
+        }
+        String visibility = AssistantWsProtocol.extractJsonString(json, "visibility");
+        if (!FeedCardViewModel.VISIBILITY_PUBLIC.equals(visibility)) {
+            return null;
+        }
+        String source = nz(AssistantWsProtocol.extractJsonString(json, "source"));
+        String title = nz(AssistantWsProtocol.extractJsonString(json, "title"));
+        String summary = nz(AssistantWsProtocol.extractJsonString(json, "summary"));
+        String payload = AssistantWsProtocol.extractJsonString(json, "payload_json");
+        if (payload == null) {
+            payload = "{}";
+        }
+        if (source.length() > AssistantLocalStore.MAX_CARD_SHORT_FIELD_LENGTH
+                || title.length() > AssistantLocalStore.MAX_CARD_TEXT_LENGTH
+                || summary.length() > AssistantLocalStore.MAX_CARD_TEXT_LENGTH
+                || payload.length() > AssistantLocalStore.MAX_CARD_PAYLOAD_LENGTH) {
+            return null;
+        }
+        Long priorityRaw = AssistantWsProtocol.extractJsonLong(json, "priority");
+        int priority = 50;
+        if (priorityRaw != null) {
+            if (priorityRaw < 0L || priorityRaw > AssistantLocalStore.MAX_CARD_PRIORITY) {
+                return null;
+            }
+            priority = priorityRaw.intValue();
+        }
+        Long docRevRaw = AssistantWsProtocol.extractJsonLong(json, "doc_rev");
+        long docRev = docRevRaw == null ? 0L : docRevRaw;
+        if (docRev < 0L) {
+            return null;
+        }
+        Long issuedRaw = AssistantWsProtocol.extractJsonLong(json, "issued_utc_ms");
+        long issuedUtcMs = issuedRaw == null ? 0L : issuedRaw;
+        if (issuedUtcMs < 0L) {
+            return null;
+        }
+        Long ttlRaw = AssistantWsProtocol.extractJsonLong(json, "ttl_sec");
+        int ttlSec = 900;
+        if (ttlRaw != null) {
+            if (ttlRaw < 0L || ttlRaw > AssistantLocalStore.MAX_CARD_TTL_SEC) {
+                return null;
+            }
+            ttlSec = ttlRaw.intValue();
+        }
+        AssistantFeedCard card = new AssistantFeedCard();
+        card.cardId = cardId;
+        card.cardType = cardType;
+        card.source = source;
+        card.visibility = visibility;
+        card.priority = priority;
+        card.docRev = docRev;
+        card.issuedUtcMs = issuedUtcMs;
+        card.ttlSec = ttlSec;
+        card.title = title;
+        card.summary = summary;
+        card.payloadJson = payload;
+        return card;
     }
 
     private static AssistantTodoItem parseTodoFromJson(String json) {

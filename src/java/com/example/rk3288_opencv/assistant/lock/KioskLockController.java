@@ -10,8 +10,9 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 桌面助手 Kiosk 锁定控制器（A4-2，设计规格 §6.1）：
@@ -35,7 +36,11 @@ public final class KioskLockController {
 
     // 锁屏活跃态改用实例令牌引用计数：锁屏页走 onCreate→onDestroy 重叠切换时，
     // 旧实例销毁只释放自己的令牌，不会误清掉新实例仍在展示的锁屏标记。
-    private static final Set<Long> activeLockScreenTokens = new HashSet<Long>();
+    // value=true 表示由控制器拉起前预登记、尚未被锁屏页接管的 pending 令牌；锁屏页接管时
+    // 转为 false（或直接移除）。无障碍拉回等并发拉起可能覆盖携带令牌的 Intent，此时无
+    // extra 的新实例必须认领 pending 令牌，绝不能凭空再 acquire 一个造成泄漏。
+    private static final Map<Long, Boolean> activeLockScreenTokens =
+            new LinkedHashMap<Long, Boolean>();
     private static long nextLockScreenToken;
 
     private KioskLockController() {}
@@ -122,12 +127,56 @@ public final class KioskLockController {
 
     /** 登记一个活跃锁屏实例并返回唯一令牌（token 从 1 起递增，绝不返回 0）。 */
     public static synchronized long acquireLockScreenActive() {
+        return acquireLockScreenToken(false);
+    }
+
+    /** 控制器拉起锁屏页前预登记 pending 令牌；锁屏页（无论 Intent 是否仍携带 extra）接管它。 */
+    public static synchronized long acquirePendingLockScreenActive() {
+        return acquireLockScreenToken(true);
+    }
+
+    private static long acquireLockScreenToken(boolean pending) {
         long token = ++nextLockScreenToken;
         if (token == 0L) {
             token = ++nextLockScreenToken;
         }
-        activeLockScreenTokens.add(token);
+        activeLockScreenTokens.put(token, Boolean.valueOf(pending));
         return token;
+    }
+
+    /**
+     * 认领一个尚未被接管的 pending 令牌并转为普通活跃令牌；没有则返回 0。
+     * 供未携带 extra 令牌（如无障碍拉回覆盖了控制器 Intent）的新锁屏实例使用。
+     */
+    public static synchronized long claimPendingLockScreenActive() {
+        Long latestPending = null;
+        for (Map.Entry<Long, Boolean> entry : activeLockScreenTokens.entrySet()) {
+            if (Boolean.TRUE.equals(entry.getValue())) {
+                latestPending = entry.getKey();
+            }
+        }
+        if (latestPending == null) {
+            return 0L;
+        }
+        // 存在多个 pending 时只认领最新一次拉起的令牌，其余被覆盖的旧 pending 一并回收。
+        Iterator<Map.Entry<Long, Boolean>> it = activeLockScreenTokens.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Long, Boolean> entry = it.next();
+            if (Boolean.TRUE.equals(entry.getValue()) && !entry.getKey().equals(latestPending)) {
+                it.remove();
+            }
+        }
+        activeLockScreenTokens.put(latestPending, Boolean.FALSE);
+        return latestPending;
+    }
+
+    /** 把指定活跃令牌标记为已接管（清除 pending 标记）；令牌不存在时返回 false。 */
+    public static synchronized boolean confirmLockScreenActive(long token) {
+        if (!activeLockScreenTokens.containsKey(token)) {
+            return false;
+        }
+        activeLockScreenTokens.put(token, Boolean.FALSE);
+        return true;
     }
 
     /** 仅释放对应实例自己的令牌；重复释放或未知 token 无副作用。 */
@@ -136,7 +185,7 @@ public final class KioskLockController {
     }
 
     public static synchronized boolean isLockScreenTokenActive(long token) {
-        return activeLockScreenTokens.contains(token);
+        return activeLockScreenTokens.containsKey(token);
     }
 
     public static synchronized int activeLockScreenCount() {

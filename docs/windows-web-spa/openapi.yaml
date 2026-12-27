@@ -632,122 +632,801 @@ paths:
   /api/v1/assistant/tokens:
     get:
       summary: 列出 L0/L1 作用域 Token（不含明文）
+      description: |
+        Admin 作用域端点（L0/L1 作用域 Token 访问返回 403 `forbidden`）。
+        返回注册表全部 Token 元数据（`token_id` / `scope` / `label` / `revoked` /
+        `allow_public_lockscreen`），不含明文。错误码：`401 unauthorized`、`403 forbidden`、
+        `503 token_registry_unavailable`。
       responses:
         "200":
-          description: OK
+          description: Token 元数据列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          tokens:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AssistantTokenInfo"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
         "403":
-          description: Forbidden（作用域不足）
+          $ref: "#/components/responses/AssistantForbidden"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
     post:
       summary: 签发 L0/L1 作用域 Token（明文仅返回一次）
+      description: |
+        Admin 作用域端点（L0/L1 作用域 Token 访问返回 403 `forbidden`）。请求体须为 JSON 对象：
+        `scope` 仅接受 `l0_read` / `l1_write`；`label` 可选（控制字符替换为 `_` 并截断至 128）；
+        `allow_public_lockscreen` 可选布尔，仅 `l1_write` 可授予。签发成功返回明文 `token` 一次
+        （响应 `data`），注册表落盘仅保存 SHA-256 摘要。随机数生成失败时 handler 以底层错误字串作为
+        400 code（如 `BCryptGenRandom failed` / `RAND_bytes failed`），`issue_failed` 仅空错误回退名。
+        错误码：`400 invalid_json` / `invalid_scope` / `invalid_allow_public_lockscreen` /
+        `capability_requires_l1_write`（及 `unsupported_scope` / `token_id_collision` / `issue_failed`）、
+        `401 unauthorized`、`403 forbidden` / `cross_site_forbidden`、`500 token_persist_failed`、
+        `503 token_registry_unavailable`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope]
+              properties:
+                scope:
+                  type: string
+                  enum: [l0_read, l1_write]
+                  description: 作用域枚举（仅支持 `l0_read` 或 `l1_write`）
+                label:
+                  type: string
+                  description: 消费方标签（控制字符替换为 `_`，截断至 128 字节）
+                allow_public_lockscreen:
+                  type: boolean
+                  default: false
+                  description: 是否授予公开锁屏卡片能力位；仅 `l1_write` 可为 true
       responses:
         "200":
-          description: OK
+          description: 签发成功（明文 `token` 仅本次返回）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantIssuedToken"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
     delete:
       summary: 吊销指定作用域 Token（即刻生效）
+      description: |
+        Admin 作用域端点。`token_id` 取自 JSON 请求体 `{"token_id":"..."}`，请求体未给出时回退读取
+        查询参数 `token_id`。
+        错误码：`400 missing_token_id`、`401 unauthorized`、`403 forbidden` / `cross_site_forbidden`、
+        `404 token_not_found`、`500 token_persist_failed`、`503 token_registry_unavailable`。
+      parameters:
+        - name: token_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 待吊销 Token ID（与请求体 `token_id` 二选一）
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token_id:
+                  type: string
+                  description: 待吊销 Token ID
       responses:
         "200":
-          description: OK
+          description: 吊销成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          token_id:
+                            type: string
+                          revoked:
+                            type: boolean
+                            example: true
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "404":
+          $ref: "#/components/responses/AssistantNotFound"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/pin:
     put:
       summary: 设置常规离线 PIN 信封（PBKDF2 210000 轮）并推送在线节点
+      description: |
+        Admin 作用域端点。请求体须为 JSON 对象：`pin` 为 6..64 字节（按 UTF-8 字节计）明文，仅用于本地
+        派生 PBKDF2-HMAC-SHA256 信封，不落盘、不进入响应或日志；`version` 可选正整数，缺省时取当前
+        常规 PIN 版本 + 1（无既有信封时为 1），低于或等于既存版本返回 409 `pin_version_downgrade`。
+        成功后通过加密 WS 向在线节点广播 `pin_update`，`delivered` 为已投递节点数。
+        错误码：`400 invalid_json` / `invalid_pin` / `invalid_version` / `pin_update_failed`、`401 unauthorized`、
+        `403 forbidden` / `cross_site_forbidden`、`409 pin_version_downgrade`、
+        `500 pin_derive_failed` / `store_persist_failed`、`503 assistant_store_unavailable`。
+        （边界说明：PIN 派生内部失败时 `err` 原值可为底层错误字串，如 `empty_pin` / `base64_encode_failed`，
+        `pin_derive_failed` 仅空错误回退名。）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pin]
+              properties:
+                pin:
+                  type: string
+                  minLength: 6
+                  maxLength: 64
+                  description: 常规 PIN 明文（按 UTF-8 字节计长度 6..64；首尾空白亦计入）
+                version:
+                  type: integer
+                  minimum: 1
+                  maximum: 9007199254740991
+                  description: 可选版本号（正整数，最大 2^53-1）；须严格大于既存版本
       responses:
         "200":
-          description: OK
+          description: 信封已保存并广播
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantPinResult"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "409":
+          $ref: "#/components/responses/AssistantConflict"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/policy:
     get:
       summary: 获取锁屏策略与白名单配置
+      description: |
+        Admin 作用域端点。返回锁屏策略与白名单（`authorizedUserIds` / `publicLockCardTypes` /
+        `mirrorWhitelistPackages` / `autoLockIdleSec` / `faceLockThreshold`）。
+        错误码：`401 unauthorized`、`403 forbidden`、`503 assistant_store_unavailable`。
       responses:
         "200":
-          description: OK
+          description: 当前锁屏策略
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantPolicy"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
     put:
       summary: 更新锁屏策略与白名单配置并推送在线节点
+      description: |
+        Admin 作用域端点。请求体须为 JSON 对象，按**部分更新**语义合并（未提交字段保留当前值）；
+        三个数组字段须为字符串数组；`autoLockIdleSec` 须为 [0, 86400] 整数；`faceLockThreshold`
+        须在 [0, 1]。成功后通过加密 WS 广播 `policy_update`。
+        错误码：`400 invalid_json` / `invalid_policy`、`401 unauthorized`、
+        `403 forbidden` / `cross_site_forbidden`、`500 store_persist_failed`、
+        `503 assistant_store_unavailable`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authorizedUserIds:
+                  type: array
+                  items:
+                    type: string
+                  description: 授权解锁机主/人员 userId 白名单
+                publicLockCardTypes:
+                  type: array
+                  items:
+                    type: string
+                  description: 允许公开展示于锁屏的卡片类型白名单
+                mirrorWhitelistPackages:
+                  type: array
+                  items:
+                    type: string
+                  description: 暂停自动回锁的前台应用包名白名单（如 spacedesk）
+                autoLockIdleSec:
+                  type: integer
+                  minimum: 0
+                  maximum: 86400
+                  description: 无操作自动回锁秒数（默认 300）
+                faceLockThreshold:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                  description: 锁屏人脸解锁阈值（0..1）
       responses:
         "200":
-          description: OK
+          description: 合并后的完整策略
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantPolicy"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/nodes:
     get:
       summary: 获取三节点连接健康度快照
+      description: |
+        Admin 作用域端点。返回 WS 枢纽观测到的节点连接快照；WS 枢纽未装配时 `nodes` 为空数组。
+        错误码：`401 unauthorized`、`403 forbidden`。
       responses:
         "200":
-          description: OK
+          description: 节点连接状态列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          nodes:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AssistantNodeStatus"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
 
   /api/v1/vision/frame:
     get:
       summary: L0 限频读取笔记本本机预览帧 JPEG 与元数据
+      description: |
+        L0Read 作用域端点（Admin 亦放行）。只读取笔记本本机 `FramePipeline` 预览 JPEG（非 Envelope），
+        响应头携带 `X-Assistant-Frame-Source: laptop.local_pipeline`、`X-Assistant-Frame-Seq`、
+        `X-Assistant-Frame-Width`、`X-Assistant-Frame-Height`、`X-Assistant-Frame-Timestamp100ns`
+        与 `Cache-Control: no-store`。受帧率限制器保护。
+        错误码：`401 unauthorized`、`403 forbidden`、`429 rate_limited`、
+        `503 pipeline_unavailable` / `headless_no_preview` / `frame_unavailable`。
       responses:
         "200":
-          description: image/jpeg
+          description: 当前预览帧 JPEG 二进制（附 X-Assistant-Frame-* 元数据响应头）
+          headers:
+            X-Assistant-Frame-Source:
+              schema:
+                type: string
+              description: 固定为 `laptop.local_pipeline`
+            X-Assistant-Frame-Seq:
+              schema:
+                type: integer
+              description: 当前帧序号（无渲染态时为 0）
+            X-Assistant-Frame-Width:
+              schema:
+                type: integer
+              description: 渲染帧宽度像素（无渲染态时为 0）
+            X-Assistant-Frame-Height:
+              schema:
+                type: integer
+              description: 渲染帧高度像素（无渲染态时为 0）
+            X-Assistant-Frame-Timestamp100ns:
+              schema:
+                type: integer
+              description: 帧时间戳（100ns 单位，无渲染态时为 0）
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
         "429":
-          description: 触发 L0 帧限频（rate_limited）
+          $ref: "#/components/responses/AssistantTooManyRequests"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/vision/events:
     get:
       summary: L0 结构化视觉事件与三节点健康度（不含 personId）
+      description: |
+        L0Read 作用域端点（Admin 亦放行）。返回当前帧元数据、检测/识别事件与三节点健康度快照；
+        事件不含 personId（与 `SEMANTIC_PINS` 一致）。
+        错误码：`401 unauthorized`、`403 forbidden`、`503 pipeline_unavailable` / `frame_unavailable`。
       responses:
         "200":
-          description: OK
+          description: 当前帧事件与节点健康度
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          frame:
+                            $ref: "#/components/schemas/AssistantFrameMeta"
+                          events:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AssistantVisionEvent"
+                          nodes:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AssistantNodeStatus"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/feed:
     get:
       summary: L0 读取公开信息流卡片
+      description: |
+        L0Read 作用域端点（Admin 亦放行）。仅返回 `visibility=public_lockscreen` 的公开卡片
+        （`AssistantStore::listCards(false)` 过滤非公开卡片；卡片信封无逻辑删除字段），天气适配器有
+        缓存时以实时卡片覆盖或追加同 `card_id` 条目，并附 `weather_age_sec`（单调时钟缓存年龄秒数）。
+        错误码：`401 unauthorized`、`403 forbidden`、`503 assistant_store_unavailable`。
       responses:
         "200":
-          description: OK
+          description: 公开信息流卡片
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          cards:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AssistantCard"
+                          weather_age_sec:
+                            type: number
+                            description: 天气缓存年龄（秒）；仅天气适配器已装配时出现
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/todos:
     get:
       summary: L0 只读待办列表
+      description: |
+        L0Read 作用域端点（Admin 亦放行）。默认过滤逻辑删除（`deleted=true`）条目。
+        错误码：`401 unauthorized`、`403 forbidden`、`503 assistant_store_unavailable`。
+      parameters:
+        - name: include_deleted
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 取 `1` 或 `true` 时包含逻辑删除墓碑；其他任意值或省略均只返回未删除条目且不报错
       responses:
         "200":
-          description: OK
+          description: 待办列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          todos:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AssistantTodo"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
     post:
       summary: L1 新建待办（逻辑版本号）
+      description: |
+        L1Write 作用域端点（Admin 亦放行）。请求体须为 JSON 对象且不超过 16 KiB；非 Admin 调用方按
+        `callerTokenId` 限流（每 60 秒窗口最多 30 次）。`todo_id` 缺省由服务端生成 UUID；提供时校验
+        与人员 ID 同规则并拒绝重复。标题/备注按 UTF-8 字节分别上限 256 / 4096；存量（含墓碑）
+        上限 256 条。
+        错误码：`400 invalid_json` / `invalid_todo_id` / `missing_title` / `todo_create_failed`、
+        `401 unauthorized`、`403 forbidden` / `cross_site_forbidden`、`409 todo_exists`、
+        `413 payload_too_large`、`429 rate_limited` / `todo_quota_exceeded`、
+        `500 store_persist_failed`、`503 assistant_store_unavailable`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                todo_id:
+                  type: string
+                  description: 可选自定义 ID（非空、≤128 字节、不含 `/`、`\\`、`..` 或控制字符）；重复返回 409
+                title:
+                  type: string
+                  description: 标题（必填非空；UTF-8 字节上限 256）
+                note:
+                  type: string
+                  description: 备注（可选；UTF-8 字节上限 4096）
+                completed:
+                  type: boolean
+                  default: false
+                  description: 完成状态
+                deleted:
+                  type: boolean
+                  default: false
+                  description: 逻辑删除墓碑标志
       responses:
         "200":
-          description: OK
+          description: 新建后的待办
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantTodo"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "409":
+          $ref: "#/components/responses/AssistantConflict"
+        "413":
+          $ref: "#/components/responses/AssistantPayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/AssistantTooManyRequests"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
     patch:
       summary: L1 修改待办（逻辑版本号递增）
+      description: |
+        L1Write 作用域端点（Admin 亦放行）。请求体须为 JSON 对象且不超过 16 KiB；仅更新请求中出现
+        且类型匹配的字段（`title` / `note` 为字符串、`completed` / `deleted` 为布尔），类型不匹配的
+        字段被静默忽略，`doc_rev` 由服务端递增。非 Admin 调用方同样受每 60 秒 30 次限流。
+        错误码：`400 invalid_json` / `invalid_todo_id` / `missing_title` / `todo_update_failed`、
+        `401 unauthorized`、
+        `403 forbidden` / `cross_site_forbidden`、`404 todo_not_found`、`413 payload_too_large`、
+        `429 rate_limited`、`500 store_persist_failed`、`503 assistant_store_unavailable`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [todo_id]
+              properties:
+                todo_id:
+                  type: string
+                  description: 待修改待办 ID（必填且须通过 ID 校验）
+                title:
+                  type: string
+                  description: 新标题（UTF-8 字节上限 256）
+                note:
+                  type: string
+                  description: 新备注（UTF-8 字节上限 4096）
+                completed:
+                  type: boolean
+                  description: 新完成状态
+                deleted:
+                  type: boolean
+                  description: 逻辑删除墓碑标志
       responses:
         "200":
-          description: OK
+          description: 更新后的待办
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantTodo"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "404":
+          $ref: "#/components/responses/AssistantNotFound"
+        "413":
+          $ref: "#/components/responses/AssistantPayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/AssistantTooManyRequests"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
     delete:
       summary: L1 逻辑删除待办（墓碑）
+      description: |
+        L1Write 作用域端点（Admin 亦放行）。`todo_id` 取自 JSON 请求体 `{"todo_id":"..."}`，请求体未
+        给出时回退读取查询参数 `todo_id`；请求体若提供且超过 16 KiB 返回 413。非 Admin 调用方受每
+        60 秒 30 次限流。逻辑删除置 `deleted=true` 并递增 `doc_rev`。
+        错误码：`400 invalid_todo_id` / `todo_delete_failed`、`401 unauthorized`、
+        `403 forbidden` / `cross_site_forbidden`、`404 todo_not_found`、`413 payload_too_large`、
+        `429 rate_limited`、`500 store_persist_failed`、`503 assistant_store_unavailable`。
+      parameters:
+        - name: todo_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 待删除待办 ID（与请求体 `todo_id` 二选一）
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                todo_id:
+                  type: string
+                  description: 待删除待办 ID
       responses:
         "200":
-          description: OK
+          description: 删除后的待办（`deleted=true`）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantTodo"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "404":
+          $ref: "#/components/responses/AssistantNotFound"
+        "413":
+          $ref: "#/components/responses/AssistantPayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/AssistantTooManyRequests"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/cards:
     post:
       summary: L1 推送通用信息流卡片（默认 private_unlocked）
+      description: |
+        L1Write 作用域端点（Admin 亦放行）。请求体须为 JSON 对象且不超过 64 KiB，`payload` 序列化后
+        不超过 16 KiB；`source` 必填（非 Admin 不得以 `builtin.` 前缀冒充内置来源）；`card_type`
+        缺省 `custom`（上限 64 字节）；`visibility` 缺省 `private_unlocked`，公开锁屏需 L1 Token 持有
+        `allow_public_lockscreen` 能力位（Admin 放行能力位）且 `card_type` 在策略白名单内；`card_id`
+        缺省由服务端生成 `card:<uuid>`（上限 128 字节）；`doc_rev` 由服务端维护（客户端值忽略），
+        `issued_utc_ms` 缺省取服务端当前时间；数值字段须为范围内整数（`priority` 0..1000、
+        `ttl_sec` 0..2592000、`issued_utc_ms` 绝对值 ≤ 9e15）；卡片总存量上限 256。
+        错误码：`400 invalid_json` / `missing_source` / `invalid_card_type` / `invalid_visibility` /
+        `invalid_card_id` / `invalid_field` / `card_upsert_failed`、`401 unauthorized`、
+        `403 forbidden` / `cross_site_forbidden` / `forbidden_source` / `public_capability_required` /
+        `public_visibility_not_allowed`、`413 payload_too_large`、
+        `429 card_quota_exceeded`、`500 store_persist_failed`、`503 assistant_store_unavailable`。
+        （历史兼容码 `stale_doc_rev` 仅旧非原子 `upsertCard` 路径保留，当前原子更新 handler 路径不可达。）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source:
+                  type: string
+                  description: 来源标识（必填；非 Admin 禁止 `builtin.` 前缀）
+                card_type:
+                  type: string
+                  default: custom
+                  description: 卡片类型（缺省 custom；上限 64 字节；如需公开锁屏须在策略白名单内）
+                visibility:
+                  type: string
+                  enum: [private_unlocked, public_lockscreen]
+                  default: private_unlocked
+                  description: 可见性（缺省 private_unlocked）
+                card_id:
+                  type: string
+                  description: 可选卡片 ID（≤128 字节；缺省生成 card:<uuid>）
+                priority:
+                  type: integer
+                  minimum: 0
+                  maximum: 1000
+                  default: 50
+                  description: 优先级（缺省 50）
+                ttl_sec:
+                  type: integer
+                  minimum: 0
+                  maximum: 2592000
+                  default: 900
+                  description: 有效期秒数（缺省 900）
+                issued_utc_ms:
+                  type: integer
+                  description: 签发时间（UTC 毫秒整数，绝对值 ≤ 9e15；缺省取服务端当前时间）
+                title:
+                  type: string
+                  description: 卡片标题
+                summary:
+                  type: string
+                  description: 卡片摘要
+                payload:
+                  description: 任意 JSON 值（自由 JSON 载荷，序列化后 ≤16 KiB；缺省 {}）
       responses:
         "200":
-          description: OK
+          description: 写入后的卡片
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AssistantCard"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "413":
+          $ref: "#/components/responses/AssistantPayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/AssistantTooManyRequests"
+        "500":
+          $ref: "#/components/responses/AssistantInternalError"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/assistant/nodes/{id}/lock:
     post:
       summary: L1 单向远程上锁指令（不提供远程解锁）
+      description: |
+        L1Write 作用域端点（Admin 亦放行）。向指定节点发送单向 `lock_command`（action=lock）加密帧；
+        不提供远程解锁、PIN/模板/PSK 导出等 L2 能力。路径参数 `id` 须匹配
+        `[A-Za-z0-9_.-]{1,64}`，非法返回 400 `invalid_node_id`（handler，Envelope 形状）；URL 解码后
+        含 `..`、`/`、`\`、控制字符或超长时由 `EndpointRegistry` 路由层返回 400 `invalid_person_id`，
+        该路由层错误**不套 Envelope**（形如 `{"error":"invalid_person_id","details":"人员 ID 非法"}`）；
+        节点未连接返回 404 `node_not_connected`；WS 枢纽未启用返回 503 `ws_hub_unavailable`。
+        错误码：`400 invalid_node_id` / `invalid_person_id`、`401 unauthorized`、
+        `403 forbidden` / `cross_site_forbidden`、`404 node_not_connected`、`503 ws_hub_unavailable`。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.-]{1,64}$"
+          description: 目标节点 ID（如 laptop / node_a / node_b）
       responses:
         "200":
-          description: OK
+          description: 指令已投递
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          node_id:
+                            type: string
+                          command:
+                            type: string
+                            example: lock
+                          delivered:
+                            type: boolean
+                            example: true
+        "400":
+          description: |
+            `invalid_node_id`（handler，Envelope 形状）或 `invalid_person_id`（路由层
+            `EndpointRegistry` → `ResponseFactory::err`，**不套 Envelope**，形如
+            `{"error":"invalid_person_id","details":"人员 ID 非法"}`）。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - $ref: "#/components/schemas/RouterError"
+        "401":
+          $ref: "#/components/responses/AssistantUnauthorized"
+        "403":
+          $ref: "#/components/responses/AssistantForbidden"
+        "404":
+          $ref: "#/components/responses/AssistantNotFound"
+        "503":
+          $ref: "#/components/responses/AssistantUnavailable"
 
   /api/v1/service/status:
     get:
@@ -843,6 +1522,198 @@ components:
         此时强制 Bearer Token，且 Host 头必须属于绑定地址/回环（通配绑定要求合法唯一 Host）。
 
   schemas:
+    RouterError:
+      type: object
+      description: |
+        路由层错误（`EndpointRegistry::dispatch` → `ResponseFactory::err`）响应体，**不套 Envelope**。
+      properties:
+        error:
+          type: string
+          description: 错误码（如 `forbidden` / `invalid_person_id`）
+        details:
+          type: string
+          description: 人类可读描述（字符串，注意不是数组）
+      required: [error, details]
+
+    AssistantTokenInfo:
+      type: object
+      description: 作用域 Token 元数据（不含明文）
+      properties:
+        token_id:
+          type: string
+        scope:
+          type: string
+          description: 作用域（l0_read / l1_write）
+        label:
+          type: string
+        revoked:
+          type: boolean
+        allow_public_lockscreen:
+          type: boolean
+
+    AssistantIssuedToken:
+      type: object
+      description: 签发结果；明文 token 仅本次响应返回一次
+      properties:
+        token_id:
+          type: string
+        token:
+          type: string
+        scope:
+          type: string
+        label:
+          type: string
+        allow_public_lockscreen:
+          type: boolean
+
+    AssistantPinResult:
+      type: object
+      description: 常规离线 PIN 信封保存结果
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        kdf:
+          type: string
+          example: "pbkdf2-hmac-sha256"
+        iterations:
+          type: integer
+          example: 210000
+        delivered:
+          type: integer
+          description: 已投递该 pin_update 帧的在线节点数
+
+    AssistantPolicy:
+      type: object
+      description: 锁屏策略与白名单配置
+      properties:
+        authorizedUserIds:
+          type: array
+          items:
+            type: string
+        publicLockCardTypes:
+          type: array
+          items:
+            type: string
+        mirrorWhitelistPackages:
+          type: array
+          items:
+            type: string
+        autoLockIdleSec:
+          type: integer
+          minimum: 0
+          maximum: 86400
+        faceLockThreshold:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    AssistantNodeStatus:
+      type: object
+      description: 节点连接健康度快照
+      properties:
+        node_id:
+          type: string
+        connected:
+          type: boolean
+        handshake_complete:
+          type: boolean
+        last_tx_seq:
+          type: integer
+        last_rx_seq:
+          type: integer
+
+    AssistantTodo:
+      type: object
+      description: 待办条目（逻辑版本号与冲突副本标记）
+      properties:
+        todo_id:
+          type: string
+        title:
+          type: string
+        note:
+          type: string
+        completed:
+          type: boolean
+        deleted:
+          type: boolean
+        doc_rev:
+          type: number
+        last_writer:
+          type: string
+          description: 最后写入方（laptop / node_a / node_b）
+        is_conflict_copy:
+          type: boolean
+
+    AssistantCard:
+      type: object
+      description: 通用信息流卡片信封
+      properties:
+        card_id:
+          type: string
+        card_type:
+          type: string
+        source:
+          type: string
+        visibility:
+          type: string
+          enum: [private_unlocked, public_lockscreen]
+        priority:
+          type: number
+        doc_rev:
+          type: number
+        issued_utc_ms:
+          type: number
+        ttl_sec:
+          type: number
+        title:
+          type: string
+        summary:
+          type: string
+        payload:
+          description: 自由 JSON 载荷（可为对象/数组/标量；存量解析失败时原样返回字符串）
+
+    AssistantFrameMeta:
+      type: object
+      description: 当前帧元数据（结构化视觉事件）
+      properties:
+        width:
+          type: number
+        height:
+          type: number
+        preview_width:
+          type: number
+        preview_height:
+          type: number
+        timestamp100ns:
+          type: number
+        faces_seq:
+          type: number
+
+    AssistantVisionEvent:
+      type: object
+      description: 单条结构化视觉事件（不含 personId）
+      properties:
+        index:
+          type: integer
+        rect:
+          type: object
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+            width:
+              type: number
+            height:
+              type: number
+        confidence:
+          type: number
+        accepted:
+          type: boolean
+        recognized:
+          type: boolean
+
     Envelope:
       type: object
       description: 通用响应信封。所有 API 均以该结构返回。
@@ -1498,6 +2369,82 @@ components:
           example: false
 
   responses:
+    AssistantUnauthorized:
+      description: 未携带或无效 Bearer token（`unauthorized`；未配置 token 的兼容模式下不触发）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
+    AssistantForbidden:
+      description: |
+        访问被拒绝，存在两种响应形状：
+        - **非 Envelope（路由层）**：作用域不足由 `EndpointRegistry::dispatch` →
+          `ResponseFactory::err(403, "forbidden", "权限不足")` 产生，响应体形如
+          `{"error":"forbidden","details":"权限不足"}`；
+        - **Envelope 形状**：写方法跨站请求被拒（`cross_site_forbidden`，CSRF/Host 来源校验未通过），
+          以及卡片写入的 `forbidden_source` / `public_capability_required` /
+          `public_visibility_not_allowed`。
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/Envelope"
+              - $ref: "#/components/schemas/RouterError"
+
+    AssistantNotFound:
+      description: |
+        handler 级 404（Envelope 形状，非路由层 NotFound）：`token_not_found` / `todo_not_found` /
+        `node_not_connected`。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
+    AssistantConflict:
+      description: |
+        状态冲突（Envelope 形状）：`pin_version_downgrade` / `todo_exists`。
+        （`stale_doc_rev` 仅旧非原子 `upsertCard` 路径，当前 handler 路径不可达。）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
+    AssistantPayloadTooLarge:
+      description: 请求体或字段超过上限（`payload_too_large`）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
+    AssistantTooManyRequests:
+      description: |
+        频次或配额限制（Envelope 形状）：`rate_limited`（L0 帧限频 / L1 待办写限流）、
+        `card_quota_exceeded`、`todo_quota_exceeded`。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
+    AssistantInternalError:
+      description: |
+        持久化或派生失败（Envelope 形状）：`store_persist_failed` / `token_persist_failed` /
+        `pin_derive_failed`。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
+    AssistantUnavailable:
+      description: |
+        助手子系统组件不可用（Envelope 形状）：`token_registry_unavailable` /
+        `assistant_store_unavailable` / `pipeline_unavailable` / `headless_no_preview` /
+        `frame_unavailable` / `ws_hub_unavailable`。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+
     BadRequest:
       description: 请求格式错误或校验失败
       content:

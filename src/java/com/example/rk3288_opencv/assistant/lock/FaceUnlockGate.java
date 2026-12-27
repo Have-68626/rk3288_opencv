@@ -144,6 +144,16 @@ public final class FaceUnlockGate {
         return consecutiveFailures;
     }
 
+    /** 是否配置了非空的授权白名单；为空时人脸解锁必须 fail-closed 判不可用。 */
+    public synchronized boolean hasAuthorizedUsers() {
+        return !authorizedUserIds.isEmpty();
+    }
+
+    /** 授权白名单只读副本；调用方修改副本不得反向影响门禁内部集合。 */
+    public synchronized Set<String> authorizedUserIds() {
+        return new HashSet<String>(authorizedUserIds);
+    }
+
     public double strictThreshold() {
         return strictThreshold;
     }

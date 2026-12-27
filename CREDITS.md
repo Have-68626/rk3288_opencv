@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-08
+as_of=2026-12-27
 -->
 
 # 致谢与许可证（CREDITS）
@@ -88,6 +88,12 @@ Linux 本地服务（`linux_local_service`）使用**发行版提供的系统库
 | Material Components | Material 风格 UI | Apache 2.0 | ✅ |
 | CameraX | 相机采集 | Apache 2.0 | ✅ 1.3.4 |
 | AndroidX ConstraintLayout | 布局系统 | Apache 2.0 | ✅ |
+
+### 桌面助手组件
+
+| 依赖 | 版本 | 用途 | 许可证 | 来源 |
+|:-----|:-----|:-----|:-------|:-----|
+| [tyme4j](https://github.com/6tail/tyme4j) | 1.5.5（`app/build.gradle:343` 声明 `cn.6tail:tyme4j:1.5.5`） | 桌面助手传统电子黄历计算（农历、干支、节气、宜忌等离线运算） | MIT | https://github.com/6tail/tyme4j |
 
 ### 传递依赖说明
 

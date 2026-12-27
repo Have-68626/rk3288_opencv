@@ -337,6 +337,319 @@ class AdbOpsScriptTests(unittest.TestCase):
             assistant_adb_ops.emergency_unlock(failing, "fixture-serial")
         self.assertFalse(any("am broadcast" in c for c in failing.joined_calls()))
 
+    def test_import_node_config_never_logs_secrets_and_cleans_temp_file(self):
+        """W4-3：import-node-config 成功/失败路径都清理设备临时文件，且输出零密钥泄露。"""
+        psk_laptop = base64.b64encode(bytes(range(32))).decode("ascii")
+        psk_peer = base64.b64encode(bytes(range(32, 64))).decode("ascii")
+        salt_b64 = base64.b64encode(bytes(range(16))).decode("ascii")
+        hash_b64 = base64.b64encode(bytes(range(16, 48))).decode("ascii")
+        secret_markers = [psk_laptop, psk_peer, salt_b64, hash_b64, "SECRET-PIN-MARKER"]
+        payload = {
+            "version": 1,
+            "node_id": "node_a",
+            "peerPsks": {"laptop": psk_laptop, "node_b": psk_peer},
+            "emergencyPin": {
+                "version": 1,
+                "kdf": "pbkdf2-hmac-sha256",
+                "iterations": 210000,
+                "saltB64": salt_b64,
+                "hashB64": hash_b64,
+                "isEmergency": True,
+            },
+            "anchor_utc_ms": 1797518400000,
+        }
+        remote_tmp = "/data/local/tmp/vf_node_import.json"
+
+        def assert_no_secret(text, context_label):
+            for marker in secret_markers:
+                self.assertNotIn(marker, text, f"{context_label} 泄露敏感标记")
+            self.assertNotIn("SECRET-PIN-MARKER", text, f"{context_label} 泄露敏感标记")
+
+        with tempfile.TemporaryDirectory() as td:
+            config_path = Path(td) / "node_a_import.json"
+            config_path.write_text(json.dumps(payload), encoding="utf-8")
+
+            # 成功路径：FakeRunner 的 stdout/stderr 故意带上全部敏感标记，验证脚本绝不转发原文。
+            secret_stdout = "out " + " ".join(secret_markers)
+            secret_stderr = "err " + " ".join(secret_markers)
+            runner = FakeRunner(lambda argv: _result(0, secret_stdout, secret_stderr))
+            out = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                result = assistant_adb_ops.import_node_config(
+                    runner, "fixture-serial", str(config_path)
+                )
+            self.assertTrue(result)
+            combined = out.getvalue() + "\n" + err.getvalue()
+            assert_no_secret(combined, "成功输出")
+            # 真实断言：FakeRunner 返回的原始 stdout/stderr 整串不得被转发到脚本输出/错误。
+            self.assertNotIn(secret_stdout, combined)
+            self.assertNotIn(secret_stderr, combined)
+            self.assertIn("节点配置已导入设备 fixture-serial", out.getvalue())
+            self.assertIn("fixture-serial", out.getvalue())
+
+            calls = runner.calls
+            joined = runner.joined_calls()
+            push_idx = next(
+                i for i, call in enumerate(calls)
+                if "push" in call and str(config_path) in call and remote_tmp in call
+            )
+            mkdir_idx = next(
+                i for i, c in enumerate(joined)
+                if "run-as" in c and "mkdir" in c and "files" in c
+            )
+            cp_idx = next(
+                i for i, c in enumerate(joined)
+                if "run-as" in c and "cp" in c
+                and remote_tmp in c and "files/node_import.json" in c
+            )
+            chmod_idx = next(
+                i for i, c in enumerate(joined)
+                if "run-as" in c and "chmod" in c and "files/node_import.json" in c
+            )
+            cleanup_idx = next(
+                i for i, c in enumerate(joined)
+                if "rm" in c and "-f" in c and remote_tmp in c
+            )
+            self.assertLess(push_idx, mkdir_idx)
+            self.assertLess(mkdir_idx, cp_idx)
+            self.assertLess(cp_idx, chmod_idx)
+            self.assertLess(chmod_idx, cleanup_idx, "清理必须发生在导入之后")
+            self.assertTrue(
+                all(call[0] == "adb" and call[1] == "-s" and call[2] == "fixture-serial"
+                    for call in calls),
+                f"所有命令都必须绑定目标设备 serial: {calls}",
+            )
+
+            # 失败路径：run-as cp 失败仍必须清理设备临时文件，且异常/输出零泄露。
+            def failing_cp(argv):
+                if "cp" in argv and any("files/node_import.json" in arg for arg in argv):
+                    return _result(1, secret_stdout, secret_stderr)
+                return _result(0, secret_stdout, secret_stderr)
+
+            failing_runner = FakeRunner(failing_cp)
+            out2 = io.StringIO()
+            err2 = io.StringIO()
+            with self.assertRaises(assistant_adb_ops.AdbOpsError) as ctx:
+                with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+                    assistant_adb_ops.import_node_config(
+                        failing_runner, "fixture-serial", str(config_path)
+                    )
+            failure_text = out2.getvalue() + "\n" + err2.getvalue() + "\n" + str(ctx.exception)
+            assert_no_secret(failure_text, "失败路径")
+            self.assertTrue(
+                any(
+                    "rm" in call and "-f" in call and remote_tmp in call
+                    for call in failing_runner.calls
+                ),
+                f"失败路径必须清理设备临时文件: {failing_runner.calls}",
+            )
+
+            # 本地配置文件不存在：fail-closed 且不执行任何设备命令。
+            missing_runner = FakeRunner(lambda argv: _result(0))
+            with self.assertRaises(assistant_adb_ops.AdbOpsError) as missing_ctx:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    assistant_adb_ops.import_node_config(
+                        missing_runner, "fixture-serial", str(Path(td) / "missing.json")
+                    )
+            self.assertEqual(missing_runner.calls, [])
+            assert_no_secret(str(missing_ctx.exception), "缺失本地文件错误")
+
+    def test_import_node_config_rejects_unsafe_arguments_and_handles_failures(self):
+        """I-1/M-11：非法 serial/package/remote_tmp 不调用 adb；各步骤失败与清理失败均零泄露。"""
+        psk = base64.b64encode(bytes(range(32))).decode("ascii")
+        salt = base64.b64encode(bytes(range(16))).decode("ascii")
+        digest = base64.b64encode(bytes(range(48, 80))).decode("ascii")
+        markers = [psk, salt, digest, "SECRET-PIN-MARKER"]
+        payload = {
+            "version": 1,
+            "node_id": "node_a",
+            "peerPsks": {"laptop": psk, "node_b": psk},
+            "emergencyPin": {
+                "version": 1,
+                "kdf": "pbkdf2-hmac-sha256",
+                "iterations": 210000,
+                "saltB64": salt,
+                "hashB64": digest,
+                "isEmergency": True,
+            },
+        }
+
+        def assert_clean(text, label):
+            for marker in markers:
+                self.assertNotIn(marker, text, f"{label} 泄露敏感标记")
+
+        with tempfile.TemporaryDirectory() as td:
+            config_path = Path(td) / "node_a_import.json"
+            config_path.write_text(json.dumps(payload), encoding="utf-8")
+
+            # 非法 serial / package / remote_tmp：立即拒绝且不调用任何 adb 命令。
+            invalid_cases = [
+                {"serial": "bad serial;id"},
+                {"serial": ""},
+                {"package": "com.evil;rm -rf /"},
+                {"package": "single"},
+                {"package": "com..evil"},
+                {"remote_tmp": "/data/local/tmp/../etc/passwd"},
+                {"remote_tmp": "/data/local/tmp/a/b"},
+                {"remote_tmp": "/sdcard/vf_node_import.json"},
+                {"remote_tmp": "/data/local/tmp/evil;rm"},
+            ]
+            for overrides in invalid_cases:
+                runner = FakeRunner(lambda argv: _result(0))
+                kwargs = {"package": assistant_adb_ops.PACKAGE_NAME}
+                kwargs.update(overrides)
+                with self.assertRaises(assistant_adb_ops.AdbOpsError) as ctx:
+                    with contextlib.redirect_stdout(io.StringIO()), \
+                            contextlib.redirect_stderr(io.StringIO()):
+                        assistant_adb_ops.import_node_config(
+                            runner, kwargs.get("serial", "fixture-serial"),
+                            str(config_path),
+                            remote_tmp=kwargs.get("remote_tmp", "/data/local/tmp/vf_node_import.json"),
+                            package=kwargs["package"],
+                        )
+                self.assertEqual(runner.calls, [], f"非法参数不得调用 adb: {overrides}")
+                message = str(ctx.exception)
+                self.assertNotIn("rm -rf", message)
+                self.assertNotIn("passwd", message)
+                assert_clean(message, f"非法参数错误 {overrides}")
+
+            # 合法自定义包名应正常在 run-as 命令中使用。
+            custom_runner = FakeRunner(lambda argv: _result(0))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertTrue(assistant_adb_ops.import_node_config(
+                    custom_runner, "192.168.5.2:5555", str(config_path),
+                    package="com.example.alt_app",
+                ))
+            self.assertTrue(all("192.168.5.2:5555" in call for call in custom_runner.calls))
+            self.assertTrue(any(
+                "run-as" in call and "com.example.alt_app" in call
+                for call in custom_runner.joined_calls()
+            ))
+
+            # 空文件 / 超限文件：不调用 adb。
+            empty = Path(td) / "empty.json"
+            empty.write_bytes(b"")
+            runner_empty = FakeRunner(lambda argv: _result(0))
+            with self.assertRaises(assistant_adb_ops.AdbOpsError):
+                assistant_adb_ops.import_node_config(
+                    runner_empty, "fixture-serial", str(empty),
+                    package=assistant_adb_ops.PACKAGE_NAME,
+                )
+            self.assertEqual(runner_empty.calls, [])
+
+            oversized = Path(td) / "oversized.json"
+            oversized.write_bytes(b"a" * (assistant_adb_ops.NODE_IMPORT_MAX_BYTES + 1))
+            runner_big = FakeRunner(lambda argv: _result(0))
+            with self.assertRaises(assistant_adb_ops.AdbOpsError):
+                assistant_adb_ops.import_node_config(
+                    runner_big, "fixture-serial", str(oversized),
+                    package=assistant_adb_ops.PACKAGE_NAME,
+                )
+            self.assertEqual(runner_big.calls, [])
+
+            # 各步骤失败（push / mkdir / chmod）与清理失败：仍报通用错、仍执行清理、零泄露。
+            for failing_step in ("push", "mkdir", "chmod"):
+                leaky = "leak " + " ".join(markers)
+
+                def handler(argv, failing=failing_step):
+                    if failing == "push" and "push" in argv:
+                        return _result(1, leaky, leaky)
+                    if failing == "mkdir" and "mkdir" in argv:
+                        return _result(1, leaky, leaky)
+                    if failing == "chmod" and "chmod" in argv:
+                        return _result(1, leaky, leaky)
+                    return _result(0, leaky, leaky)
+
+                step_runner = FakeRunner(handler)
+                out = io.StringIO()
+                err = io.StringIO()
+                with self.assertRaises(assistant_adb_ops.AdbOpsError) as ctx:
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        assistant_adb_ops.import_node_config(
+                            step_runner, "fixture-serial", str(config_path),
+                            package=assistant_adb_ops.PACKAGE_NAME,
+                        )
+                text = out.getvalue() + "\n" + err.getvalue() + "\n" + str(ctx.exception)
+                assert_clean(text, f"{failing_step} 失败")
+                self.assertNotIn("leak", text)
+                cleanup_calls = [
+                    c for c in step_runner.calls
+                    if "rm" in c and "-f" in c and "/data/local/tmp/vf_node_import.json" in c
+                ]
+                self.assertEqual(len(cleanup_calls), 1, f"{failing_step} 失败路径必须清理临时文件")
+
+            # 清理失败：成功路径也必须报错（带 rc）且零泄露。
+            def cleanup_fail(argv):
+                leaky = "leak " + " ".join(markers)
+                if "rm" in argv and "-f" in argv:
+                    return _result(1, leaky, leaky)
+                return _result(0, leaky, leaky)
+
+            cleanup_runner = FakeRunner(cleanup_fail)
+            out = io.StringIO()
+            err = io.StringIO()
+            with self.assertRaises(assistant_adb_ops.AdbOpsError) as ctx:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    assistant_adb_ops.import_node_config(
+                        cleanup_runner, "fixture-serial", str(config_path),
+                        package=assistant_adb_ops.PACKAGE_NAME,
+                    )
+            text = out.getvalue() + "\n" + err.getvalue() + "\n" + str(ctx.exception)
+            assert_clean(text, "清理失败")
+            self.assertNotIn("leak", text)
+            self.assertIn("清理失败", str(ctx.exception))
+
+    def test_import_node_config_cli_success_and_failure_never_leak(self):
+        """CLI 子命令 import-node-config：成功 rc=0 清理临时文件；缺文件 rc=1 不泄露。"""
+        psk = base64.b64encode(bytes(range(64, 96))).decode("ascii")
+        payload = {
+            "version": 1,
+            "node_id": "node_b",
+            "peerPsks": {"laptop": psk, "node_a": psk},
+            "emergencyPin": {
+                "version": 1,
+                "kdf": "pbkdf2-hmac-sha256",
+                "iterations": 210000,
+                "saltB64": base64.b64encode(bytes(range(8))).decode("ascii"),
+                "hashB64": base64.b64encode(bytes(range(32))).decode("ascii"),
+                "isEmergency": True,
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            config_path = Path(td) / "node_b_import.json"
+            config_path.write_text(json.dumps(payload), encoding="utf-8")
+            seen = []
+
+            def fake_default_runner(argv):
+                seen.append(list(argv))
+                return _result(0, "hidden-stdout", "hidden-stderr")
+
+            out = io.StringIO()
+            err = io.StringIO()
+            with mock.patch.object(assistant_adb_ops, "default_runner", side_effect=fake_default_runner):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = assistant_adb_ops.main([
+                        "import-node-config", "--serial", "fixture-serial",
+                        "--config", str(config_path),
+                    ])
+            self.assertEqual(rc, 0, err.getvalue())
+            combined = out.getvalue() + "\n" + err.getvalue()
+            self.assertNotIn(psk, combined)
+            self.assertNotIn("hidden-stdout", combined)
+            self.assertNotIn("hidden-stderr", combined)
+            self.assertTrue(any("rm" in c and "-f" in c for c in seen))
+
+            out2 = io.StringIO()
+            err2 = io.StringIO()
+            with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+                rc2 = assistant_adb_ops.main([
+                    "import-node-config", "--serial", "fixture-serial",
+                    "--config", str(Path(td) / "does-not-exist.json"),
+                ])
+            self.assertEqual(rc2, 1)
+            self.assertNotIn(psk, out2.getvalue() + err2.getvalue())
+
     def test_scripts_handle_chinese_output_under_ascii_locale(self):
         env = os.environ.copy()
         env.update(PYTHONUTF8="0", LC_ALL="C", LANG="C", PYTHONIOENCODING="ascii")

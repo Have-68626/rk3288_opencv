@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-06
+as_of=2026-12-27
 -->
 
 # 个人桌面助手终端 Phase 1 设计（三节点同步 · 传统黄历信息流 · 高控自研设备锁 · 大模型能力接缝）
 
-> **实现状态声明**：本文是 **Phase 1 设计事实源**，不是实现记录。除明确标注“现已存在”或“承接 M1–M4”的组件外，文中所述助手终端能力**均未实现、未实机验收**。
+> **实现状态声明**：本文是 **Phase 1 设计事实源**，不是实现记录。除明确标注“现已存在”或“承接 M1–M4”的组件外，文中所述助手终端能力**均未实现、未实机验收**。现行实现范围与延期项见 §4.3，真机验收状态见 [RK3288 设备验收指南 §7](../guides/rk3288-device-acceptance.md)。
 
 ## 1. 意图与定位
 
@@ -126,8 +126,11 @@ as_of=2026-12-06
 
 - **C++ 本地服务扩展**：
   - 复用 `vf_service`（M2 中性化后的原 `HttpFacesServer`）TCP 监听器，新增轻量 **RFC 6455 WebSocket 升级与文本帧/心跳处理器**（不引入重型网络框架）；
-  - 助手数据（待办、扩展卡片、天气缓存、节假日静态表、锁屏公开项策略、三节点同步水位、PIN 派生值元数据）采用原子写 JSON 文件（复用 `JsonLite`）或轻量本地存储，受既有 0600 密钥目录护栏保护；
+  - 助手数据（待办、扩展卡片、天气缓存、节假日静态表、锁屏公开项策略、三节点同步水位、PIN 派生值元数据）采用原子写 JSON 文件（复用 `JsonLite`）或轻量本地存储，落盘权限遵循平台口径：Linux `0600`（`chmod`）、Windows 依赖用户配置目录继承 ACL（不使用 DPAPI 加密）；
   - Web SPA 按懒加载路由新增「桌面助手管理」页（不影响 `web/scripts/check-bundle-budget.mjs` 700 KB 首屏 eager JS 预算），用于编辑待办、查看三节点在线/同步状态、配置锁屏公开卡片、轮换/吊销离线 PIN、导入年度节假日表与配置天气城市。
+- **实现范围与延期项（2026-12-27 按现行代码核对）**：
+  - **已实现**：Web「桌面助手管理」页（`#/assistant`）支持三节点连接健康度、待办列表/新增/勾选完成/删除（含 `[冲突副本]` 徽标）、锁屏公开策略与白名单（`authorizedUserIds` / `publicLockCardTypes` / `mirrorWhitelistPackages` / `autoLockIdleSec` / `faceLockThreshold`）、常规离线 PIN 轮换（版本号递增，输入不回显明文）、L0/L1 作用域 Token 签发与吊销；服务端提供 `/api/v1/assistant/*` Admin/L0/L1 端点与本地 `holidays_sample.json` / 环境变量驱动的天气适配器。
+  - **延期未实现**：① **年度节假日表导入**（服务端仅从本地 `holidays_sample.json` 读取，无 Web/API 上传导入入口）；② **天气城市配置**（仅通过 `VF_ASSISTANT_WEATHER_LAT` / `VF_ASSISTANT_WEATHER_LON` / `VF_ASSISTANT_WEATHER_CITY` 环境变量显式配置，未配置时不发起网络请求，无 Web 配置项）；③ **离线 PIN 吊销**（仅支持以更高 `pin_version` 轮换覆盖，无吊销端点与吊销 UI）；④ **待办标题/备注编辑**（服务端 REST 与 `AssistantApi` 支持 `title`/`note`/`completed`/`deleted`，但 Web 管理页仅提供新增、勾选与删除，无编辑表单；Android 解锁态仅弹窗编辑标题，不含备注编辑）。Web 端「配置锁屏公开卡片」实际为配置公开卡片类型白名单，不提供逐卡片内容编辑。
 
 ---
 
@@ -150,7 +153,7 @@ as_of=2026-12-06
 
 为支撑离线双机互通，三节点两两互认，共 3 对独立预共享 32 字节密钥：`K_laptop_A`、`K_laptop_B`、`K_A_B`。
 
-- **密钥分发**：由笔记本侧一次性离线配对脚本生成 3 对高熵随机密钥，笔记本端存入受保护配置（0600 / DPAPI），设备端经加密配置导入至 Android Keystore 包装存储（绝不入 Git，绝不打日志）。
+- **密钥分发**：由笔记本侧一次性离线配对脚本生成 3 对高熵随机密钥，笔记本端存入受保护配置（Linux `0600` / Windows 经 `icacls` 仅授予当前用户；不使用 DPAPI 加密），设备端经加密配置导入至 Android Keystore 包装存储（绝不入 Git，绝不打日志）。
 - **与 `vf_service` HTTP 鉴权层的隔离（设计方决策）**：笔记本端设备同步 WebSocket 升级端点（如 `/ws/assistant`）显式豁免外层 HTTP 全局 Admin Bearer Token 校验，**严禁把笔记本全局 Admin Token 分发给 RK3288**（防止设备被攻破后反向调用 `PUT /api/v1/settings` 或 `DELETE /api/v1/persons/*`）；该端点在升级后强制完成下述双向 PSK 认证，认证通过前拒绝任何业务帧。
 - **无墙钟双向挑战-响应握手**：
   1. 客户端发起 WebSocket 升级请求并携带自身 `node_id` 与 16 字节随机 `client_nonce`；
@@ -309,7 +312,7 @@ as_of=2026-12-06
 - **L0 视觉数据源边界（已拍板选项 1A）**：Phase 1 的 L0 按需抓帧与结构化视觉事件流**仅开放笔记本端 `vf_service` 自身的本地 `FramePipeline` 与 `EncodedPreviewCache`**（外加三节点在线/锁屏/同步健康度）；不跨 WebSocket 中继 RK3288（`.2`/`.3`）摄像头画面，Android 端维持零帧缓存侵入且不额外占用 2GB RAM/CPU。是否允许中继 RK3288 摄像头画面（选项 1B）及对应的锁屏/隐藏预览隐私门禁留待 Phase 2A 再议。
 - **与 `docs/security/auth-model.md` 及 `openapi-mirror.test.js` 的兼容策略（设计方决策）**：
   - 既有环境变量 `VF_SERVICE_HTTP_AUTH_TOKEN`（兼容回退 `RK_WCFR_HTTP_AUTH_TOKEN`）保留为最高 **Admin** 凭据，用于既有管理 API 及签发/吊销下级 Token；
-  - 新增受 DPAPI（Windows）/ `0600`（Linux）保护的**作用域 Token 注册表**，支持经笔记本本地 Admin API / CLI 按消费方独立签发与即时吊销 **L0（`read:vision,read:feed`）** 与 **L1（`write:cards,write:todos,action:lock`）** Bearer Token；L0/L1 Token 访问既有管理端点（如 `/api/v1/settings`、`/api/v1/persons/*`）一律强制返回 **`403 Forbidden`**；
+  - 新增**作用域 Token 注册表**（`ScopedTokenRegistry`），支持经笔记本本地 Admin API（含 Web 管理页）按消费方独立签发与即时吊销 **L0（`read:vision,read:feed`）** 与 **L1（`write:cards,write:todos,action:lock`）** Bearer Token；注册表与 `AssistantStore` 均采用原子文件落盘，Linux 落盘权限 `0600`（`chmod`）；**Windows 不使用 DPAPI 加密**，依赖用户配置目录继承 ACL（`restrictFileOwnerOnly` 在 `_WIN32` 直接返回 true、不另设 ACL）；Token 注册表仅保存明文 Token 的 SHA-256 摘要（见 `docs/security/auth-model.md` §9.2）；L0/L1 Token 访问既有管理端点（如 `/api/v1/settings`、`/api/v1/persons/*`）一律强制返回 **`403 Forbidden`**；
   - L0 结构化视觉事件走独立的 L0 端点，不改动既有 `/api/v1/faces` 与 `/api/v1/faces/stream` 契约，完整遵守 `tests/scripts/openapi-mirror.test.js` 的 `SEMANTIC_PINS`（不泄露 `personId`）；
   - Phase 1 实施阶段同步修订并重冻结 `docs/security/auth-model.md` 及 `tests/scripts/security-policy-audit.test.js`，显式记录 Admin / L0 / L1 三级作用域与 `/ws/assistant` PSK 独立鉴权边界。
 

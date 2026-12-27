@@ -59,11 +59,29 @@ def test_stability_skips_null_focus_before_valid_component(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
+def _find_git_bash():
+    if os.name != 'nt':
+        return shutil.which('bash')
+    candidates = []
+    git = shutil.which('git')
+    if git:
+        git_path = Path(git)
+        candidates.extend([
+            git_path.parent / 'bash.exe',
+            git_path.parent.parent / 'bin/bash.exe',
+            git_path.parent.parent / 'usr/bin/bash.exe',
+            git_path.parent.parent.parent / 'bin/bash.exe',
+            git_path.parent.parent.parent / 'usr/bin/bash.exe',
+        ])
+    which_bash = shutil.which('bash')
+    if which_bash:
+        candidates.append(Path(which_bash))
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
 @pytest.mark.parametrize('case', ['valid', 'header-only', 'partial', 'start-failed'])
 def test_shell_bench_uses_real_metrics(tmp_path, case):
-    git = Path(shutil.which('git') or '')
-    candidates = [git.parent.parent / 'bin/bash.exe', git.parent / 'bash.exe']
-    bash = next((str(p) for p in candidates if p.is_file()), None) if os.name == 'nt' else shutil.which('bash')
+    bash = _find_git_bash()
     assert bash, '需要Git Bash验证Android宿主脚本'
     sdk = tmp_path / 'sdk'
     (sdk / 'platform-tools').mkdir(parents=True)
