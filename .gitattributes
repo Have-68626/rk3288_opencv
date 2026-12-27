@@ -36,3 +36,5 @@ CMakeLists.txt text eol=lf
 
 # cmd解析UTF-8批处理需要CRLF；仅限定本仓Windows入口。
 scripts/*.bat text eol=crlf
+# 便携模板目录下的嵌套批处理启动器（scripts/portable/vf-launcher.bat）同样必须保持 CRLF。
+scripts/portable/*.bat text eol=crlf
