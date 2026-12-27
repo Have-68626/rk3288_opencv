@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=design
-status=living
+status=snapshot
 as_of=2026-12-21
 -->
 
 # 桌面助手锁屏 PIN 输入与运行时逃生广播设计（A 组）
 
-本规格是 2026-12-20 对 1206 助手终端的 6 项失败/阻塞及 1205 遗留项拆分评估中的 **A 组**，仅覆盖两项锁屏可用性缺陷：① 保底离线 PIN 无法输入；② 运行时 `EXIT_KIOSK` 逃生广播未被处理。其余 B–E 组不在本规格范围内。背景与既有真机结论见 [RK3288 设备验收指南](../guides/rk3288-device-acceptance.md)。
+本规格是 2026-12-20 对 1206 助手终端的 6 项失败/阻塞及 1205 遗留项拆分评估中的 **A 组**，仅覆盖两项锁屏可用性缺陷：① 保底离线 PIN 无法输入；② 运行时 `EXIT_KIOSK` 逃生广播未被处理。其余 B–E 组不在本规格范围内。背景与既有真机结论见 [RK3288 设备验收指南](../../guides/rk3288-device-acceptance.md)。
 
 2026-12-21 审阅修订：将运行时 `EXIT_KIOSK` 由静态 Manifest 导出接收器改为 `AssistantLockActivity` 生命周期内动态注册（消除 `startActivity` 转发误进 `onCreate()` 重锁、`onNewIntent` → `onResume` 回弹、Android 8+ 隐式广播失效与 `ExportedReceiver` 告警）；去掉 `et_pin` 的 `textCapCharacters` 并补齐 `flagNoExtractUi`；增加后台单线程 PBKDF2 校验与防连点守卫；补齐真机复测步骤与契约正则修复要求。
 

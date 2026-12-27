@@ -25,7 +25,7 @@ as_of=2026-12-08
 - 已有实时与单图人脸推理入口；模型、配置、底库和可选依赖须单独准备，仓库克隆后不能直接推定识别可用。
 - RK3288 的硬件加速适配未获得完整设备验收；构建成功或请求了加速器，不代表运行时实际启用。
 - 已有指定 APK/AAR 的[双机局域网推流记录](docs/audits/archive/2026-10-17-rk3288-runtime-feedback.md)。记录只适用于对应产物和测试范围，不代表新构建、识别精度或长期稳定性通过。
-- 活体检测尚未实现；[后台运行及正式隐藏预览](docs/specs/2026-10-17-rtmp-hidden-preview-design.md)仍为待办，不能据现有人脸识别能力宣称防照片或屏幕攻击。
+- 活体检测尚未实现；后台运行及正式隐藏预览已随 M4-5 落地但真机项部分未验（见 [隐藏预览设计归档](docs/specs/archive/2026-10-17-rtmp-hidden-preview-design.md) 与 [设备验收记录](docs/guides/rk3288-device-acceptance.md)），不能据现有人脸识别能力宣称防照片或屏幕攻击。
 - 架构拆分已有落地，但五条[架构契约](docs/architecture/ARCHITECTURE.md)仍有待办；RAII 的既有闭环仅覆盖指定符号族。
 
 ## 文档导航

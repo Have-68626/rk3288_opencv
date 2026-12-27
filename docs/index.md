@@ -15,7 +15,7 @@ as_of=2026-12-21
 ## 高频 5 分钟直达
 
 - 构建与测试：[guides/build-and-test.md](guides/build-and-test.md)、[构建约束](../AGENTS.md#essential-build-quirks)
-- 活跃演进路线：[M1–M4 计划](plans/2026-12-05-vision-core-service-evolution-plan.md)、[助手 Phase 1](plans/2026-12-06-assistant-terminal-phase1-plan.md)、[绿色便携包](plans/2026-12-06-portable-bundle-plan.md)、[文档治理](plans/2026-12-06-docs-governance-consolidation-plan.md)
+- 活跃演进路线：[M1–M4 计划](plans/2026-12-05-vision-core-service-evolution-plan.md)、[审计修复总纲](specs/2026-12-21-audit-remediation-design.md)、[绿色便携包](plans/2026-12-06-portable-bundle-plan.md)、[文档治理](plans/2026-12-06-docs-governance-consolidation-plan.md)
 - 架构与安全事实源：[ARCHITECTURE.md](architecture/ARCHITECTURE.md)、[auth-model.md](security/auth-model.md)、[safety.md](safety.md)
 - 设备与便携验收：[rk3288-device-acceptance.md](guides/rk3288-device-acceptance.md)、[repository-storage-layout.md](guides/repository-storage-layout.md)
 
@@ -129,10 +129,12 @@ as_of=2026-12-21
 | 文件 | 状态 | 说明 |
 |---|---|---|
 | `plans/2026-12-05-vision-core-service-evolution-plan.md` | living | 视觉识别核心与本地服务本体演进原子化执行手册（M1–M4：架构契约闭环、方案 A 内部 `vf` 中性化与后端插件化、SoA/SIMD 与共享 JPEG 提速、通用帧源/局域网强制鉴权/全端 CRUD/真后台隐藏预览，面向弱执行模型 SOP 版） |
-| `plans/2026-12-06-assistant-terminal-phase1-plan.md` | living | 个人桌面助手终端 Phase 1 实施计划（路径 A 衔接 M1–M4：5 波 15 张原子卡，覆盖多级 Token/AEAD 加密 WS、待办冲突副本同步、MIT 传统黄历、高控设备锁与开机自启双保底、Web 管理页与 RK3288 真机验收清单，面向弱执行模型 SOP 版） |
-| `plans/2026-12-06-portable-bundle-plan.md` | living | Windows / Linux 绿色便携包本地构建与分发实施计划（接续助手 Phase 1，不进 CI：3 波 6 张原子卡，覆盖便携双根路径、双端 COMPONENT vf_portable 与 2A ncnn、统一单入口启动器、四道硬门禁打包器、交互式体检引导向导 dev-wizard 与验收文档，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave1-plan.md` | living | 全链路审计修复 Wave 1 实施计划（7 张原子卡：流作用域与 WS 安全、Store 原子写穿与 L1 能力配额、Win/Linux 共享入口 AssistantRuntime 装配与冒烟、运维脚本 ACL 与无障碍对齐、Android 进程级锁控制器/UTC+8/WS 并发加固，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave2-plan.md` | living | 全链路审计修复 Wave 2 实施计划（4 张原子卡：选项 A Windows 专属 `vf_service_guard` 便携隔离与具名事件优雅停止、安全内嵌管理页、共享 `/api/v1/service/*` 与 Linux 503 降级、Web 懒加载 `#/service` 页与 Cypress，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave3-plan.md` | living | 全链路审计修复 Wave 3 实施计划（4 张原子卡：Web 启动页明暗对比度与侧栏受控折叠、助手表单严格校验与 API 单测、Cypress 计算样式断言、Android `Theme.VfAssistant` 与 1920x1080 双态重做，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-audit-remediation-wave4-plan.md` | living | 全链路审计修复 Wave 4 实施计划（5 张原子卡：Android 2A 人脸解锁事件桥、锁前 15s 在座复核、双机 P2P 导入与同步接线、RK3288 真机验收回填、文档事实/OpenAPI/台账与生成物空白收口，面向弱执行模型 SOP 版） |
+| `plans/2026-12-06-portable-bundle-plan.md` | living | Windows / Linux 绿色便携包本地构建与分发实施计划（接续助手 Phase 1 与审计修复 Wave 1–2，不进 CI：3 波 6 张原子卡，覆盖便携双根路径、双端 COMPONENT vf_portable 与 2A ncnn、统一单入口启动器、四道硬门禁打包器、交互式体检引导向导 dev-wizard 与验收文档，面向弱执行模型 SOP 版） |
 | `plans/2026-12-06-docs-governance-consolidation-plan.md` | living | 全仓文档治理收口与架构标准化实施计划（两阶段 6 张原子卡：M2-3b 后先做 G1 Loop 方案 A + G2 归档/version-freshness 治本/导航 + G3 语义收口；全演进线落地后做 G4 命名与契约目录标准化，面向弱执行模型 SOP 版） |
-| `plans/2026-12-21-assistant-lock-unlock-escape-plan.md` | living | 桌面助手锁屏 PIN 输入与运行时逃生广播修复实施计划（A 组：4 张原子任务卡，覆盖动态注册 `EXIT_KIOSK`、`et_pin` 去大写锁定与后台异步 PBKDF2 校验、Manifest 契约正则修复与双机 RK3288 真机复测，面向弱执行模型 SOP 版） |
 
 ### 历史计划
 
@@ -167,18 +169,19 @@ as_of=2026-12-21
 | `plans/archive/2026-11-05-linux-restoration.md` | snapshot | Linux 恢复阶段 1–3：三处修复、`unit-tests` 转阻断、`linux` 全量构建与 `linux-arm-cross` job 及验证边界；阶段 4 另行交付（见设计文档） |
 | `plans/archive/2026-12-01-tech-debt-and-architecture-remediation-plan.md` | snapshot | 全仓技术债治理与架构重构实施计划（Stage 1–6：核心引擎、Android、Web SPA、Win/Linux 服务、工具链/CI 与文档治理专项 + 长期架构演进） |
 | `plans/archive/2026-12-04-pr501-closure-and-post-stage6-evolution-plan.md` | snapshot | PR #501 合并前收口修复（Web E2E 回归 + 6 Important / 6 Minor）与 Post-Stage 6 后续演进任务执行手册（面向弱执行模型并行/串行编排） |
+| `plans/archive/2026-12-06-assistant-terminal-phase1-plan.md` | snapshot | 个人桌面助手终端 Phase 1 实施计划（15 张任务卡实施记录；验收缺陷与遗留缺口转入 2026-12-21 审计修复总纲） |
+| `plans/archive/2026-12-21-assistant-lock-unlock-escape-plan.md` | snapshot | 桌面助手锁屏 A 组修复实施计划（A-Fix-1/2/3 已提交，A-Fix-4 真机复测转入总纲 Wave 4） |
 | `plans/archive/int8-quantization-plan.md` | snapshot | INT8 量化实现计划（任务级） |
 
 ## specs/
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `specs/2026-10-17-rtmp-hidden-preview-design.md` | living | 实机推流测试隐藏预览的临时控制器与正式模式取舍 |
 | `specs/2026-12-05-vision-core-service-evolution-design.md` | living | 已定稿：视觉识别核心与本地服务本体演进设计（M1–M4：方案 A 内部 `vf` 中性化与兼容桥、1B 局域网强制鉴权、2A 真后台遮蔽文字、3A-2 Android `renameUserId`、3B-1 独立 `#/persons` 页） |
 | `specs/2026-12-06-assistant-terminal-phase1-design.md` | living | 个人桌面助手终端 Phase 1 设计（路径 A 衔接 M1–M4：Android 隔离模块、无墙钟三节点加密 WS 与冲突副本同步、含传统黄历的 4 类基础信息流、高控自研锁屏含开机自启与双保底、大模型/工业视觉 L0–L2 能力接缝） |
 | `specs/2026-12-06-portable-bundle-design.md` | living | Windows / Linux 绿色便携包本地构建与分发设计（接续助手 Phase 1，不进 CI：`COMPONENT vf_portable` 组装、默认便携 `data/` 双根解析、统一单入口启动器、Linux 1A 极简依赖、2A 双端 ncnn、四道硬门禁与交互式体检引导向导） |
 | `specs/2026-12-06-docs-governance-consolidation-design.md` | living | 全仓文档治理收口与架构标准化设计（两阶段零干扰：M2-3b 后先执行 G1 Loop 方案 A + G2 归档/version-freshness 治本/导航 + G3 语义收口；全演进线落地后执行 G4 命名与契约目录标准化） |
-| `specs/2026-12-20-assistant-lock-unlock-escape-design.md` | living | 桌面助手锁屏 A 组修复设计：PIN 输入改为密文文本并支持字母/数字/连字符，运行时 `EXIT_KIOSK` 逃生广播经标记与锁定态校验后退出 Lock Task 回原桌面 |
+| `specs/2026-12-21-audit-remediation-design.md` | living | 全链路审计修复总纲：Win 运行时/服务管理、Web/Android UI 重做、安全与数据修复、既有缺口与文档验收四波设计 |
 
 ### 历史规格（已合入，snapshot）
 
@@ -191,6 +194,8 @@ as_of=2026-12-21
 | `specs/archive/2026-10-20-test-suite-hardening-design.md` | snapshot | 第一批统筹加固的终态、元数据白名单与变异判据（随 #498 合入） |
 | `specs/archive/2026-10-21-build-coordination-design.md` | snapshot | 固定构建配置、产品依赖与独占发布的 B01/B02 设计（随 #498 合入） |
 | `specs/archive/2026-10-21-build-resource-coordination-design.md` | snapshot | B04 资源预算、串行互斥、Job 计量与超限回收设计（随 #498 合入） |
+| `specs/archive/2026-10-17-rtmp-hidden-preview-design.md` | snapshot | 实机推流隐藏预览设计与 M4-5 正式功能落地记录（剩余真机项由 1205 计划跟踪） |
+| `specs/archive/2026-12-20-assistant-lock-unlock-escape-design.md` | snapshot | 桌面助手锁屏 A 组修复设计（已并入 2026-12-21 审计修复总纲） |
 
 ## audits/（历史归档）
 

@@ -217,7 +217,7 @@ as_of=2026-12-05
 4. **`M4-4` Web SPA 全站中/英双语（i18n）收口**：
    - 建立轻量类型安全词典与翻译 Hook（按语言拆分 chunk 守住主包预算），将目前仅覆盖 `antd` 组件库的语言切换扩展至全部页面（`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、新增人员库页面、`SettingsPage` 与公共导航/错误提示），在移除 `LocalSettingsTab`“仅组件库双语”限制说明的同时更新 `feature_parity.md` 与双语切换 E2E 回归。
 5. **`M4-5` 正式后台运行与隐藏预览模式（已拍板 `2A + 遮蔽识别结果文字`）**：
-   - 承接 [实机推流隐藏预览设计](2026-10-17-rtmp-hidden-preview-design.md) 列明的正式功能待办：
+   - 承接 [实机推流隐藏预览设计](archive/2026-10-17-rtmp-hidden-preview-design.md) 列明的正式功能待办：
      - 服务端通过 `M4-2` 的 `--headless` 模式提供无桌面依赖后台守护运行，在 `M3-3` 按需绘制架构下自动跳过预览合成与 JPEG 编码；
      - Android 端升级为**真后台持续采集/识别/推流**：将 `CameraXCaptureController` 绑定宿主从 `MainActivity` 迁入独立前台 `LifecycleService`（在 `AndroidManifest.xml` 新增 `FOREGROUND_SERVICE_CAMERA` 权限与 `camera|dataSync` 前台服务类型适配 `targetSdk 34`，解除 `StatusService` 对悬浮窗权限 `SYSTEM_ALERT_WINDOW` 的强耦合），使用户切后台或熄屏后仍持续保持 CameraX `ImageAnalysis` 采集、识别与 RTMP 推流；
      - 隐藏预览开关（配置持久化 + 通知栏控制恢复）开启时：关闭 `SurfaceView` / `MonitorView` 渲染、**同步遮蔽界面识别结果文字（仅保留运行状态指示）**、支持可选 `FLAG_SECURE` 防截屏，同时 `preview_nativeGetRtmpFrame` 在 RTMP 推流活跃时继续作为渲染消费端输出叠加画面，并配无相机防画面与识别文字泄露自检。
