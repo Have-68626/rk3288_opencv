@@ -212,7 +212,16 @@ flowchart TD
 
 ## 5. Wave 4 交付自检 Checklist
 
-- [ ] `Task W4-1`–`W4-3` 与 `W4-5` 全部完成，零触碰 `src/cpp/` 与 `CLAUDE.md`；
-- [ ] `Task W4-4` 已按真实设备状态记录实测证据或诚实标注 `BLOCKED`；
-- [ ] 全量跨端回归（Windows/Linux/Gradle/Web/Scripts/RAII/LayerDeps/OpenAPI/`docs-sync-audit`）按实测如实汇总；
+- [x] `Task W4-1`–`W4-3` 与 `W4-5` 全部完成，零触碰 `src/cpp/` 与 `CLAUDE.md`；
+- [x] `Task W4-4` 已按真实设备状态记录实测证据或诚实标注 `BLOCKED`；
+- [x] 全量跨端回归（Windows/Linux/Gradle/Web/Scripts/RAII/LayerDeps/OpenAPI/`docs-sync-audit`）按实测如实汇总；
 - [ ] 完成后依次启动 [绿色便携包计划](2026-12-06-portable-bundle-plan.md) → [文档治理阶段二（Wave G4）](2026-12-06-docs-governance-consolidation-plan.md)。
+
+> **2026-12-27 Wave 4 验收实测记录**：
+> - 范围核对：`aeebca8..5a58dc8` 的 8 个提交零触碰 `src/cpp/` 与 `CLAUDE.md`；W4-1–W4-3、W4-5 计划 Step 已全部勾选；W4-4 真机证据见 `docs/guides/rk3288-device-acceptance.md` §7.4–§7.5（验收时两台 RK3288 当前离线，未重复连接设备，沿用 2026-12-27 已记录的双机实测结果与未测边界）。
+> - Windows VS2022（仓库内 TEMP 配方，避免沙箱下默认 TEMP 拒写）：`core_unit_tests`、`win_unit_tests`（143 GTest 中 136 通过 / 7 既有跳过 + 95 自定义 bool 全通过）、`win_face_database_perf`、`face_infer_unit_tests` **4/4 通过**（73.9s）。
+> - WSL Linux GCC 13（PATH 净化）：增量重建 `core_unit_tests`/`core_gtest_tests`/`face_infer_unit_tests`/`linux_local_service`/`vf_cli`/`opencv_verify_cli`/`inference_bench_cli` 后 `ctest --preset linux` **6/6 通过**（22.9s，含 `linux_service_smoke`）。
+> - Gradle（`-PRK_SKIP_OPENCV=true`）：`:app:testDebugUnitTest :app:lintDebug` 通过，**56 类 / 571 用例 0 失败 0 跳过**，Lint 0 error / 201 warnings。
+> - Web（Windows PowerShell）：`pnpm -C web lint` 通过（仅既有 coverage 目录 3 条 warning）；`pnpm -C web test` **20 文件 / 220 用例通过**；`pnpm -C web bundle:check` 首屏 eager **674,884 字节（659.1 KB）≤ 700 KB**。
+> - 脚本与静态门禁：Node 契约/全量脚本测试 **239/241 通过**（2 项失败均为 `run-web-e2e.test.js` 夹具尝试绑定回环 `5173` 端口，被本机 Windows 保留端口区间 `5147–5246` 拒绝（WSAEACCES），属环境端口排除，非 Wave 4 改动；其余 30 个测试文件全绿）；`pytest tests/scripts` **466 passed / 12 skipped / 5 failed**（4 项 `test_device_script_behavior.py` 因本机 Git Bash 安装布局不被测试探测路径命中；1 项 `test_log_bypass_scanner.py` 为既有 Wave 2 `vf_service_guard_main.cpp:386 std::cout` 缺 `LOG_BYPASS_OK` 标记，均非 Wave 4 引入）；`check-raii-violations.py` 0 违规、`check-layer-deps.py` 0 违规；OpenAPI 契约 113/113 通过；`docs-sync-audit.js` 完整含 xref **high=0 / medium=0**（low 存量未阻断）。
+> - 结论：Wave 4 交付自检前三项通过；第 4 项后续计划启动保持未勾选，待用户确认后依次启动。
