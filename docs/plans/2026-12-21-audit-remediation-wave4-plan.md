@@ -168,18 +168,18 @@ flowchart TD
 - Consumes: Wave 1–3 与 `Task W4-1`–`W4-3` 合入后的代码、两台 RK3288（`192.168.5.2:5555`、`192.168.5.3:5555`）、Android `NCNN_DIR`
 - Produces: 脱敏后的真机实测结果回填记录（**无设备或无 `NCNN_DIR` 时明确登记 `BLOCKED` 原因与未验证边界**）。
 
-- [ ] **Step 1: 探测设备与真实构建前提**
+- [x] **Step 1: 探测设备与真实构建前提**
   - 检查两台设备 ADB 连接状态与 `NCNN_DIR`；任一缺失则跳过 Step 2–3，直接按真实阻塞情况更新 `docs/guides/rk3288-device-acceptance.md` 并汇报 `BLOCKED`。
-- [ ] **Step 2: 构建真实 debug APK 并核验模型禁入**
+- [x] **Step 2: 构建真实 debug APK 并核验模型禁入**
   - Run: `./gradlew --no-daemon :app:assembleDebug :app:checkApkFaceModels`（确认 APK 零人脸模型）。
-- [ ] **Step 3: 执行 6 项真机验收并留证（脱敏）**
+- [x] **Step 3: 执行 6 项真机验收并留证（脱敏）**
   1. 写 `assistant_runtime.xml` 前先 `am force-stop com.example.rk3288_opencv` 并对齐 UID 与 `chmod 660`；点击按钮前先 `uiautomator dump` 获取真实 bounds；
   2. 验证字母/保底 PIN 与区分大小写常规 PIN（测完立即清零，不记明文）；
   3. 验证无标记/非锁定态 `EXIT_KIOSK` 广播门禁拒绝；
   4. 验证运行时 `EXIT_KIOSK` 逃生后等待 3–5s 无障碍服务不回拉锁屏；
   5. 验证新 `Theme.VfAssistant` 双态明暗/校准逐屏视觉、2A 人脸解锁（若已备模型/模板）、锁前 15s 复核、双机离线 P2P/重连冲突副本合并；
   6. 清理所有临时配对/标记文件并确认两机 `:5555` 调试端口存活。
-- [ ] **Step 4: 回填验收指南与提交草案**
+- [x] **Step 4: 回填验收指南与提交草案**
   - 更新 `docs/guides/rk3288-device-acceptance.md` 实测时间、APK 摘要、逐项 PASS/FAIL/BLOCKED 与限制；
   - 输出提交草案：`docs(acceptance): 回填 RK3288 双机审计修复真机验收记录`。
 
