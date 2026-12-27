@@ -5,16 +5,19 @@
 #include "ConnectionQuota.h"
 #include "HttpFacesServerPath.h"
 #include "JsonLite.h"
+#include "ScopedTokenRegistry.h"
 #include "StreamSessionRunner.h"
 
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace vf_service {
@@ -23,6 +26,10 @@ class EndpointRegistry;
 class EventLogger;
 class FramePipeline;
 class WinJsonConfigStore;
+class AssistantStore;
+class AssistantWsHub;
+class WeatherFetcher;
+class AssistantFrameRateLimiter;
 
 class HttpFacesServer {
 public:
@@ -57,6 +64,21 @@ public:
         std::string body;
         bool close = true;
     };
+
+    // A1-1（auth-model.md §9）：绑定 L0/L1 作用域 Token 注册表；nullptr = 仅环境变量 Admin 凭据。
+    void setScopedTokenRegistry(ScopedTokenRegistry* scopedTokens) { scopedTokens_ = scopedTokens; }
+    // A1-1（auth-model.md §9.3）：/ws/assistant 握手处理器（双向 PSK 握手由 WS 引擎安装）。
+    using WsAssistantHandler = std::function<HttpResponse(const HttpRequest&)>;
+    void setWsAssistantHandler(WsAssistantHandler handler) { wsAssistantHandler_ = std::move(handler); }
+    // A1-3：/ws/assistant 会话接管处理器（升级后直接接管 socket 读写，返回即由 handleClient 关闭）。
+    using WsAssistantSessionHandler = std::function<void(std::uintptr_t sock, const HttpRequest& req)>;
+    void setWsAssistantSessionHandler(WsAssistantSessionHandler handler) {
+        wsAssistantSessionHandler_ = std::move(handler);
+    }
+    // A2-3：助手 REST API 依赖注入（均可选；为空时对应端点返回 503 或空列表）。
+    void setAssistantStore(AssistantStore* store) { assistantStore_ = store; }
+    void setAssistantWsHub(AssistantWsHub* hub) { wsHub_ = hub; }
+    void setAssistantWeatherFetcher(WeatherFetcher* fetcher) { weatherFetcher_ = fetcher; }
 
     // ──── 有界客户端线程池（Q-CQ-B06-017）────────────────
     // 回收机制：每个客户端连接占一个 std::thread；线程体结束后置 done 标志，
@@ -135,13 +157,15 @@ private:
     bool writeResponse(std::uintptr_t sock, const HttpResponse& resp);
     bool writeRaw(std::uintptr_t sock, const void* data, std::size_t n);
 
-    HttpResponse handleRequest(const HttpRequest& req);
-    HttpResponse handleApi(const HttpRequest& req);
+    HttpResponse handleRequest(const HttpRequest& req, AuthScope callerScope);
+    HttpResponse handleApi(const HttpRequest& req, AuthScope callerScope);
     HttpResponse handleStaticOrFallback(const HttpRequest& req);
 
     // ──── HTTP 认证授权（S-SEC-B09-001，规格见 docs/security/auth-model.md）────
     // 请求是否通过认证：未启用认证 / 匿名白名单路径 / 有效 Bearer token → true。
     bool requestAuthorized(const HttpRequest& req) const;
+    // A1-1：认证并解析作用域（Admin 环境变量 / L0-L1 注册表 / 匿名 / WsPskOnly）。
+    bool authorizeRequest(const HttpRequest& req, AuthScope& matchedScope, std::string& matchedLabel) const;
     // 匿名白名单：非 /api 前缀（静态文件）与 /api/v1/health、/api/v1/acceleration。
     bool isAnonymousPath(const std::string& path) const;
     // 401 统一响应：与既有 jsonErr 格式一致，不发送 WWW-Authenticate（规格 §3.4）。
@@ -177,6 +201,16 @@ private:
     // Bearer token：start() 从环境变量 RK_WCFR_HTTP_AUTH_TOKEN 读取一次；空=认证未启用。
     // 不落日志/响应体（脱敏纪律，规格 §6）。
     std::string authToken_;
+
+    // A1-1：L0/L1 作用域 Token 注册表（可为空）与 /ws/assistant 握手处理器（可为空）。
+    ScopedTokenRegistry* scopedTokens_ = nullptr;
+    WsAssistantHandler wsAssistantHandler_;
+    WsAssistantSessionHandler wsAssistantSessionHandler_;
+    // A2-3：助手 REST API 依赖。
+    AssistantStore* assistantStore_ = nullptr;
+    AssistantWsHub* wsHub_ = nullptr;
+    WeatherFetcher* weatherFetcher_ = nullptr;
+    std::unique_ptr<AssistantFrameRateLimiter> frameRateLimiter_;
 
     std::thread acceptThread_;
     std::uintptr_t listenSock_ = 0;

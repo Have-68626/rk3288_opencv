@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-06
+as_of=2026-12-17
 -->
 
 # 个人桌面助手终端 Phase 1 实施计划（面向弱执行模型 SOP 版）
@@ -118,17 +118,19 @@ flowchart TD
   - `enum class AuthScope { Anonymous, Admin, L0Read, L1Write, WsPskOnly };`（新增至 `EndpointDef::requiredScope`，默认 `AuthScope::Admin`）
   - `class ScopedTokenRegistry`：`issueToken(scope, label, tokenPlainOut, tokenIdOut)`、`revokeToken(tokenId)`、`listTokens()`（仅返 `tokenId/scope/label/revoked`，永不返明文）、`authenticate(bearerToken, matchedScopeOut, labelOut)`（恒定时间比对）、`load()` / `saveAtomic()`
 
-- [ ] **Step 1: 同步修订 `docs/security/auth-model.md` 与安全审计测试（先规格后代码）**
+- [x] **Step 1: 同步修订 `docs/security/auth-model.md` 与安全审计测试（先规格后代码）**
   - 在 `docs/security/auth-model.md` 显式新增章节记录：Admin（既有环境变量 Token）/ L0 只读 / L1 受限写三级作用域、L0/L1 访问管理端点强制 `403`、以及 `/ws/assistant` 豁免全局 HTTP Admin Bearer Token 改走 PSK 双向认证；保持 `scripts/security-policy-audit.js` 必需锚点完整。
-- [ ] **Step 2: 写失败测试（RED）**
+- [x] **Step 2: 写失败测试（RED）**
   - 在服务认证单测新增：
     - `ScopedTokenRegistry.IssueAuthenticateAndRevoke`（签发 L0/L1 Token、验证恒定时间鉴权通过、`listTokens()` 不含明文、吊销后即刻拒接）；
     - `HttpFacesAuth.L0AndL1TokensForbiddenOnAdminEndpoints`（带有效 L0 或 L1 Token 请求 `PUT /api/v1/settings` 与 `DELETE /api/v1/persons/u1` 返回 `403` JSON 错误体）；
     - `HttpFacesAuth.WsAssistantExemptFromAdminBearerToken`（配置全局 Admin Token 时，未带 HTTP Bearer 的 `/ws/assistant` 升级请求进入 WS 握手处理器而非直接被外层 HTTP 鉴权截断，但普通 `/api/v1/settings` 仍返 `401`）。
-- [ ] **Step 3: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 运行测试确认变红（FAIL）**
   - WSL（先净化 PATH）或 VS2022 Release 构建并运行 `ctest -R 'service_unit_tests|win_unit_tests' --output-on-failure` 与 `node --test tests/scripts/security-policy-audit.test.js`，观察上述新用例编译/断言失败。
-- [ ] **Step 4: 最小实现 `ScopedTokenRegistry` 与 `EndpointRegistry::dispatch` 作用域拦截**
+- [x] **Step 4: 最小实现 `ScopedTokenRegistry` 与 `EndpointRegistry::dispatch` 作用域拦截**
   - Token 存储仅保存 SHA-256 摘要（或 DPAPI/0600 保护哈希），校验采用恒定时间比较；`HttpFacesServer` 将未认证返回 `401`、已认证但权限不足返回 `403`；Admin Token 放行 `Admin`/`L0Read`/`L1Write`，L0 仅放行 `L0Read`，L1 仅放行 `L1Write`；`WsPskOnly` 交由 WS 握手层强制鉴权。
+
+> **2026-12-17 完成记录（A1-1）**：**先规格后代码**——`docs/security/auth-model.md` 新增 §9（Admin / L0Read / L1Write 三级作用域、403 矩阵、`/ws/assistant` 豁免外层 Admin Bearer 改走 PSK 双向认证），`tests/scripts/security-policy-audit.test.js` 新增锚点回归（`node --test` 6/6 通过）。**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/ScopedTokenRegistry.h` 无法打开」。**实现**：新增 `ScopedTokenRegistry.h/.cpp`（只存 SHA-256 摘要、恒定时间比较、禁止签发 Admin/WsPskOnly、吊销即时生效、`saveAtomic`/`load` 原子持久化、Linux `0600`；`randomBytes` 复用 `WinCrypto`）；`EndpointDef::requiredScope` 默认 `AuthScope::Admin`、`EndpointContext::callerScope`、`EndpointRegistry::dispatch` 作用域拦截返回 `403 forbidden`；`HttpFacesServer` 增加 `authorizeRequest`（Admin 环境变量 / L0-L1 注册表 / 匿名 / WsPskOnly）、`setScopedTokenRegistry` 与 `setWsAssistantHandler`，`/ws/assistant` 在 Host/CSRF 校验后进入握手处理器（未安装返回 503 `ws_assistant_unavailable`），不落回静态文件；`windows.cmake`（`win_local_service` 与 `win_unit_tests`）与 `linux.cmake` 源清单加入 `ScopedTokenRegistry.cpp`。**GREEN 实测**：`win_unit_tests --gtest_filter="ScopedTokenRegistry.*:HttpFacesAuth.*"` **29/29 通过**（含 3 条新用例）；完整 gtest **76 通过 / 7 跳过**；自定义 bool 套件仅既有负载敏感 flake `pipeline_stale_command_does_not_run_after_reload_wait` 失败（与本卡改动无可达路径，CI #523 上该套件通过）；MSBuild 单独构建 `core_unit_tests` 通过；`node --test tests/scripts/security-policy-audit.test.js` **6/6**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0（2 条既有 low 时效提示）。**Allowlist 偏差 2**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）与 `src/service/src/JsonEndpointHandlers.cpp`（把 `/api/v1/health`、`/api/v1/acceleration` 显式标注 `AuthScope::Anonymous`）。
 - [ ] **Step 5: 验证全绿（PASS）与提交草案**
   - 重跑服务单测、`node --test tests/scripts/security-policy-audit.test.js`、`python3 scripts/check-raii-violations.py`、`python3 scripts/check-layer-deps.py`，全部 PASS 后输出提交草案 `feat(service,security): 重冻结认证模型并新增 L0/L1 作用域 Token 注册表`。
 
@@ -150,18 +152,20 @@ flowchart TD
   - `struct PinKdfEnvelope { uint64_t version; std::string kdf; uint32_t iterations; std::string saltB64; std::string hashB64; bool isEmergency; };` 与 `derivePinEnvelope(...)` / `verifyPinEnvelope(...)`（恒定时间比对，处理后擦除临时明文缓冲）
   - `class AssistantAeadSession`：`encryptFrame(std::string_view plainJson, uint64_t& seqOut, bytes& frameOut)`、`decryptFrame(uint64_t seq, bytes cipherFrame, std::string& plainJsonOut)`（单调 `seq > lastRxSeq_`，AAD 固定为 `direction + "|" + pairId + "|" + std::to_string(seq)`，nonce 为 `txNoncePrefix4 || be64(seq)`）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_assistant_crypto.cpp` 写入：
     - `RfcVectorsHmacAndHkdfPass`（RFC 4231 Case 2 与 RFC 5869 Case 1 已知答案向量）；
     - `Pbkdf2RejectsWeakIterationsAndVerifiesPin`（`iterations < 210000` 拒绝；210,000 轮派生与正确/错误 PIN 校验）；
     - `AeadSessionRejectsReplayOutOfOrderAndTamperedAad`（`seq=1` 通过后重放 `seq=1` 或乱序 `seq=0` 必失败；篡改 1 bit 密文或 AAD 必失败）；
     - `CrossPlatformFixedVectorMatchesJavaSpec`（固定 `K_pair`、`client_nonce`、`server_nonce` 导出确定性明文→密文十六进制常量，供 `Task A3-2` Android JUnit 原样互验）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - 运行服务测试目标并观察新用例失败。
-- [ ] **Step 3: 最小实现跨平台（Windows BCrypt + Linux OpenSSL）原语与 `AssistantAeadSession`**
+- [x] **Step 3: 最小实现跨平台（Windows BCrypt + Linux OpenSSL）原语与 `AssistantAeadSession`**
   - Windows 使用 `BCryptCreateHash(BCRYPT_ALG_HANDLE_HMAC_FLAG)` 与 `BCryptDeriveKeyPBKDF2`；Linux 使用 OpenSSL `HMAC` 与 `PKCS5_PBKDF2_HMAC`；临时 PIN 与派生中间缓冲退出作用域前就地擦除（`OPENSSL_cleanse` / `SecureZeroMemory`）。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 在 WSL（GCC 13）与 Windows（VS2022 Release）分别运行 `AssistantCrypto` 套件全绿；输出提交草案 `feat(service): 新增无墙钟 HMAC/HKDF/PBKDF2 与单调序号 AEAD 会话信封`。
+
+> **2026-12-17 完成记录（A1-2）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/AssistantCrypto.h` 无法打开」。**实现**：新增 `AssistantCrypto.h/.cpp`——`hmacSha256`（Windows `BCryptCreateHash(BCRYPT_ALG_HANDLE_HMAC_FLAG)` / Linux `HMAC(EVP_sha256())`）、`hkdfSha256`（RFC 5869 Extract/Expand 基于 HMAC 组合，空盐取 32 字节零盐，`outLen` 上限 `255*32`）、`pbkdf2HmacSha256`（Windows `BCryptDeriveKeyPBKDF2` / Linux `PKCS5_PBKDF2_HMAC`，`iterations < 210000` 返回 `false` 且 `errOut="iterations_below_minimum"`）、`PinKdfEnvelope` + `derivePinEnvelope`（随机 16 字节盐 + 210,000 轮 -> 32 字节 base64 信封，`isEmergency` 区分常规/保底）与 `verifyPinEnvelope`（恒定时间比对、拒绝低轮数信封；派生缓冲经作用域 `BufferWiper` 以 `SecureZeroMemory`/`OPENSSL_cleanse` 擦除）、`deriveAssistantSessionKeys`（`salt = client_nonce || server_nonce`，info 串 `assistant-session-v1|client->server` / `assistant-session-v1|server->client`）、`AssistantAeadSession`（AES-256-GCM，首帧 `seq=1`，`seq==0 || seq<=lastRxSeq` 拒绝重放/乱序，失败不推进 `lastRxSeq`；`nonce = txNoncePrefix4 || be64(seq)`，`AAD = direction|pairId|seq`，`frame = ciphertext || tag(16)`）。`WinCrypto.h/.cpp` 新增 `aes256gcmEncryptWithNonce`（12 字节显式 nonce，复用现有 BCrypt/OpenSSL EVP 实现与 `aes256gcmDecrypt`）；`windows.cmake`（`win_local_service` 与 `win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 源清单加入 `AssistantCrypto.cpp`。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantCrypto.*"` **4/4 通过**（PBKDF2 组约 905 ms）；同二进制自定义 bool 套件仅既有负载敏感 flake `pipeline_stale_command_does_not_run_after_reload_wait` 失败；WSL GCC 13.3 + OpenSSL 3.0.13 以同一 `test_assistant_crypto.cpp` 手工编译链接 **4/4 通过**，固定向量 `k_c2s=44eb0e1d…90420d`、`k_s2c=d5c1929a…160f6b`、`frame=93286a94…5dd1d030` 两端完全一致，可供 Task A3-2 Java JUnit 原样互验；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0（low=59 均为全仓 version 时效提示，与本卡无关）。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）；`ServiceCrypto` 在服务目录中不存在独立头文件（Linux 实现即 `WinCrypto.cpp` 的 `#else` 分支），故未新增/改动。
 
 ---
 
@@ -179,16 +183,18 @@ flowchart TD
   - `AssistantWsHandshake::serverRespond(...)`、`serverVerifyClientMac(...)`（严格按设计 §5.2 `"srv|..."` / `"cli|..."` 签名格式，零墙钟校验）
   - `class AssistantWsHub`：`handleUpgrade(socketFd, req)`、`sendEncryptedToNode(nodeId, jsonMsg)`、`broadcastEncrypted(jsonMsg)`、`setMessageHandler(cb)`、`getNodeConnectionSnapshots()`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_assistant_ws.cpp` 写入：
     - `Rfc6455AcceptKeyAndMaskedFrameRoundTrip`（RFC 6455 §1.3 官方 `dGhlIHNhbXBsZSBub25jZQ==` → `s3pPLMBiTxaQ9kYGzzhZRbK+xOo=` 向量 + 客户端掩码帧解码 + 超 1 MiB 帧拒绝）；
     - `MutualPskHandshakeSucceedsAndRejectsTamperedMacOrPreAuthData`（正常完成 3 步握手进入加密会话；篡改 `client_mac` 断开；握手完成前直接发业务帧立刻断开）；
     - `LoopbackEncryptedPingPongAndDisconnect`（真实本机回环 socket 升级 `/ws/assistant`、完成握手与加密业务帧往返、优雅关闭）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 RFC 6455 编解码、无墙钟 PSK 握手与 `AssistantWsHub`**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现 RFC 6455 编解码、无墙钟 PSK 握手与 `AssistantWsHub`**
   - Socket 生命周期严格复用既有 RAII 包装（确保 `scripts/check-raii-violations.py` 保持 0 违规）；握手响应同时附带权威 `server_utc_ms` 与 `protocol_version: 1`。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 跑通 `test_assistant_ws` + `scripts/check-raii-violations.py` + `scripts/check-layer-deps.py`；输出提交草案 `feat(service): 新增 RFC 6455 双向 WebSocket 与无墙钟 PSK 加密握手`。
+
+> **2026-12-17 完成记录（A1-3）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/WebSocketCodec.h` 无法打开」。**实现**：`WebSocketCodec.h/.cpp`（`computeAcceptKey` 走 BCrypt/OpenSSL SHA-1 + `base64Encode`；`encodeFrame(opcode,payload,mask)` 掩码随机 4 字节、126/127 扩展长度；`tryDecodeFrame(buffer,frameOut,consumedOut)` 拒绝 RSV 置位、未知 opcode、非最小长度编码、控制帧分片或负载 >125、超 `1 MiB` 单帧硬上限，未收齐返回 `NeedMore`）；`AssistantWsHandshake.h/.cpp`（`parseUpgradeQuery` 解析 `node_id` 与 32 位十六进制 `client_nonce`；`serverRespond` 输出 `handshake_challenge` JSON，含 `protocol_version:1`、`server_nonce`、`server_mac` 与权威 `server_utc_ms`；`serverVerifyClientMac` 恒定时间校验；MAC 输入为 `"srv|"+server_id+"|"+client_id+"|"+client_nonce_16B+"|"+server_nonce_16B` 与 `"cli|"+client_id+"|"+server_id+"|"+server_nonce_16B+"|"+client_nonce_16B`，零墙钟）；`AssistantWsHub.h/.cpp`（`handleUpgrade(socketFd,req)` 写 101 后发挑战、仅接受带掩码 Text `handshake_auth`、校验失败发 Close 1008 断开、握手前任何非认证帧发 Close 1002 断开、成功后回 `handshake_ok` 并进入会话循环：客户端帧必须掩码、Close 回显、Ping→Pong、支持分片聚合、业务帧为 WS 二进制帧 `be64(seq) || ciphertext||tag(16)` 经 `AssistantAeadSession::decryptFrame`，解密/序号非法立刻 Close 1008 断开，回调 `MessageHandler`；`sendEncryptedToNode`/`broadcastEncrypted`/`getNodeConnectionSnapshots`/`setPairKeys`/`setUtcClockForTesting`；会话方向 `c2s`/`s2c`，`pairId = server_id + "-" + client_id`，nonce 前缀 `00000001`/`00000002`）；`HttpFacesServer.h/.cpp` 新增 `WsAssistantSessionHandler` 与 `setWsAssistantSessionHandler`，`/ws/assistant` 优先由会话处理器接管 socket（未安装时保持 A1-1 的响应处理器与 503 回退）；`windows.cmake`/`linux.cmake` 源清单加入三个新实现文件。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantWs.*"` **4/4 通过**（含卡外补充用例 `LoopbackHandshakeThenGracefulClose`）；回归过滤 `HttpFacesAuth.*:HttpFacesHost.*:ScopedTokenRegistry.*:AssistantCrypto.*:AssistantWs.*` **41/41 通过**，同次运行自定义 bool 套件 **157/157 通过**（既有 flake 本次未复现）；`win_local_service` 目标构建通过；WSL GCC 13.3 + OpenSSL 3.0.13 手工编译同一 `test_assistant_ws.cpp`（链接系统 OpenCV）**4/4 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**说明**：WSL 的 `ninja linux_local_service` 因 CMake 重配触发 OpenCV 整树重编，进行到 548/662（含新文件编译通过）后由本会话手动中断，Linux 运行验证改用手工 g++ 编译链接完成。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -209,16 +215,18 @@ flowchart TD
   - `struct LockPolicyConfig { std::vector<std::string> authorizedUserIds; std::vector<std::string> publicLockCardTypes; std::vector<std::string> mirrorWhitelistPackages; int autoLockIdleSec; double faceLockThreshold; };`
   - `class AssistantStore`：`upsertLocalTodo(...)`、`mergeRemoteTodo(remote, baseRev, conflictCopyOut)`（固定节点序 `laptop > node_a > node_b`，冲突克隆带 `[冲突副本] ` 前缀新条目）、`upsertCard(...)`、`listCards(includePrivate)`、`setRegularPin(env)`、`setEmergencyPin(env)`、`getPolicy()`、`setPolicy(...)`、`saveAtomic()` / `load()`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `MergeFastForwardUpdatesWithoutConflictCopy`
   - `ConcurrentConflictFollowsDeterministicNodeOrderAndCreatesConflictCopy`（`node_a` 与 `node_b` 同 `baseRev=3` 改同一 `todo_id`，`node_a` 胜出留原 ID 且 `docRev=5`，`node_b` 内容落入 `[冲突副本] ` 新条目；`laptop` vs `node_a` 时 `laptop` 胜出）
   - `UnknownCardTypePreservedAcrossAtomicReload`
   - `PinEnvelopesPersistWithoutPlaintextAndRejectVersionDowngrade`
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 `AssistantStore`**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现 `AssistantStore`**
   - 原子写盘沿用“写 `.tmp` → flush → rename 替换”模式；锁屏默认 `publicLockCardTypes = {"weather", "holiday", "almanac"}`，`mirrorWhitelistPackages = {"ph.spacedesk.beta"}`（可配），`autoLockIdleSec = 300`。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(service): 新增待办逻辑版本冲突副本合并引擎与助手持久化存储`。
+
+> **2026-12-17 完成记录（A2-1）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/AssistantStore.h` 无法打开」。**实现**：新增 `AssistantStore.h/.cpp`——`TodoItem`/`FeedCardEnvelope`/`LockPolicyConfig` 与 `AssistantStore`（`upsertLocalTodo` 本地编辑 docRev 单调加一、空 todoId 生成 UUID；`mergeRemoteTodo(remote, baseRev, conflictCopyOut)`：未知 todoId 直接插入、`baseRev == local.docRev && remote.docRev > local.docRev` 无冲突快进、陈旧/base 快照不覆盖、并行分叉按固定节点序 `laptop > node_a > node_b` 选胜方且 `docRev = max + 1`、败方克隆为新 UUID 带 `[冲突副本] ` 前缀且 `isConflictCopy=true`；`upsertCard`/`listCards(includePrivate)` 原样保留未知 card_type，未知可见性按私有处理；`setRegularPin`/`setEmergencyPin` 校验 KDF 与 210,000 轮硬底线并拒绝版本降级且不落明文 PIN，`getRegularPin`/`getEmergencyPin`；`getPolicy`/`setPolicy` 默认公开卡片类型 `{"weather","holiday","almanac"}`、投屏白名单 `{"ph.spacedesk.beta"}`、`autoLockIdleSec=300`；`saveAtomic`/`load` 以 `JsonLite` 序列化为单一带版本号 JSON，写 `.tmp` → flush → `restrictFileOwnerOnly` → `replaceFileWriteThrough` 原子替换）。`windows.cmake`（`win_local_service` 与 `win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 加入 `AssistantStore.cpp`。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantStore.*"` **4/4 通过**（含自定义 bool 套件 157/157）；`win_local_service` 构建通过；WSL GCC 13.3 + OpenSSL 3.0.13 手工编译同一测试 **4/4 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -235,13 +243,15 @@ flowchart TD
   - `class WeatherFetcher`：构造注入可替换 `HttpGetFn`、`fetchOnce(lat, lon, cityLabel, cardOut, errOut)`、`monotonicAgeSec()`（网络失败保留最近缓存并正确累计单调老化秒数）
   - `class HolidayTableLoader`：`loadFromFile(path, errOut)`、`evaluateDate(int year, int month, int day)`（返回 `dayTag: workday|holiday|adjusted_workday`、`nextHolidayName`、`daysUntilNext`、`tableExpired: bool`）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `WeatherFetcherParsesOpenMeteoAndRetainsStaleCacheOnFailure`（使用 mock JSON 响应，验证零联网测试确定性通过，且二次失败后保留旧缓存并单调递增老化秒数）
   - `HolidayTableEvaluatesAdjustedWorkdayAndFlagsExpiredYear`（覆盖法定节假日、调休补班日、倒计时天数，以及跨入未配置年份时 `tableExpired == true` 不盲猜调休）
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现天气适配器与节假日表加载器**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现天气适配器与节假日表加载器**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(service): 新增 Open-Meteo 天气抓取适配器与年度节假日调休加载器`。
+
+> **2026-12-17 完成记录（A2-2）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/WeatherFetcher.h` 无法打开」。**实现**：新增 `WeatherFetcher.h/.cpp`——默认 `HttpGetFn` 走 WinHTTP（Windows `WinHttpHandleGuard` RAII）/ libcurl（Linux `CurlEasyGuard` RAII）10 秒超时、1 MiB 响应上限、仅 2xx 成功；`buildForecastUrl` 生成 Open-Meteo `current` + `hourly=precipitation_probability` 查询；`fetchOnce(lat, lon, cityLabel, cardOut, errOut)` 解析 `current.temperature_2m` 等字段（`precipitation_probability` 缺省回退 `hourly[0]`），天气码映射中文描述，生成 `FeedCardEnvelope`（`cardId=weather:<city>`、`cardType=weather`、`source=builtin.weather`、`visibility=public_lockscreen`、`priority=50`、`ttlSec=900`、`docRev` 每次成功递增、`issuedUtcMs` 为显示数据、`payloadJson` 为结构化 JSON）；失败保留最近成功缓存，`monotonicAgeSec()` 基于 `std::chrono::steady_clock` 单调累计（无缓存返回 -1，可用 `setMonotonicClockForTesting` 注入），另提供 `getCachedCard`。新增 `HolidayTableLoader.h/.cpp`——`loadFromFile(path, errOut)` 解析版本 1 JSON（`years."YYYY".holidays[{name,start,end}]` 与 `adjusted_workdays[{date,name}]`，严格校验日期与年份归属）；`evaluateDate(year,month,day)` 纯公历天数运算（`daysFromCivil`，零墙钟/时区）：调休补班优先 → 节假日区间 → 普通工作日，返回 `dayTag`、`dayName`、`nextHolidayName`、`daysUntilNext`（全表中年份 ≥ 当日且起始日 ≥ 当日的最近节假日），未配置年份返回 `tableExpired=true` 且 `nextHolidayName` 空、`daysUntilNext=-1`；另提供 `hasYear`/`coveredYears`。`config/holidays_sample.json` 新增 2026 年度样例表（含节假日与调休补班，标注为样例需按年核对）。`windows.cmake`（`win_local_service`、`win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 加入两个实现文件。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantFeeds.*"` **2/2 通过**（含 `RK_TEST_SOURCE_ROOT` 下样例表加载断言；同次自定义 bool 套件 157/157）；`win_local_service` 构建通过；WSL GCC 13.3 + libcurl 手工编译同一测试 **2/2 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -260,15 +270,17 @@ flowchart TD
   - L1 (`AuthScope::L1Write`): `POST /api/v1/assistant/cards`（必填 `source`、默认强制 `visibility="private_unlocked"`、写审计日志与配额检查）、`POST/PATCH/DELETE /api/v1/assistant/todos`、`POST /api/v1/assistant/nodes/{id}/lock`（单向远程上锁）
   - L2 绝对禁止：零暴露远程解锁、PIN 明文/摘要读取、模板导出或 PSK 读取端点
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `L0TokenReadsLocalVisionFrameWithRateLimitAndForbiddenOnWriteOrAdmin`
   - `L1TokenWritesCardWithAuditAndDefaultPrivateVisibilityAndRemoteLockOnly`
   - `L2SensitiveUnlockAndSecretRoutesDoNotExist`（请求 `/api/v1/assistant/nodes/node_a/unlock`、`/api/v1/assistant/pin/export`、`/api/v1/assistant/psk` 恒返 `404`/`403`）
   - `OpenApiMirrorSemanticPinsRemainGreen`（`/api/v1/faces` 语义钉住不变）
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 `AssistantHttpHandlers` 并同步 `docs/windows-web-spa/openapi.yaml`**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现 `AssistantHttpHandlers` 并同步 `docs/windows-web-spa/openapi.yaml`**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 跑通服务单测 + `node --test tests/scripts/openapi-mirror.test.js`；输出提交草案 `feat(service,api): 新增助手 REST API 与大模型 L0/L1/L2 能力开放契约`。
+
+> **2026-12-17 完成记录（A2-3）**：**RED 实测**：Windows VS2022 `win_unit_tests` 编译报 C1083「`vf_service/AssistantHttpHandlers.h` 无法打开」。**实现**：新增 `AssistantHttpHandlers.h/.cpp`（`AssistantFrameRateLimiter` 基于 `steady_clock` 默认 1 秒间隔；Admin：`GET/POST/DELETE /api/v1/assistant/tokens`（签发明文仅返回一次、列表不含明文/摘要、吊销即刻生效并落盘）、`PUT /api/v1/assistant/pin`（210,000 轮 `derivePinEnvelope` 常规信封、版本降级 409、响应与审计不含 PIN 明文、向在线节点广播 `pin_update` 信封）、`GET/PUT /api/v1/assistant/policy`（默认值与校验、向节点广播 `policy_update`）、`GET /api/v1/assistant/nodes`（WS 枢纽连接快照）；L0：`GET /api/v1/vision/frame`（复用 `EncodedPreviewCache` JPEG + `X-Assistant-Frame-Source/Seq/Width/Height/Timestamp100ns` 元数据，超频 429 `rate_limited`，headless 503）、`GET /api/v1/vision/events`（检测框/置信度/接收态，不含 `personId`，附三节点健康度）、`GET /api/v1/assistant/feed`（公开卡片 + 天气缓存合并）、`GET /api/v1/assistant/todos`（默认过滤墓碑）；L1：`POST /api/v1/assistant/cards`（必填 `source`、默认强制 `private_unlocked`、`public_lockscreen` 需 `card_type` 在策略白名单、权限/大小/配额检查 `413`/`429`）、`POST/PATCH/DELETE /api/v1/assistant/todos`（逻辑版本号递增与墓碑）、`POST /api/v1/assistant/nodes/{id}/lock`（经 `AssistantWsHub::sendEncryptedToNode` 下发 `lock_command`，离线 404 `node_not_connected`）；全部 L1 操作写 `EventLogger` 审计记录（`source` / `action` / `result`）；L2 远程解锁、PIN 导出、PSK 读取等路由不注册）。`JsonEndpointHandlers.cpp` 调用 `registerAssistantHttpEndpoints(reg)` 并同步内嵌 OpenAPI（16 个新操作）；`docs/windows-web-spa/openapi.yaml` 同步新增同名 `METHOD path` 与 summary；`HttpFacesServer.h/.cpp` 新增 `setAssistantStore` / `setAssistantWsHub` / `setAssistantWeatherFetcher` 与内部 `AssistantFrameRateLimiter`，`handleApi` 填充 `EndpointContext` 助手依赖；`EndpointRegistry.h` 的 `EndpointContext` 新增上述可选指针字段；`windows.cmake`（`win_local_service` / `win_unit_tests` 源清单 + 测试文件）与 `linux.cmake` 加入 `AssistantHttpHandlers.cpp`。**GREEN 实测**：Windows VS2022 Release `win_unit_tests --gtest_filter="AssistantHttpApi.*"` **5/5 通过**（含卡外补充用例 `AdminManagesTokensPolicyPinAndNodes`；同次自定义 bool 套件 157/157）；`node --test tests/scripts/openapi-mirror.test.js` **4/4**、`security-policy-audit.test.js` 合计 **10/10**、`config-contract.test.js` **16/16**；`win_local_service` 构建通过；WSL GCC 13.3 + OpenSSL/libcurl + 系统 OpenCV 手工编译同一测试 **5/5 通过**；`python scripts/check-raii-violations.py` 与 `check-layer-deps.py` 均 0 违规；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 2**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）与 `src/service/include/vf_service/EndpointRegistry.h`（`EndpointContext` 增字段以向处理器传递 `AssistantStore` / `ScopedTokenRegistry` / `AssistantWsHub` / `WeatherFetcher` / `EventLogger` / `AssistantFrameRateLimiter`，无法在不改动该头的前提下注入依赖）。
 
 ---
 
@@ -287,17 +299,19 @@ flowchart TD
     - `provision_device_owner(runner, serial)`：先跑 `:5555` 前置检查，通过后再生成/执行 `dpm set-device-owner` 与无障碍白名单开通命令；
     - `emergency_unlock(runner, serial)`：写入 `/data/local/tmp/vf_assistant_escape` 逃生标记并拉起退出 Kiosk 广播。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_assistant_ops_scripts.py` 写入：
     - `test_pair_nodes_generates_distinct_psks_and_valid_emergency_pin_kdf`
     - `test_provision_fails_closed_when_adb_tcp_5555_disabled`
     - `test_emergency_unlock_writes_escape_marker_and_clears_lock`
     - `test_scripts_handle_chinese_output_under_ascii_locale`（强制 `PYTHONUTF8=0` / `LC_ALL=C` 验证中文标准流零编码异常）
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - `python3 -m unittest discover -s tests/scripts -p "test_assistant_ops*"`
-- [ ] **Step 3: 最小实现两份 Python 脚本并更新 `scripts/README.md`**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 3: 最小实现两份 Python 脚本并更新 `scripts/README.md`**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(scripts): 新增三节点配对与 ADB 5555 前置核验及逃生脚本`。
+
+> **2026-12-17 完成记录（A2-4）**：**RED 实测**：`python -m unittest discover -s tests/scripts -p "test_assistant_ops*"` 报 `ModuleNotFoundError: No module named 'assistant_pair_nodes'`。**实现**：新增 `scripts/assistant_pair_nodes.py`（仅标准库 `secrets`/`hashlib.pbkdf2_hmac`/`json`：一次性生成 `laptop-node_a`、`laptop-node_b`、`node_a-node_b` 三对 32 字节不同 PSK 与 16 字符约 80 bit 最终保底离线 PIN，生成 16 字节盐 + 210,000 轮 PBKDF2-HMAC-SHA256（32 字节）信封；输出 `laptop_assistant_pairing.json` 与 `node_a_import.json` / `node_b_import.json`，每个文件以 `O_CREAT|O_EXCL` 与 `0600` 权限落盘，默认拒绝覆盖已存在文件（需显式 `--force`）；明文保底 PIN 仅终端一次性展示并提示离线抄录，任何输出文件均不含明文 PIN）；新增 `scripts/assistant_adb_ops.py`（`verify_adb_tcp_5555(runner, serial, tcp_probe=None)` 要求 `getprop service.adb.tcp.port == 5555` 且 `:5555` TCP 可达，不满足抛 `AdbPrecheckError` fail-closed；`provision_device_owner` 先跑前置检查，通过后才执行 `dpm set-device-owner` 与无障碍白名单 `settings put secure enabled_accessibility_services` / `accessibility_enabled 1`；`emergency_unlock` 先写 `/data/local/tmp/vf_assistant_escape` 成功后再 `am broadcast` 退出 Kiosk 动作 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK`，写标记失败不广播；CLI 提供 `verify`/`provision`/`emergency-unlock` 子命令与 `--serial`/`--adb`；两脚本启动时 `configure_stdio()` 强制 UTF-8 输出，ASCII/`LC_ALL=C`/`PYTHONIOENCODING=ascii` 下中文标准流零异常）；`scripts/README.md` 登记两份脚本职责与「产出物禁止入 Git」约束。**GREEN 实测**：`python -m unittest discover -s tests/scripts -p "test_assistant_ops*" -v` **4/4 通过**（Windows 本机；不访问真实设备，全部设备访问经 FakeRunner 替身）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 

@@ -74,6 +74,19 @@ std::vector<std::string> splitPath(const std::string& path) {
 
 enum class TemplateMatch { NoMatch, Match, InvalidParam };
 
+// A1-1（auth-model.md §9）：作用域授权矩阵。
+// Anonymous 端点恒放行；WsPskOnly 只由 WS 握手层处理（HTTP 路径一律不放行）；
+// Admin 放行全部；L0Read 仅放行 L0Read 端点；L1Write 仅放行 L1Write 端点。
+bool scopeAllows(AuthScope required, AuthScope caller) {
+    if (required == AuthScope::Anonymous) return true;
+    if (required == AuthScope::WsPskOnly) return false;
+    if (caller == AuthScope::Admin) return true;
+    if (caller == AuthScope::Anonymous) return false;
+    if (required == AuthScope::L0Read) return caller == AuthScope::L0Read;
+    if (required == AuthScope::L1Write) return caller == AuthScope::L1Write;
+    return false;
+}
+
 TemplateMatch matchTemplate(const std::string& pattern, const std::string& path, std::string& decoded) {
     const auto patternSegs = splitPath(pattern);
     const auto pathSegs = splitPath(path);
@@ -121,6 +134,9 @@ HttpFacesServer::HttpResponse EndpointRegistry::dispatch(const HttpFacesServer::
         if (req.path == r.path) {
             pathMatched = true;
             if (r.method[0] != '*' && req.method != r.method) continue;
+            if (!scopeAllows(r.requiredScope, ctx.callerScope)) {
+                return ResponseFactory::err(403, "forbidden", "权限不足");
+            }
             ctx.pathParam.clear();
             return r.handler(req, ctx);
         }
@@ -133,6 +149,9 @@ HttpFacesServer::HttpResponse EndpointRegistry::dispatch(const HttpFacesServer::
         if (match == TemplateMatch::NoMatch) continue;
         pathMatched = true;
         if (r.method[0] != '*' && req.method != r.method) continue;
+        if (!scopeAllows(r.requiredScope, ctx.callerScope)) {
+            return ResponseFactory::err(403, "forbidden", "权限不足");
+        }
         if (match == TemplateMatch::InvalidParam) {
             return ResponseFactory::err(400, "invalid_person_id", "人员 ID 非法");
         }
@@ -160,7 +179,7 @@ HttpFacesServer::HttpResponse ok(const std::string& jsonBody) {
 HttpFacesServer::HttpResponse err(int code, const std::string& msg, const std::string& details) {
     HttpFacesServer::HttpResponse resp;
     resp.status = code;
-    resp.reason = (code == 404 ? "Not Found" : code == 405 ? "Method Not Allowed" : "Error");
+    resp.reason = (code == 404 ? "Not Found" : code == 405 ? "Method Not Allowed" : code == 403 ? "Forbidden" : "Error");
     resp.contentType = "application/json; charset=utf-8";
     resp.body = "{\"error\":\"" + msg + "\",\"details\":\"" + details + "\"}";
     resp.close = true;

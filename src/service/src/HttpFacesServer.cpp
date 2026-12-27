@@ -4,6 +4,7 @@
 
 #include "vf_service/EndpointRegistry.h"
 
+#include "vf_service/AssistantHttpHandlers.h"
 #include "vf_service/EventLogger.h"
 #include "vf_service/FramePipeline.h"
 #include "vf_service/JsonLite.h"
@@ -285,7 +286,8 @@ static std::string guessContentType(const std::string& path) {
 
 HttpFacesServer::HttpFacesServer()
     : streamRunner_(running_, stream::makeFrameProvider(&pipe_))
-    , registry_(std::make_unique<EndpointRegistry>()) {
+    , registry_(std::make_unique<EndpointRegistry>())
+    , frameRateLimiter_(std::make_unique<AssistantFrameRateLimiter>()) {
     handlers::registerAllHttpApi(*registry_);
 }
 
@@ -734,16 +736,23 @@ HttpFacesServer::HttpResponse HttpFacesServer::jsonErr(int httpStatus, const std
 
 // ──── 路由调度 ───────────────────────────────────────────────
 
-HttpFacesServer::HttpResponse HttpFacesServer::handleRequest(const HttpRequest& req) {
-    if (startsWith(req.path, "/api") || req.path == "/openapi.json") return handleApi(req);
+HttpFacesServer::HttpResponse HttpFacesServer::handleRequest(const HttpRequest& req, AuthScope callerScope) {
+    if (startsWith(req.path, "/api") || req.path == "/openapi.json") return handleApi(req, callerScope);
     return handleStaticOrFallback(req);
 }
 
-HttpFacesServer::HttpResponse HttpFacesServer::handleApi(const HttpRequest& req) {
+HttpFacesServer::HttpResponse HttpFacesServer::handleApi(const HttpRequest& req, AuthScope callerScope) {
     EndpointContext ctx;
     ctx.pipe = pipe_;
     ctx.settings = settings_;
     ctx.port = port_;
+    ctx.callerScope = callerScope;
+    ctx.assistantStore = assistantStore_;
+    ctx.scopedTokens = scopedTokens_;
+    ctx.wsHub = wsHub_;
+    ctx.weatherFetcher = weatherFetcher_;
+    ctx.events = events_;
+    ctx.frameRateLimiter = frameRateLimiter_.get();
     return registry_->dispatch(req, ctx);
 }
 
@@ -798,6 +807,8 @@ HttpFacesServer::HttpResponse HttpFacesServer::handleStaticOrFallback(const Http
 bool HttpFacesServer::isAnonymousPath(const std::string& path) const {
     // 规范别名也属于管理 API；它不带 /api 前缀，不能落入静态文件匿名白名单。
     if (path == "/openapi.json") return false;
+    // A1-1：/ws/assistant 由 authorizeRequest 的 WsPskOnly 分支单独放行，不属静态匿名白名单。
+    if (path == "/ws/assistant") return false;
     // 非 /api 前缀 = 静态文件托管（写操作已被 handleStaticOrFallback 以 405 拒绝）→ 匿名。
     if (path.rfind("/api", 0) != 0) return true;
     // /api 下仅只读状态端点匿名（健康检查 + 加速状态，无敏感动作/凭据）。
@@ -805,8 +816,27 @@ bool HttpFacesServer::isAnonymousPath(const std::string& path) const {
 }
 
 bool HttpFacesServer::requestAuthorized(const HttpRequest& req) const {
-    // 未启用认证（未配置 token）= 兼容模式：全匿名放行（规格 §3.3 残余风险）。
-    if (authToken_.empty()) return true;
+    AuthScope scope = AuthScope::Anonymous;
+    std::string label;
+    return authorizeRequest(req, scope, label);
+}
+
+bool HttpFacesServer::authorizeRequest(const HttpRequest& req, AuthScope& matchedScope,
+                                       std::string& matchedLabel) const {
+    matchedScope = AuthScope::Anonymous;
+    matchedLabel.clear();
+    // A1-1（auth-model.md §9.3）：/ws/assistant 豁免外层 HTTP 全局 Admin Bearer Token，
+    // 升级请求直接交由 WS 握手处理器（双向 PSK 认证在该层强制）。
+    if (req.path == "/ws/assistant") {
+        matchedScope = AuthScope::WsPskOnly;
+        return true;
+    }
+    // 未启用认证（未配置 token）= 兼容模式：全匿名放行（规格 §3.3 残余风险），
+    // 并以 Admin 作用域放行以保持既有端点行为。
+    if (authToken_.empty()) {
+        matchedScope = AuthScope::Admin;
+        return true;
+    }
     // 匿名白名单：静态文件 + 只读状态端点。
     if (isAnonymousPath(req.path)) return true;
 
@@ -829,7 +859,22 @@ bool HttpFacesServer::requestAuthorized(const HttpRequest& req) const {
     if (token.empty()) return false;
 
     // 恒定时间比较：防时序侧信道（规格 §4）。
-    return constantTimeEquals(token, authToken_);
+    if (constantTimeEquals(token, authToken_)) {
+        matchedScope = AuthScope::Admin;
+        return true;
+    }
+    // A1-1：L0/L1 作用域 Token 注册表（Admin 凭据未命中时才查询，绝不降级 Admin）。
+    if (scopedTokens_ != nullptr) {
+        AuthScope scope = AuthScope::Anonymous;
+        std::string label;
+        if (scopedTokens_->authenticate(token, scope, label) &&
+            (scope == AuthScope::L0Read || scope == AuthScope::L1Write)) {
+            matchedScope = scope;
+            matchedLabel = label;
+            return true;
+        }
+    }
+    return false;
 }
 
 HttpFacesServer::HttpResponse HttpFacesServer::unauthorizedResponse() {
@@ -901,7 +946,10 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
     // S-SEC-B09-001：认证授权。在流旁路与 handleRequest 分发之前统一收口校验，
     // 同时覆盖 EndpointRegistry 路由与 StreamSessionRunner 旁路两类请求，
     // 避免"注册表已锁但流漏放行"（规格 §4）。未通过 → 401，不执行任何 handler。
-    if (!requestAuthorized(req)) {
+    // A1-1：同时解析调用方作用域（Admin / L0Read / L1Write / Anonymous / WsPskOnly）。
+    AuthScope callerScope = AuthScope::Admin;
+    std::string matchedLabel;
+    if (!authorizeRequest(req, callerScope, matchedLabel)) {
         (void)writeResponse(sock, unauthorizedResponse());
         return;
     }
@@ -921,6 +969,21 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
         return;
     }
 
+    // A1-1（auth-model.md §9.3）：/ws/assistant 走 WS 握手层（已豁免外层 Admin Bearer）；
+    // 未安装 WS 引擎处理器时返回 503，不落回静态文件或匿名 API。
+    if (req.path == "/ws/assistant") {
+        // A1-3：已安装 WS 枢纽时由会话处理器接管 socket（101 升级与后续帧读写均在其中完成）。
+        if (wsAssistantSessionHandler_) {
+            wsAssistantSessionHandler_(sock, req);
+            return;
+        }
+        const HttpResponse resp = wsAssistantHandler_
+                                      ? wsAssistantHandler_(req)
+                                      : jsonErr(503, "ws_assistant_unavailable", "WebSocket 助手端点未启用");
+        (void)writeResponse(sock, resp);
+        return;
+    }
+
     // 流式端点统一：StreamSessionRunner 接管 socket 生命周期
     if (stream::isStreamRequest(req.path, req.method)) {
         const StreamType st = (req.path == "/api/v1/preview.mjpeg")
@@ -930,7 +993,7 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
         return;
     }
 
-    const HttpResponse resp = handleRequest(req);
+    const HttpResponse resp = handleRequest(req, callerScope);
     (void)writeResponse(sock, resp);
 }
 

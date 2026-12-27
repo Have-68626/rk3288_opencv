@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-07
+as_of=2026-12-17
 -->
 
 # 辅助工具入口
@@ -20,6 +20,7 @@ as_of=2026-12-07
 | src/cpp/tools/ | 需CMake编译的独立工具源码，包括ncnn_calibration_images |
 | tests/fixtures/opencv/ | 不含媒体/身份数据的公共参数清单 |
 | tests/scripts/ | 行为回归、命令替身和契约检查；原始运行日志不放此处 |
+| scripts根（助手运维） | assistant_pair_nodes.py：一次性生成三对 32 字节 PSK 与 210,000 轮 PBKDF2 保底离线 PIN 信封，产出笔记本 0600 配置与机 A/B 导入包（产出物含密钥，禁止入 Git；明文保底 PIN 仅终端一次性展示）。assistant_adb_ops.py：verify 核验 `service.adb.tcp.port == 5555` 且目标 `:5555` 可达（fail-closed）；provision 通过前置核验后执行 `dpm set-device-owner` 与无障碍白名单开通；emergency-unlock 写入 `/data/local/tmp/vf_assistant_escape` 并广播退出 Kiosk。仅依赖 Python 标准库，回归见 `tests/scripts/test_assistant_ops_scripts.py` |
 
 ## Windows批处理约定
 

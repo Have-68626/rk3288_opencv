@@ -629,6 +629,126 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/assistant/tokens:
+    get:
+      summary: 列出 L0/L1 作用域 Token（不含明文）
+      responses:
+        "200":
+          description: OK
+        "403":
+          description: Forbidden（作用域不足）
+    post:
+      summary: 签发 L0/L1 作用域 Token（明文仅返回一次）
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    delete:
+      summary: 吊销指定作用域 Token（即刻生效）
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/assistant/pin:
+    put:
+      summary: 设置常规离线 PIN 信封（PBKDF2 210000 轮）并推送在线节点
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/assistant/policy:
+    get:
+      summary: 获取锁屏策略与白名单配置
+      responses:
+        "200":
+          description: OK
+    put:
+      summary: 更新锁屏策略与白名单配置并推送在线节点
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/assistant/nodes:
+    get:
+      summary: 获取三节点连接健康度快照
+      responses:
+        "200":
+          description: OK
+
+  /api/v1/vision/frame:
+    get:
+      summary: L0 限频读取笔记本本机预览帧 JPEG 与元数据
+      responses:
+        "200":
+          description: image/jpeg
+        "429":
+          description: 触发 L0 帧限频（rate_limited）
+
+  /api/v1/vision/events:
+    get:
+      summary: L0 结构化视觉事件与三节点健康度（不含 personId）
+      responses:
+        "200":
+          description: OK
+
+  /api/v1/assistant/feed:
+    get:
+      summary: L0 读取公开信息流卡片
+      responses:
+        "200":
+          description: OK
+
+  /api/v1/assistant/todos:
+    get:
+      summary: L0 只读待办列表
+      responses:
+        "200":
+          description: OK
+    post:
+      summary: L1 新建待办（逻辑版本号）
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    patch:
+      summary: L1 修改待办（逻辑版本号递增）
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    delete:
+      summary: L1 逻辑删除待办（墓碑）
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/assistant/cards:
+    post:
+      summary: L1 推送通用信息流卡片（默认 private_unlocked）
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/assistant/nodes/{id}/lock:
+    post:
+      summary: L1 单向远程上锁指令（不提供远程解锁）
+      responses:
+        "200":
+          description: OK
+
 components:
   securitySchemes:
     # S-SEC-B09-001：Bearer token 认证已实现（规格见 docs/security/auth-model.md，冻结）。

@@ -31,6 +31,14 @@ bool aes256gcmEncrypt(const std::vector<std::uint8_t>& key32,
                       std::string& errOut,
                       std::string_view aad = {});
 
+// 显式 nonce 变体：供帧级确定性 nonce（会话前缀 || be64(seq)）使用；nonce 必须为 12 bytes。
+bool aes256gcmEncryptWithNonce(const std::vector<std::uint8_t>& key32,
+                               const std::vector<std::uint8_t>& nonce,
+                               const std::vector<std::uint8_t>& plain,
+                               AesGcmCiphertext& out,
+                               std::string& errOut,
+                               std::string_view aad = {});
+
 bool aes256gcmDecrypt(const std::vector<std::uint8_t>& key32,
                       const AesGcmCiphertext& in,
                       std::vector<std::uint8_t>& plainOut,
