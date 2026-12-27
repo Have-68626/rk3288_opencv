@@ -519,6 +519,54 @@ if(TARGET win_replay_export_cli)
     install(TARGETS win_replay_export_cli RUNTIME DESTINATION bin)
 endif()
 
+# ── 便携包专属组件（COMPONENT vf_portable）──
+# 供便携打包流程以 `cmake --install <build_dir> --config Release --component vf_portable
+# --prefix <staging>` 精准产出运行所需的最小闭环：可执行体 + 运行时 DLL + 只读资产，
+# 彻底绕开 OpenCV 经 add_subdirectory 带入的头文件/.lib/.cmake 开发产物。
+# ⚠️ 严禁在此引用仓库 models/ 目录（即使 RK_COPY_DEV_MODELS=ON）：模型权重不随便携包分发。
+if(TARGET win_local_service AND TARGET vf_service_guard)
+    install(TARGETS win_local_service vf_service_guard
+        RUNTIME DESTINATION . COMPONENT vf_portable)
+
+    # 运行时 DLL：win_local_service 链接的自编译 OpenCV 等共享库（CMake ≥ 3.21）。
+    # vf_service_guard 仅链接 Windows 系统 DLL 且 /MT 静态 CRT，当前不会产出额外 DLL；
+    # 仍一并声明以便未来新增第三方运行库时自动纳入。
+    install(FILES $<TARGET_RUNTIME_DLLS:win_local_service>
+        DESTINATION . COMPONENT vf_portable)
+    install(FILES $<TARGET_RUNTIME_DLLS:vf_service_guard>
+        DESTINATION . COMPONENT vf_portable)
+
+    # OpenCV 延迟加载插件（opencv_videoio_ffmpeg*.dll）：由 LoadLibrary 动态加载，
+    # 不出现在静态 PE 导入表，$<TARGET_RUNTIME_DLLS> 收集不到；构建期按 OPTIONAL
+    # 从目标输出目录匹配并安装到包根（不依赖具体构建布局/配置名）。
+    install(CODE "
+        file(GLOB _vf_portable_ffmpeg_dlls \"$<TARGET_FILE_DIR:win_local_service>/opencv_videoio_ffmpeg*.dll\")
+        foreach(_vf_portable_ffmpeg_dll IN LISTS _vf_portable_ffmpeg_dlls)
+            message(STATUS \"Installing: \${_vf_portable_ffmpeg_dll}\")
+            file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/.\" TYPE FILE FILES \"\${_vf_portable_ffmpeg_dll}\")
+        endforeach()
+        " COMPONENT vf_portable)
+
+    # 只读运行资产（与 win_local_service POST_BUILD 复制内容同源）。
+    install(DIRECTORY src/service/app/webroot/
+        DESTINATION webroot COMPONENT vf_portable)
+    install(FILES app/src/main/assets/lbpcascade_frontalface.xml
+        DESTINATION assets COMPONENT vf_portable)
+    install(FILES config/holidays_sample.json
+        DESTINATION config COMPONENT vf_portable)
+    install(FILES scripts/assistant_pair_nodes.py scripts/assistant_adb_ops.py
+        DESTINATION tools COMPONENT vf_portable)
+
+    # models/ 只写占位说明（空目录供用户自行导入权重），不引用仓库 models/。
+    # 与 Linux 侧一致：file(WRITE) 不自动叠加 DESTDIR，须显式拼接 $ENV{DESTDIR}。
+    install(CODE "
+        file(MAKE_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/models\")
+        file(WRITE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/models/README.txt\"
+            \"本目录用于放置用户自行导入的模型权重文件。\\n\"
+            \"便携包不分发任何模型权重，请按项目文档将模型复制到此目录。\\n\")
+        " COMPONENT vf_portable)
+endif()
+
 # profile 装配链供服务与同源单测复用；未启用 ncnn 时明确报告 build_disabled。
 set(RK_WINDOWS_PROFILE_SOURCES
     "src/service/src/ProfileWinRecognizer.cpp"
