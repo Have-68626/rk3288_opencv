@@ -784,6 +784,8 @@ HttpFacesServer::HttpResponse HttpFacesServer::handleApi(const HttpRequest& req,
     ctx.weatherFetcher = weatherFetcher_;
     ctx.events = events_;
     ctx.frameRateLimiter = frameRateLimiter_.get();
+    // Task W2-3：服务管理端点经该客户端转调 vf_service_guard（空/未配置 → 503）。
+    ctx.serviceGuardClient = serviceGuardClient_;
     return registry_->dispatch(req, ctx);
 }
 

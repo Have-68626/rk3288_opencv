@@ -81,18 +81,18 @@ flowchart TD
   - `class ServiceGuardCore`：`startEngine()`、`stopEngine(timeoutMs)`（触发具名退出事件，超时再 `TerminateProcess`）、`restartEngine()`、`snapshot()`（PID、端口、版本、运行时长、最近退出原因、健康状态）、`tailLogs(maxLines)`；
   - 异常退出按单调时钟 `1s → 2s → 5s → 10s → 30s` 退避重启；人工 `stopEngine` 后标志抑制自动重启；单实例命名互斥量防多开。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `tests/win/` 下新建 `test_service_guard.cpp` 写入核心用例：
     - `GuardPortableModeIsolatesTokenAndLogsUnderDataDir`（指定 `--data-dir` 并设伪造 `%LOCALAPPDATA%`，断言 token 与日志全在 `<dataDir>/guard/` 且伪造 `%LOCALAPPDATA%` 无任何新文件）；
     - `GuardBackoffScheduleMatchesSpec`（用假单调时钟验证 5 次异常退出依次返回 1s/2s/5s/10s/30s）；
     - `GuardManualStopSuppressesAutoRestartAndUsesNamedEvent`（桩子进程监听具名事件优雅退出后，断言退出码 0 且不自动重启）；
     - `GuardHardStopFallsBackToTerminateOnTimeout`（模拟忽略退出事件的桩子进程，超时后被终止并回收）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（Windows VS2022 Release）：`cmake --preset windows && cmake --build --preset windows --config Release --target win_unit_tests`
-- [ ] **Step 3: 最小实现 `ServiceGuardCore`、`vf_service_guard_main` 与具名停止事件监听（GREEN）**
+- [x] **Step 3: 最小实现 `ServiceGuardCore`、`vf_service_guard_main` 与具名停止事件监听（GREEN）**
   - 固定拉起同目录 `win_local_service.exe`（严禁 shell 拼接），创建 `CREATE_NEW_PROCESS_GROUP` 并挂入带 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object；
   - 重定向子进程 stdout/stderr 到受限滚动脱敏日志文件；全部 Win32 `HANDLE` 走 RAII 包装类。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target vf_service_guard win_local_service win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure && python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`
   - 输出提交草案：`feat(windows): 新增支持便携隔离与优雅停止的 vf_service_guard 守护进程`。
 
@@ -113,17 +113,17 @@ flowchart TD
   - 控制 API（全量常量时间校验 `X-VF-Guard-Token`；写操作另校验 `Host`/`Origin`/`Sec-Fetch-Site`）：`GET /api/guard/status`、`POST /api/guard/engine/start`、`POST /api/guard/engine/stop`、`POST /api/guard/engine/restart`、`GET /api/guard/logs?tail=N`；
   - `GET /` 内嵌极简管理页：仅接受进程内存短期会话 token（启动时通过控制台打印一次性回环会话链接 `?session=<short>` 换取同源会话），**绝不在 HTML/JS 中嵌入磁盘持久 `X-VF-Guard-Token`**；响应强制带 `Cache-Control: no-store`、`X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_service_guard.cpp` 补充：
     - `GuardHttpRejectsNonLoopbackBind`；
     - `GuardHttpRejectsMissingOrInvalidTokenAndCrossSiteWrites`（`401` / `403`）；
     - `GuardHttpEmbeddedPageNeverLeaksPersistentTokenAndSetsSecurityHeaders`（校验 `GET /` 响应体不含磁盘持久 token 且存在 3 项安全头）；
     - `GuardHttpControlLifecycleWithStubEngine`（验证 status/start/stop/restart/logs 全通）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（Windows VS2022 Release）：`ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
-- [ ] **Step 3: 最小实现 `ServiceGuardHttp` 并接入 `vf_service_guard_main`（GREEN）**
+- [x] **Step 3: 最小实现 `ServiceGuardHttp` 并接入 `vf_service_guard_main`（GREEN）**
   - 全部 socket 复用 RAII `SocketGuard`，日志输出前做敏感字段脱敏，限制 `tail` 上限（如 `1000` 行）。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target vf_service_guard win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure && python3 scripts/check-raii-violations.py`
   - 输出提交草案：`feat(windows): 为 vf_service_guard 新增回环控制 API 与安全内嵌管理页`。
 
@@ -145,18 +145,18 @@ flowchart TD
   - Admin 作用域路由（L0/L1 返回 `403`）：`GET /api/v1/service/status`、`POST /api/v1/service/start`、`POST /api/v1/service/stop`、`POST /api/v1/service/restart`；
   - Windows 连接守护失败或未配置，以及 **Linux 全部平台**均返回 `503` 错误码 `service_guard_unavailable`（绝不崩或挂起）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `tests/win/test_http_faces_server.cpp`：
     - `ServiceManageEndpointsRequireAdminScope`（L0/L1 请求 4 个端点全 `403`）；
     - `ServiceManageReturns503WhenGuardUnavailable`（空客户端或不可达端口返回 `503` `service_guard_unavailable`）；
     - `ServiceManageForwardsWithGuardTokenOnWindows`（指向回环桩 HTTP 校验携带 `X-VF-Guard-Token`）。
   - `tests/scripts/linux_service_smoke.py`：断言带 Admin Token 请求 `GET /api/v1/service/status` 返回 `503` 且错误码为 `service_guard_unavailable`。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（WSL 净化 PATH / Windows VS2022）：观察新用例 FAIL（404）。
-- [ ] **Step 3: 实现 `ServiceGuardClient`、`ServiceManageHandlers` 并双端接线 + 同步 OpenAPI（GREEN）**
+- [x] **Step 3: 实现 `ServiceGuardClient`、`ServiceManageHandlers` 并双端接线 + 同步 OpenAPI（GREEN）**
   - 两个新 `.cpp` 同步加入 `cmake/windows.cmake` 与 `cmake/linux.cmake`（Linux 侧 `ServiceGuardClient` 仅提供空桩/不可用返回，不链接 Win32 API）；
   - 更新 `docs/windows-web-spa/openapi.yaml` 登记 4 个端点与 `503 service_guard_unavailable` 响应，更新 `docs/windows-web-spa/feature_parity.md` 服务启停行。
-- [ ] **Step 4: 验证全绿与提交草案（PASS）**
+- [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target win_local_service vf_service_guard win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
   - Run（WSL，净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target linux_local_service && ctest --preset linux -R "linux_service_smoke" --output-on-failure`
   - Run: `node --test tests/scripts/openapi-mirror.test.js tests/scripts/config-contract.test.js && python3 scripts/check-raii-violations.py && python3 scripts/check-layer-deps.py`
@@ -179,14 +179,14 @@ flowchart TD
   - 展示守护/引擎状态（PID、端口、版本、运行时长、最近退出原因、健康状态）；
   - 提供启动、重启（二次确认）、停止（二次确认）按钮，含 `busy` 防连点与 `503 service_guard_unavailable` 清晰提示（指引使用 Windows 守护或查看 Linux 部署文档）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `ServicePage.test.tsx` 写入断言：渲染状态字段、`stop`/`restart` 未点二次确认绝不发 POST、确认后仅发 1 次带正确 `Authorization` 头的请求、`503 service_guard_unavailable` 显示可读错误与禁用态；
   - 在 `service.cy.ts` 覆盖侧栏进入 `#/service`、状态展示、二次确认停止与 503 降级场景。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - Run（**Windows PowerShell**）：`pnpm -C web test`
-- [ ] **Step 3: 实现 `ServiceApi`、`ServicePage` 并接入路由/侧栏/i18n（GREEN）**
+- [x] **Step 3: 实现 `ServiceApi`、`ServicePage` 并接入路由/侧栏/i18n（GREEN）**
   - 在 `web/src/App.tsx` 以 `lazy(...)` 注册 `/service` 路由；在 `web/src/app/ui/MainLayout.tsx` 新增 `service` 菜单项与 `CloudServerOutlined` 图标；中英双语补全 `nav.service` 与 `service.*` 词条。
-- [ ] **Step 4: 验证全绿、构建 `webroot` 与提交草案（PASS）**
+- [x] **Step 4: 验证全绿、构建 `webroot` 与提交草案（PASS）**
   - Run（**Windows PowerShell `pnpm 10.33.0`**）：`pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（确认首屏 eager `<= 700 KB`）
   - Run（**Windows PowerShell**）：Cypress 定向跑 `service.cy.ts`（记录真实结果）
   - 输出提交草案：`feat(web): 新增懒加载服务管理页 #/service 与 E2E 测试`。
@@ -195,8 +195,8 @@ flowchart TD
 
 ## 5. Wave 2 交付自检 Checklist
 
-- [ ] `Task W2-1` 至 `W2-4` 全部完成，零触碰 `CLAUDE.md` 与 `cmake/linux.cmake` 守护目标；
-- [ ] Windows 真实 `vf_service_guard.exe` + `win_local_service.exe` 冒烟验证 `--portable` 下零写入 `%LOCALAPPDATA%`、`GET /` 不泄露持久 token 且含 3 项安全头、具名退出事件优雅停止有效；
-- [ ] WSL `linux_local_service` 编译与 `linux_service_smoke` 通过（`/api/v1/service/status` 返回 `503 service_guard_unavailable`）；
-- [ ] `python3 scripts/check-raii-violations.py`（0 违规）、OpenAPI 镜像单测、Windows PowerShell `pnpm` 四件套 + Cypress `#/service` 全绿；
-- [ ] 可正式交接至 [Wave 3 UI 重做](2026-12-21-audit-remediation-wave3-plan.md) 与后续 [绿色便携包计划](2026-12-06-portable-bundle-plan.md)。
+- [x] `Task W2-1` 至 `W2-4` 全部完成，零触碰 `CLAUDE.md` 与 `cmake/linux.cmake` 守护目标；
+- [x] Windows 真实 `vf_service_guard.exe` + `win_local_service.exe` 冒烟验证 `--portable` 下零写入 `%LOCALAPPDATA%`、`GET /` 不泄露持久 token 且含 3 项安全头、具名退出事件优雅停止有效；
+- [x] WSL `linux_local_service` 编译与 `linux_service_smoke` 通过（`/api/v1/service/status` 返回 `503 service_guard_unavailable`）；
+- [x] `python3 scripts/check-raii-violations.py`（0 违规）、OpenAPI 镜像单测、Windows PowerShell `pnpm` 四件套 + Cypress `#/service` 全绿；
+- [x] 可正式交接至 [Wave 3 UI 重做](2026-12-21-audit-remediation-wave3-plan.md) 与后续 [绿色便携包计划](2026-12-06-portable-bundle-plan.md)。

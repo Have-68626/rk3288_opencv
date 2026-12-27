@@ -749,6 +749,67 @@ paths:
         "200":
           description: OK
 
+  /api/v1/service/status:
+    get:
+      summary: 获取引擎守护服务状态
+      description: |
+        Admin 作用域端点（L0/L1 作用域 Token 访问返回 403 forbidden）。
+        Windows 经 `ServiceGuardClient` 调用 `vf_service_guard` 回环控制 API（`GET /api/guard/status`），
+        成功响应 `data` 为守护 status 对象去掉顶层 `ok` 后的字段：`pid`、`port`、`version`、
+        `uptime_ms`、`last_exit_reason`、`health`、`restart_count`、`next_restart_delay_ms`、`bound_port`。
+        守护未配置、不可达/超时、响应非法，或运行在 Linux 等非 Windows 平台时返回 503
+        `service_guard_unavailable`。
+      responses:
+        "200":
+          description: OK
+        "503":
+          description: 守护服务不可用（service_guard_unavailable）：未配置、守护不可达/超时，或当前平台（如 Linux）不支持守护进程
+
+  /api/v1/service/start:
+    post:
+      summary: 请求守护服务启动引擎
+      description: |
+        Admin 作用域端点（L0/L1 作用域 Token 访问返回 403 forbidden）。
+        Windows 经 `ServiceGuardClient` 调用 `vf_service_guard` 回环控制 API（`POST /api/guard/engine/start`）；
+        成功时 `data` 为守护返回快照去掉顶层 `ok` 后的对象（与 status 字段同构）。
+        守护未配置、不可达/超时、响应非法，或运行在 Linux 等非 Windows 平台时返回 503
+        `service_guard_unavailable`。
+      responses:
+        "200":
+          description: OK
+        "503":
+          description: 守护服务不可用（service_guard_unavailable）：未配置、守护不可达/超时，或当前平台（如 Linux）不支持守护进程
+
+  /api/v1/service/stop:
+    post:
+      summary: 请求守护服务停止引擎
+      description: |
+        Admin 作用域端点（L0/L1 作用域 Token 访问返回 403 forbidden）。
+        Windows 经 `ServiceGuardClient` 调用 `vf_service_guard` 回环控制 API（`POST /api/guard/engine/stop`）；
+        成功时 `data` 为守护返回快照去掉顶层 `ok` 后的对象（与 status 字段同构）。
+        守护未配置、不可达/超时、响应非法，或运行在 Linux 等非 Windows 平台时返回 503
+        `service_guard_unavailable`。
+      responses:
+        "200":
+          description: OK
+        "503":
+          description: 守护服务不可用（service_guard_unavailable）：未配置、守护不可达/超时，或当前平台（如 Linux）不支持守护进程
+
+  /api/v1/service/restart:
+    post:
+      summary: 请求守护服务重启引擎
+      description: |
+        Admin 作用域端点（L0/L1 作用域 Token 访问返回 403 forbidden）。
+        Windows 经 `ServiceGuardClient` 调用 `vf_service_guard` 回环控制 API（`POST /api/guard/engine/restart`）；
+        成功时 `data` 为守护返回快照去掉顶层 `ok` 后的对象（与 status 字段同构）。
+        守护未配置、不可达/超时、响应非法，或运行在 Linux 等非 Windows 平台时返回 503
+        `service_guard_unavailable`。
+      responses:
+        "200":
+          description: OK
+        "503":
+          description: 守护服务不可用（service_guard_unavailable）：未配置、守护不可达/超时，或当前平台（如 Linux）不支持守护进程
+
 components:
   securitySchemes:
     # S-SEC-B09-001：Bearer token 认证已实现（规格见 docs/security/auth-model.md，冻结）。

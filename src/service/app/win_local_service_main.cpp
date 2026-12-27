@@ -5,14 +5,18 @@
 #include "vf_service/HttpFacesServer.h"
 #include "vf_service/Platform.h"
 #include "vf_service/ServiceCliArgs.h"
+#include "vf_service/ServiceGuardClient.h"
 #include "vf_service/WinJsonConfig.h"
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -35,6 +39,90 @@ std::atomic<bool> g_running{true};
 void onTermination() {
     g_running = false;
 }
+
+#ifdef _WIN32
+// Win32 句柄 RAII（本 TU 仅具名停止事件监听需要）。
+struct ScopedGuardWinHandle {
+    HANDLE h = nullptr;
+    ~ScopedGuardWinHandle() {
+        if (h != nullptr && h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    void reset(HANDLE value) {
+        if (h != nullptr && h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        h = value;
+    }
+    HANDLE get() const { return h; }
+};
+
+// Task W2-1：--guard-stop-event 是 vf_service_guard 注入的内部隐藏参数，不写入 usage
+// （ServiceCliArgs.cpp 不在本卡 Allowlist，故在此摘除后再交给通用解析）。名字限制 1..128
+// 且只允许事件名常见安全字符，避免把任意字符串当对象名打开。
+bool isValidGuardStopEventName(const std::string& name) {
+    if (name.empty() || name.size() > 128) return false;
+    for (const char c : name) {
+        const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                             c == '_' || c == '-' || c == '.' || c == '\\';
+        if (!allowed) return false;
+    }
+    return true;
+}
+
+// Task W2-3：读取守护回环配置环境变量（宽字符 → UTF-8）。仅本 TU 内部使用。
+std::string readGuardEnvUtf8(const wchar_t* name) {
+    const DWORD needed = GetEnvironmentVariableW(name, nullptr, 0);
+    if (needed == 0) return {};
+    std::wstring value(needed, L'\0');
+    const DWORD written = GetEnvironmentVariableW(name, value.data(), needed);
+    if (written == 0 || written >= needed) return {};
+    value.resize(written);
+    return vf_service::platform::utf8FromWide(value);
+}
+
+// 只接受纯十进制 1..65535；拒绝空白/符号及长度>1 的前导 '0'（避免 08080 之类歧义写法）。
+bool parseGuardPort(const std::string& text, std::uint16_t& portOut) {
+    if (text.empty() || text.size() > 5) return false;
+    if (text.size() > 1 && text.front() == '0') return false;
+    unsigned long value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + static_cast<unsigned long>(c - '0');
+        if (value > 65535) return false;
+    }
+    if (value == 0) return false;
+    portOut = static_cast<std::uint16_t>(value);
+    return true;
+}
+
+std::string trimGuardText(std::string s) {
+    auto isWs = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!s.empty() && isWs(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+    while (!s.empty() && isWs(static_cast<unsigned char>(s.back()))) s.pop_back();
+    return s;
+}
+
+// 有界读取 token 文件首行并 trim（最多读 1024 字节，避免超大首行分配）；
+// 长度须在 16..256（与 ServiceGuardClient 配置校验一致）。绝不记录文件内容或路径到日志。
+bool readGuardTokenFile(const std::string& utf8Path, std::string& tokenOut) {
+    if (utf8Path.empty()) return false;
+    const std::wstring widePath = vf_service::platform::wideFromUtf8(utf8Path);
+    if (widePath.empty()) return false;
+    std::ifstream in(std::filesystem::path(widePath), std::ios::binary);
+    if (!in) return false;
+    constexpr std::size_t kMaxReadBytes = 1024;
+    std::string content(kMaxReadBytes, '\0');
+    in.read(content.data(), static_cast<std::streamsize>(kMaxReadBytes));
+    const std::streamsize n = in.gcount();
+    if (n <= 0) return false;
+    content.resize(static_cast<std::size_t>(n));
+    const std::size_t newline = content.find('\n');
+    if (newline != std::string::npos) content.resize(newline);
+    if (!content.empty() && content.back() == '\r') content.pop_back();
+    content = trimGuardText(std::move(content));
+    if (content.size() < 16 || content.size() > 256) return false;
+    tokenOut = std::move(content);
+    return true;
+}
+#endif
 
 int findDeviceIndexById(const std::vector<CameraDevice>& devices, const std::wstring& preferredId) {
     if (devices.empty()) return -1;
@@ -75,7 +163,26 @@ int main(int argc, char** argv) {
 #endif
 
     // M4-2a：CLI 解析先于任何资源初始化；未知参数/非法端口以退出码 2 结束且不启动服务。
-    const auto cliArgs = vf_service::collectServiceCliArgsUtf8(argc, argv);
+    auto cliArgs = vf_service::collectServiceCliArgsUtf8(argc, argv);
+#ifdef _WIN32
+    // 先摘除守护注入的 `--guard-stop-event <name>`，否则通用解析会按未知参数拒绝启动。
+    std::string guardStopEventName;
+    {
+        std::vector<std::string> forwarded;
+        forwarded.reserve(cliArgs.size());
+        for (std::size_t i = 0; i < cliArgs.size(); ++i) {
+            if (cliArgs[i] == "--guard-stop-event") {
+                // 仅当后继不像另一个选项时才取值，避免缺值时吞掉后续参数。
+                if (i + 1 < cliArgs.size() && cliArgs[i + 1].rfind("--", 0) != 0) {
+                    guardStopEventName = cliArgs[++i];
+                }
+                continue;
+            }
+            forwarded.push_back(cliArgs[i]);
+        }
+        cliArgs = std::move(forwarded);
+    }
+#endif
     vf_service::ServiceCliOptions cli;
     const auto parsed = vf_service::parseServiceCliArgs(cliArgs, cli);
     if (parsed == vf_service::ServiceCliParseResult::Error) {
@@ -128,6 +235,46 @@ int main(int argc, char** argv) {
 
     if (!warn.empty()) events.append("config_init_warn", warn);
 
+#ifdef _WIN32
+    // Task W2-1：具名停止事件监听。vf_service_guard 在 CreateProcess 前创建事件，这里打开后
+    // 起后台线程等待；触发即走与 Ctrl-C 相同的 onTermination()（g_running=false → 正常清理 → 退出码 0）。
+    // 打开失败只记脱敏事件，不阻断服务启动。
+    std::thread guardStopWatcher;
+    if (!guardStopEventName.empty()) {
+        if (!vf_service::isValidGuardStopEventName(guardStopEventName)) {
+            events.append("guard_stop_event_error", "code=invalid_name");
+        } else {
+            const std::wstring wideStopName = vf_service::platform::wideFromUtf8(guardStopEventName);
+            HANDLE opened = nullptr;
+            // 事件按契约先于子进程存在；仍给 1s 重试窗口，容忍调度抖动/启动压力。
+            for (int attempt = 0; attempt < 50 && opened == nullptr; ++attempt) {
+                opened = OpenEventW(SYNCHRONIZE, FALSE, wideStopName.c_str());
+                if (opened != nullptr) break;
+                if (!vf_service::g_running.load()) break;
+                Sleep(20);
+            }
+            if (opened == nullptr) {
+                events.append("guard_stop_event_error", "code=open_failed");
+            } else {
+                // 可退出监听线程：200ms 轮询既响应具名事件，也能在其它终止路径置 g_running=false 后退出；
+                // 退出前由主线程 join（见下方全部 return 路径），避免进程退出时仍存在活跃线程。
+                guardStopWatcher = std::thread([opened]() {
+                    vf_service::ScopedGuardWinHandle evt;
+                    evt.reset(opened);
+                    for (;;) {
+                        const DWORD waitResult = WaitForSingleObject(evt.get(), 200);
+                        if (waitResult == WAIT_OBJECT_0) {
+                            vf_service::onTermination();
+                            return;
+                        }
+                        if (!vf_service::g_running.load()) return;
+                    }
+                });
+            }
+        }
+    }
+#endif
+
     // Task W1-3（R-01/W-04）：助手运行时生产装配。数据目录取 --config/默认配置所在目录，
     // 单点失败（存储损坏、配对非法等）只 fail-closed 并记脱敏事件，不阻断主 HTTP/相机服务启动。
     std::filesystem::path assistantDataDir = settings.configPath().parent_path();
@@ -150,7 +297,45 @@ int main(int argc, char** argv) {
     pipe.setPreviewLayout(1280, 720, cfg.ui.previewScaleMode);
     vf_service::ensureCameraRunning(pipe, cfg, events);
 
+    // Task W2-3（W-04）：共享服务管理端点所需守护客户端。跨平台声明于 http 之前，
+    // 保证 http.stop() 执行时客户端对象仍存活；非 Windows 为空桩（恒 503 service_guard_unavailable）。
+    vf_service::ServiceGuardClient guardClient;
+#ifdef _WIN32
+    {
+        // 环境变量显式约定（不新增 CLI 参数）：端口 + token 文件；任一无效则保持未配置，
+        // 只让 /api/v1/service/* 返回 503 service_guard_unavailable，不阻断主服务启动。
+        // 注意：vf_service_guard 尚未向子进程注入这两个变量（W2-2 范围外），残留衔接见 feature_parity。
+        const std::string portText = vf_service::readGuardEnvUtf8(L"VF_SERVICE_GUARD_PORT");
+        const std::string tokenFile = vf_service::readGuardEnvUtf8(L"VF_SERVICE_GUARD_TOKEN_FILE");
+        std::uint16_t guardPort = 0;
+        std::string guardToken;
+        const char* configError = nullptr;
+        if (!vf_service::parseGuardPort(portText, guardPort)) {
+            configError = portText.empty() ? "port_missing" : "port_invalid";
+        } else if (!vf_service::readGuardTokenFile(tokenFile, guardToken)) {
+            configError = tokenFile.empty() ? "token_file_missing" : "token_file_unreadable";
+        }
+        if (configError == nullptr) {
+            vf_service::ServiceGuardClient::Config guardCfg;
+            guardCfg.host = "127.0.0.1";
+            guardCfg.port = guardPort;
+            guardCfg.token = std::move(guardToken);
+            // 7000ms = 守护 engineStopTimeoutMs(5000ms) 停止/重启等待 + 2s 余量；守护控制面
+            // 单线程串行处理请求，慢 stop/restart 或并发 status 排队时须留足预算，避免误报 503。
+            guardCfg.timeoutMs = 7000;
+            guardClient.configure(std::move(guardCfg));
+            if (!guardClient.isConfigured()) configError = "config_rejected";
+        }
+        if (configError == nullptr) {
+            events.append("service_guard_configured", "port=" + std::to_string(guardPort));
+        } else {
+            // 脱敏事件：只记原因码，绝不记录 token 内容。
+            events.append("service_guard_config_unavailable", std::string("code=") + configError);
+        }
+    }
+#endif
     vf_service::HttpFacesServer http;
+    http.setServiceGuardClient(&guardClient);
     // 仅调用现有 setter 注入助手子能力；WS 会话处理器始终安装（无配对密钥时按未知节点 403 拒绝）。
     assistantRuntime.attachToHttpServer(http);
     assistantRuntime.startBackgroundRefresh();
@@ -158,6 +343,11 @@ int main(int argc, char** argv) {
         if (!http.start(&pipe, &events, cfg.http.port, &settings, bindHost)) {
             // M4-2b：非回环绑定缺 token 属启动期安全硬拒绝，进程非零退出（事件已在 start 内脱敏落盘）。
             if (http.lastStartErrorCode() == "insecure_non_loopback_without_token") {
+                // 先置停止标志再 join 监听线程（否则它要等满 200ms 轮询才退出）。
+                vf_service::onTermination();
+#ifdef _WIN32
+                if (guardStopWatcher.joinable()) guardStopWatcher.join();
+#endif
                 http.stop();
                 assistantRuntime.stop();
                 pipe.shutdown();
@@ -254,6 +444,11 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     }
+
+#ifdef _WIN32
+    // 循环因 g_running=false 退出 ⇒ 监听线程在 200ms 轮询内自行退出；join 保证无活跃线程收尾。
+    if (guardStopWatcher.joinable()) guardStopWatcher.join();
+#endif
 
     poster.stop();
     http.stop();
