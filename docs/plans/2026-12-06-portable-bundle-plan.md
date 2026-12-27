@@ -112,14 +112,14 @@ flowchart TD
 - Consumes: `win_local_service` 目标、`vf_service_guard` 目标（审计修复 Wave 2）、`webroot/`、`app/src/main/assets/lbpcascade_frontalface.xml`、`holidays_sample.json`、`assistant_pair_nodes.py`、`assistant_adb_ops.py`
 - Produces: `cmake --install <win_build_dir> --config Release --component vf_portable --prefix <staging>` 可精准产出运行所需的最小闭环文件树（同时含 `win_local_service.exe` 与 `vf_service_guard.exe`，0 OpenCV 头文件/`.lib`/`.cmake`、0 模型权重）。
 
-- [ ] **Step 1: 制定安装验证断言脚本（RED）**
+- [x] **Step 1: 制定安装验证断言脚本（RED）**
   - 在 VS2022 Release 构建目录下执行 `cmake --install <win_build_dir> --config Release --component vf_portable --prefix cache/dist/.red-check-win`，当前因缺失 `COMPONENT vf_portable` 运行时 DLL、`vf_service_guard.exe` 与资产规则应缺少 DLL、守护 exe、资产、`holidays_sample.json` 与 `tools/` 脚本（FAIL）。
-- [ ] **Step 2: 实现 Windows `COMPONENT vf_portable` 安装规则**
+- [x] **Step 2: 实现 Windows `COMPONENT vf_portable` 安装规则**
   - 为 `win_local_service` 与 `vf_service_guard` 添加 `install(TARGETS win_local_service vf_service_guard RUNTIME DESTINATION . COMPONENT vf_portable)` 与 `install(FILES $<TARGET_RUNTIME_DLLS:win_local_service> DESTINATION . COMPONENT vf_portable)`（若 `vf_service_guard` 有额外非系统运行库 DLL 一并安装）；
   - 对可能存在的延迟加载 `opencv_videoio_ffmpeg*.dll` 添加构建期按 `OPTIONAL` 安装至 `.`（`COMPONENT vf_portable`）；
   - 将生产 `webroot/` 安装至 `webroot`、`app/src/main/assets/lbpcascade_frontalface.xml` 安装至 `assets`、`holidays_sample.json` 安装至 `config`、`assistant_pair_nodes.py` 与 `assistant_adb_ops.py` 安装至 `tools`（全部标 `COMPONENT vf_portable`）；
   - 创建空目录占位说明写入 `models` 下的 `README.txt`；严禁任何规则引用仓库 `models/` 目录。
-- [ ] **Step 3: 实测安装输出并清理临时目录（PASS）**
+- [x] **Step 3: 实测安装输出并清理临时目录（PASS）**
   - VS2022 Release 构建 `win_local_service` 与 `vf_service_guard` 并执行 `cmake --install ... --component vf_portable --prefix <tmp>`，核实存在 `win_local_service.exe`、`vf_service_guard.exe`、`opencv_core*.dll`、`webroot/`、`assets/` 下级联 XML、`config` 目录下的 `holidays_sample.json`、`tools/`，且含 **0 个 `.h`/`.hpp`/`.lib`/`.cmake`/模型权重文件**，随后删除 `<tmp>`；
   - 输出提交草案 `build(windows): 新增 COMPONENT vf_portable 绿色便携包安装规则`。
 
@@ -134,13 +134,13 @@ flowchart TD
 - Consumes: `linux_local_service` 目标、`${RK_NCNN_TARGET}`（来自 `cmake/opencv.cmake` 2A 条件查找结果）
 - Produces: `linux_local_service`（含 `INSTALL_RPATH "$ORIGIN/lib"`、`BUILD_WITH_INSTALL_RPATH FALSE`，且随 `RK_ENABLE_NCNN` 条件开启/关闭 ncnn）与对称的 `COMPONENT vf_portable` 安装文件树。
 
-- [ ] **Step 1: 记录现状缺口（RED）**
+- [x] **Step 1: 记录现状缺口（RED）**
   - 检查当前 `cmake/linux.cmake` 硬编码关闭 `ncnn`、无 `$ORIGIN/lib` 设定且无 `COMPONENT vf_portable` 安装规则；运行 `cmake --install <linux_build_dir> --component vf_portable --prefix cache/dist/.red-check-linux` 无法导出 `linux_local_service`（FAIL）。
-- [ ] **Step 2: 更新 `cmake/linux.cmake` 实现 RPATH、2A ncnn 条件接入与组件安装**
+- [x] **Step 2: 更新 `cmake/linux.cmake` 实现 RPATH、2A ncnn 条件接入与组件安装**
   - 移除硬编码 `RK_HAVE_NCNN=0` / `VF_HAVE_NCNN=0`，改为与 `cmake/windows.cmake` L479–L481 一致的 `RK_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0> VF_HAVE_NCNN=$<IF:$<BOOL:${RK_HAVE_NCNN}>,1,0>`，并在 `RK_HAVE_NCNN AND RK_NCNN_TARGET` 为真时链接 `${RK_NCNN_TARGET}`（默认 `RK_ENABLE_NCNN=OFF`，常规构建与 CI 行为不变）；
   - 为 `linux_local_service` 设置 `INSTALL_RPATH "$ORIGIN/lib"` 与 `BUILD_WITH_INSTALL_RPATH FALSE`；
   - 对称注册 `COMPONENT vf_portable` 安装规则：安装 `linux_local_service` 到 `.`、生产 `webroot/`、级联 XML 到 `assets`、`holidays_sample.json` 到 `config`、助手运维脚本到 `tools`、`README.txt` 占位到 `models/`。
-- [ ] **Step 3: WSL 净化 PATH 构建与 RPATH 验证（PASS）**
+- [x] **Step 3: WSL 净化 PATH 构建与 RPATH 验证（PASS）**
   - Run: `export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target linux_local_service && cmake --install cache/builds/linux-gcc13 --component vf_portable --prefix cache/dist/.verify-linux && readelf -d cache/dist/.verify-linux/linux_local_service | grep -F '$ORIGIN/lib' && ctest --preset linux -R 'linux_service_smoke' --output-on-failure`
   - 清理临时 `.verify-linux` 目录；输出提交草案 `build(linux): 新增 vf_portable 安装规则、$ORIGIN RPATH 与条件接入 ncnn`。
 
@@ -157,17 +157,17 @@ flowchart TD
 - Consumes: `win_local_service.exe`、`vf_service_guard.exe`（Windows，审计修复 Wave 2） / `linux_local_service`（Linux，`Task P1-1`）、`tools/` 下的 `assistant_pair_nodes.py` 与 `assistant_adb_ops.py`
 - Produces: 包根唯一用户启动入口（`vf-launcher.bat` / `vf-launcher.sh`）：Windows `vf-launcher.bat` 调用同目录 `vf_service_guard.exe` 并透传 `--portable`/`--data-dir`（不污染 `%LOCALAPPDATA%`），Linux `vf-launcher.sh` 直接启动和管理 `linux_local_service`。两者均支持无参数中文交互菜单（`[1]` 便携模式+自动开浏览器、`[2]` 系统目录、`[3]` 局域网安全模式、`[4]` 健康检查、`[5]` 打开 Web、`[6]` 桌面助手工具箱）与 CLI 子命令直达（`portable`/`system`/`lan`/`health`）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_portable_launcher.py` 写入自动化测试：
     - `test_launcher_sh_lan_subcommand_fails_closed_without_token`（运行 `bash vf-launcher.sh lan` 在无 `--token` 且无环境变量时返回非零且绝不启动服务）；
     - `test_launcher_sh_forwards_portable_and_extra_args_to_service_stub`（构造替身可执行文件验证 `portable --port 18080` 准确透传 `--portable --port 18080`）；
     - `test_launcher_sh_syntax_and_line_endings`（校验 `bash -n` 通过、LF 行尾与 `data/` 不允许外泄文案）；
     - `test_launcher_bat_utf8_crlf_chcp65001_and_menu_entries`（校验 `.bat` 为 UTF-8 + CRLF、首部含 `chcp 65001`、覆盖 `[1]`–`[6]`、`portable` 模式调用同目录 `vf_service_guard.exe` 透传 `--portable`/`--data-dir` 与 `lan` 缺 Token 拒启分支，且不存在 `start.bat`/`start-system.bat`/`check-health.bat` 零散设计）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - `python3 -m unittest discover -s tests/scripts -p "test_portable_launcher*"`
-- [ ] **Step 3: 最小实现双端统一启动器与说明模板**
+- [x] **Step 3: 最小实现双端统一启动器与说明模板**
   - Windows `.bat` 严格存为 CRLF，使用英文标签与 UTF-8 菜单提示配合 `chcp 65001`，避免中文括号在 CMD 块语法中出错；Linux `.sh` 严格 LF、设置可执行权限并与 `.bat` 菜单项与子命令 100% 对称。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - `python3 -m unittest discover -s tests/scripts -p "test_portable_launcher*"` 全绿；输出提交草案 `feat(scripts): 新增 Windows/Linux 统一单入口启动器模板与说明`。
 
 ---
