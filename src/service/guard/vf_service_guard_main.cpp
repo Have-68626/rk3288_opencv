@@ -383,6 +383,7 @@ int main(int argc, char** argv) {
     }
     // 控制台只打印一次性回环会话链接（含进程内存短期会话，不含磁盘持久 token）；
     // 磁盘持久 token 仅供 X-VF-Guard-Token 头使用，绝不打印、绝不进入 HTML。
+    // LOG_BYPASS_OK: 控制台回环管理页链接是 CLI 启动输出契约（仅进程内存短期会话，不含磁盘持久 token）。
     std::cout << "vf_service_guard: 本机管理页（仅回环 127.0.0.1）: " << httpServer.consoleSessionLink()
               << std::endl;
 
