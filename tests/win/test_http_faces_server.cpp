@@ -490,6 +490,66 @@ RawHttpResult runHttpRequestWithSetup(const wchar_t* tokenValue, const std::stri
     return r;
 }
 
+// 流式端点拒绝用例专用：带接收超时有界读取。旧实现下 MJPEG 无 pipeline 时仍会回 200 流头
+// 并持续循环，不设上界会把用例拖到 CTest 超时；头完整且响应体已齐（或无 Content-Length 的
+// 流式头）即结束，超时仅作兜底。
+RawHttpResult rawHttpExchangeBounded(int port, const std::string& request, DWORD timeoutMs) {
+    RawHttpResult out;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return out;
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u_short>(port));
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+        closesocket(s);
+        return out;
+    }
+    out.connected = true;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+    (void)send(s, request.data(), static_cast<int>(request.size()), 0);
+    char buf[4096];
+    for (;;) {
+        const int n = recv(s, buf, static_cast<int>(sizeof(buf)), 0);
+        if (n <= 0) break;
+        out.response.append(buf, buf + n);
+        const auto headerEnd = out.response.find("\r\n\r\n");
+        if (headerEnd == std::string::npos) continue;
+        const std::size_t clPos = out.response.find("Content-Length: ");
+        if (clPos == std::string::npos) break;  // 流式头无定长，只取头部即可判别
+        const std::size_t clValStart = clPos + std::strlen("Content-Length: ");
+        const std::size_t clEnd = out.response.find("\r\n", clValStart);
+        if (clEnd == std::string::npos) continue;
+        const std::size_t contentLen = static_cast<std::size_t>(
+            std::strtoull(out.response.substr(clValStart, clEnd - clValStart).c_str(), nullptr, 10));
+        if (out.response.size() >= headerEnd + 4 + contentLen) break;
+    }
+    closesocket(s);
+    const auto sp = out.response.find(' ');
+    if (sp != std::string::npos) {
+        out.status = std::atoi(out.response.c_str() + static_cast<long>(sp) + 1);
+    }
+    return out;
+}
+
+RawHttpResult runStreamRequestWithSetup(const wchar_t* tokenValue, const std::string& request,
+                                        const std::function<void(vf_service::HttpFacesServer&)>& configure) {
+    AuthEnvGuard tokenGuard(L"RK_WCFR_HTTP_AUTH_TOKEN", tokenValue);
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        return RawHttpResult{};
+    }
+    const int port = findFreePort();
+    vf_service::HttpFacesServer server;
+    if (configure) configure(server);
+    if (port == 0 || !server.start(nullptr, nullptr, port, nullptr)) {
+        return RawHttpResult{};
+    }
+    RawHttpResult r = rawHttpExchangeBounded(port, request, 2000);
+    server.stop();
+    return r;
+}
+
 // M2-2b：同时控制主/旧两套 token 环境变量后发起一次请求，
 // 验证 VF_SERVICE_HTTP_AUTH_TOKEN 优先与 RK_WCFR_HTTP_AUTH_TOKEN 回退。
 RawHttpResult runHttpRequestWithTokenEnv(const wchar_t* primaryToken, const wchar_t* legacyToken,
@@ -1235,7 +1295,7 @@ TEST(HttpFacesAuth, WriteWithEmptyOriginRejected) {
 }
 
 // ── SEC-02：认证畸形 Authorization 头 fail-closed（RFC 6750 / auth-model.md §3.4）────
-// requestAuthorized 的解析契约（生产实现 HttpFacesServer.cpp）：
+// HTTP 认证解析契约（生产实现 HttpFacesServer.cpp）：
 //  - 仅接受 `Bearer` scheme（RFC 6750 scheme 大小写不敏感）；
 //  - 分隔符必须是单个空格：无空格 / tab 分隔都视为畸形 → 拒绝；
 //  - 多个 Authorization 头只取第一个（读取时 break），首条畸形即拒绝。
@@ -1438,6 +1498,85 @@ TEST(HttpFacesAuth, WsAssistantExemptFromAdminBearerToken) {
         "GET /api/v1/settings HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", nullptr);
     ASSERT_TRUE(control.connected);
     EXPECT_EQ(control.status, 401) << control.response;
+}
+
+// R-02：流式端点统一要求 Admin 作用域；L0/L1 Token 访问三条流路径一律 403 JSON 错误体。
+TEST(HttpFacesAuth, StreamEndpointsRejectL0AndL1Tokens) {
+    const auto base = std::filesystem::temp_directory_path() / L"rk3288_opencv_win_auth_tests" / L"scoped_stream";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base, ec);
+    vf_service::ScopedTokenRegistry registry(base / L"tokens.conf");
+    std::string l0Token, l0Id, l1Token, l1Id;
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L0Read, "consumer-l0", l0Token, l0Id));
+    ASSERT_TRUE(registry.issueToken(vf_service::AuthScope::L1Write, "consumer-l1", l1Token, l1Id));
+    const auto configure = [&registry](vf_service::HttpFacesServer& server) {
+        server.setScopedTokenRegistry(&registry);
+    };
+    const char* paths[] = {"/api/faces/stream", "/api/v1/faces/stream", "/api/v1/preview.mjpeg"};
+    for (const std::string& token : {l0Token, l1Token}) {
+        for (const char* path : paths) {
+            const std::string req = std::string("GET ") + path +
+                                    " HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + token + "\r\n\r\n";
+            const auto r = runStreamRequestWithSetup(L"test-secret-token", req, configure);
+            ASSERT_TRUE(r.connected) << path;
+            EXPECT_EQ(r.status, 403) << path << " response=" << r.response;
+            EXPECT_NE(r.response.find("\"forbidden\""), std::string::npos)
+                << path << " response=" << r.response;
+        }
+    }
+}
+
+// R-03：/ws/assistant 升级前校验 Sec-Fetch-Site 与 Origin；跨站/非法 Origin 返回 403，
+// 不调用 WS 处理器、不回 101；合法回环 Origin、非 cross-site 的 Sec-Fetch-Site 与无来源头客户端仍放行。
+TEST(HttpFacesAuth, WsAssistantRejectsCrossSiteOriginAndSecFetchSite) {
+    bool handlerInvoked = false;
+    const auto configure = [&handlerInvoked](vf_service::HttpFacesServer& server) {
+        server.setWsAssistantHandler([&handlerInvoked](const vf_service::HttpFacesServer::HttpRequest&) {
+            handlerInvoked = true;
+            vf_service::HttpFacesServer::HttpResponse resp;
+            resp.status = 101;
+            resp.reason = "Switching Protocols";
+            resp.contentType = "text/plain";
+            return resp;
+        });
+    };
+    const std::string base = "GET /ws/assistant HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                             "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                             "Sec-WebSocket-Version: 13\r\n";
+    struct Case {
+        const char* extra;
+        bool blocked;
+        const char* label;
+    };
+    const Case cases[] = {
+        {"Sec-Fetch-Site: cross-site\r\n", true, "cross-site"},
+        {"Sec-Fetch-Site: Cross-Site\r\n", true, "cross-site-case-insensitive"},
+        {"Origin: https://evil.example\r\n", true, "cross-origin"},
+        {"Origin: null\r\n", true, "null-origin"},
+        {"Origin:\r\n", true, "empty-origin"},
+        {"Origin: not-a-valid-origin\r\n", true, "malformed-origin"},
+        {"Sec-Fetch-Site: same-origin\r\nOrigin: https://evil.example\r\n", false, "same-origin-signal"},
+        {"Origin: http://127.0.0.1:5173\r\n", false, "loopback-origin"},
+        {"", false, "no-origin-headers"},
+    };
+    for (const auto& tc : cases) {
+        handlerInvoked = false;
+        const auto r = runHttpRequestWithSetup(L"test-secret-token", base + tc.extra + "\r\n", nullptr, configure);
+        ASSERT_TRUE(r.connected) << tc.label;
+        if (tc.blocked) {
+            EXPECT_EQ(r.status, 403) << tc.label << " response=" << r.response;
+            EXPECT_EQ(r.response.find("HTTP/1.1 101"), std::string::npos)
+                << tc.label << " response=" << r.response;
+            EXPECT_NE(r.response.find("cross_site_forbidden"), std::string::npos)
+                << tc.label << " response=" << r.response;
+            EXPECT_FALSE(handlerInvoked) << tc.label;
+        } else {
+            EXPECT_EQ(r.status, 101) << tc.label << " response=" << r.response;
+            EXPECT_TRUE(handlerInvoked) << tc.label;
+        }
+    }
 }
 
 // ── S-SEC-B09-005：流会话配额（FPS 预算 / 字节配额 / 会话超时）────────────────────
@@ -2697,6 +2836,12 @@ TEST(HttpFacesAuth, DuplicateAuthorizationMalformedFirstRejected) {
 }
 TEST(HttpFacesAuth, CrossSiteWriteRejectedWithoutAuthToken) {
     GTEST_SKIP() << "HTTP CSRF 用例需要真实 Winsock 服务端，仅在 win_unit_tests (Windows + OpenCV) 下运行";
+}
+TEST(HttpFacesAuth, StreamEndpointsRejectL0AndL1Tokens) {
+    GTEST_SKIP() << "流式作用域用例需要真实 Winsock 服务端，仅在 win_unit_tests (Windows + OpenCV) 下运行";
+}
+TEST(HttpFacesAuth, WsAssistantRejectsCrossSiteOriginAndSecFetchSite) {
+    GTEST_SKIP() << "/ws/assistant 来源校验用例需要真实 Winsock 服务端，仅在 win_unit_tests (Windows + OpenCV) 下运行";
 }
 TEST(HttpFacesStreamQuota, MjpegFpsThrottle) {
     GTEST_SKIP() << "流配额用例需要真实 Winsock socket 对，仅在 win_unit_tests (Windows + OpenCV) 下运行";

@@ -176,3 +176,8 @@ web/.vite/
 
 # 版权申请材料（按需单独审查后再纳入版本控制）
 docs/copyright/
+
+# 三节点离线配对脚本产物（含 PSK 与保底 PIN 信封，禁止提交）
+laptop_assistant_pairing.json
+node_a_import.json
+node_b_import.json

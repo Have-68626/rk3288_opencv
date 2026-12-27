@@ -20,6 +20,8 @@ using CryptoBytes = std::vector<std::uint8_t>;
 // 硬底线：离线 PIN 的 PBKDF2-HMAC-SHA256 迭代轮数不得低于此值（常规与保底信封同用）。
 inline constexpr std::uint32_t kMinPinPbkdf2Iterations = 210000;
 inline constexpr std::uint32_t kDefaultPinPbkdf2Iterations = 210000;
+// R-13：迭代上限，防止被篡改信封触发无界的 PBKDF2 计算（CPU 拒绝服务）。
+inline constexpr std::uint32_t kMaxPinPbkdf2Iterations = 1000000;
 
 // HMAC-SHA256：输出 32 字节 MAC。
 bool hmacSha256(const CryptoBytes& key, const CryptoBytes& msg,
@@ -68,6 +70,8 @@ public:
                          CryptoBytes txKey32, CryptoBytes rxKey32,
                          std::array<std::uint8_t, 4> txNoncePrefix,
                          std::array<std::uint8_t, 4> rxNoncePrefix);
+    // R-13：析构时安全清零会话密钥（防止密钥副本随对象销毁滞留在堆中）。
+    ~AssistantAeadSession();
 
     bool encryptFrame(std::string_view plainJson, std::uint64_t& seqOut, CryptoBytes& frameOut,
                       std::string* errOut = nullptr);

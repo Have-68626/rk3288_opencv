@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 嵌入式轻量 RFC 6455 加密 WS 服务端（A3-2）：只绑定配置的内网地址/端口，
@@ -26,6 +28,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class AssistantEmbeddedWsServer {
 
     private static final int HANDSHAKE_TIMEOUT_MS = 3000;
+
+    /** 单实例最大活跃连接数（含握手中与已建立连接），防止每连接裸起线程被打爆。 */
+    public static final int MAX_CONNECTIONS = 8;
 
     /** API 21+ 兼容的毫秒时钟函数接口（java.util.function.LongSupplier 需 API 24+）。 */
     public interface MillisSupplier {
@@ -54,6 +59,7 @@ public final class AssistantEmbeddedWsServer {
     private final SecureRandom random = new SecureRandom();
     private final Object lifecycleLock = new Object();
     private final ConcurrentHashMap<String, Connection> connections = new ConcurrentHashMap<>();
+    private final AtomicInteger activeConnections = new AtomicInteger();
     private volatile MessageHandler messageHandler;
     private volatile ConnectionListener connectionListener;
     private volatile boolean running;
@@ -106,6 +112,11 @@ public final class AssistantEmbeddedWsServer {
         return connections.containsKey(nodeId);
     }
 
+    /** 当前活跃连接数（含握手中与已建立）；包级可见便于确定性测试。 */
+    int activeConnectionCount() {
+        return activeConnections.get();
+    }
+
     public boolean disconnectClient(String nodeId) {
         Connection c = nodeId == null ? null : connections.remove(nodeId);
         if (c == null) return false;
@@ -151,7 +162,7 @@ public final class AssistantEmbeddedWsServer {
         try {
             conn.sendJson(json);
             return true;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             conn.closeQuietly();
             return false;
         }
@@ -162,8 +173,28 @@ public final class AssistantEmbeddedWsServer {
         while (running && ss != null) {
             try {
                 final Socket s = ss.accept();
-                Thread t = new Thread(() -> handleConnection(s),
-                        "AssistantEmbeddedWsServer-conn-" + config.serverId);
+                if (!running) {
+                    closeSocketQuietly(s);
+                    break;
+                }
+                // acceptLoop 单线程串行判定与递增；达上限直接拒绝，不预留活跃槽。
+                if (activeConnections.get() >= MAX_CONNECTIONS) {
+                    rejectConnection(s);
+                    continue;
+                }
+                activeConnections.incrementAndGet();
+                // 槽由「活跃连接」持有：建连失败在 finally 释放，建连成功则转交 Connection 关闭路径释放。
+                final AtomicBoolean slot = new AtomicBoolean(false);
+                Thread t = new Thread(() -> {
+                    boolean handedOff = false;
+                    try {
+                        handedOff = handleConnection(s, slot);
+                    } finally {
+                        if (!handedOff) {
+                            releaseActiveSlot(slot);
+                        }
+                    }
+                }, "AssistantEmbeddedWsServer-conn-" + config.serverId);
                 t.setDaemon(true);
                 t.start();
             } catch (IOException e) {
@@ -172,9 +203,48 @@ public final class AssistantEmbeddedWsServer {
         }
     }
 
-    private void handleConnection(Socket socket) {
+    private void releaseActiveSlot(AtomicBoolean slot) {
+        if (slot != null && slot.compareAndSet(false, true)) {
+            activeConnections.decrementAndGet();
+        }
+    }
+
+    private static void closeSocketQuietly(Socket s) {
+        if (s == null) return;
+        try {
+            s.close();
+        } catch (IOException | RuntimeException ignored) {
+            // ignore
+        }
+    }
+
+    private void rejectConnection(Socket s) {
+        try {
+            OutputStream out = s.getOutputStream();
+            out.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (IOException | RuntimeException ignored) {
+            // 对端提前断开时直接关闭即可
+        } finally {
+            try {
+                s.close();
+            } catch (IOException | RuntimeException ignored) {
+                // ignore
+            }
+        }
+    }
+
+    private long currentUtcMs() {
+        MillisSupplier supplier = config.utcClockMs;
+        return supplier == null ? 0L : supplier.getMillis();
+    }
+
+    private boolean handleConnection(Socket socket, AtomicBoolean slot) {
         final BufferedInputStream in;
         final OutputStream out;
+        Connection conn = null;
+        String nodeId = null;
         try {
             socket.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
             in = new BufferedInputStream(socket.getInputStream());
@@ -209,7 +279,7 @@ public final class AssistantEmbeddedWsServer {
             String wsKey = headers.get("sec-websocket-key");
             if (wsKey == null || wsKey.isEmpty()) throw new IOException("missing_ws_key");
 
-            String nodeId = queryParam(query, "node_id");
+            nodeId = queryParam(query, "node_id");
             String clientNonceHex = queryParam(query, "client_nonce");
             if (nodeId == null || !isValidNodeId(nodeId)) throw new IOException("invalid_node_id");
             byte[] clientNonce = AssistantWsProtocol.hexDecode(clientNonceHex == null ? "" : clientNonceHex);
@@ -230,7 +300,7 @@ public final class AssistantEmbeddedWsServer {
                     pairKey, config.serverId, nodeId, clientNonce, serverNonce);
             String challengeJson = AssistantWsProtocol.buildChallengeJson(
                     config.serverId, nodeId, AssistantWsProtocol.hexEncode(serverNonce), serverMac,
-                    config.utcClockMs.getMillis());
+                    currentUtcMs());
             writeFrame(out, AssistantWsProtocol.OPCODE_TEXT, challengeJson.getBytes(StandardCharsets.UTF_8), false);
 
             AssistantWsProtocol.Frame auth = AssistantWsProtocol.readFrame(in);
@@ -261,11 +331,11 @@ public final class AssistantEmbeddedWsServer {
                     AssistantWsProtocol.NONCE_PREFIX_S2C, AssistantWsProtocol.NONCE_PREFIX_C2S);
 
             writeFrame(out, AssistantWsProtocol.OPCODE_TEXT,
-                    AssistantWsProtocol.buildHandshakeOkJson(config.utcClockMs.getMillis())
+                    AssistantWsProtocol.buildHandshakeOkJson(currentUtcMs())
                             .getBytes(StandardCharsets.UTF_8), false);
 
             socket.setSoTimeout(0);
-            Connection conn = new Connection(nodeId, socket, in, out, session);
+            conn = new Connection(nodeId, socket, in, out, session, slot);
             Connection old = connections.put(nodeId, conn);
             if (old != null) old.closeQuietly();
             Thread reader = new Thread(conn::readLoop, "AssistantEmbeddedWsServer-read-" + nodeId);
@@ -279,12 +349,16 @@ public final class AssistantEmbeddedWsServer {
                     // listener 异常不影响连接
                 }
             }
+            return true;
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
-            try {
-                socket.close();
-            } catch (IOException ignored) {
-                // ignore
+            if (conn != null) {
+                // 登记后（如 reader.start() 抛错）失败必须同时移出连接表，避免残留旧连接引用。
+                connections.remove(nodeId, conn);
+                conn.closeQuietly();
+            } else {
+                closeSocketQuietly(socket);
             }
+            return false;
         }
     }
 
@@ -294,32 +368,36 @@ public final class AssistantEmbeddedWsServer {
         final BufferedInputStream in;
         final OutputStream out;
         final AssistantAeadCodec.Session session;
+        final AtomicBoolean slot;
         final Object writeLock = new Object();
         volatile boolean open = true;
 
         Connection(String nodeId, Socket socket, BufferedInputStream in, OutputStream out,
-                   AssistantAeadCodec.Session session) {
+                   AssistantAeadCodec.Session session, AtomicBoolean slot) {
             this.nodeId = nodeId;
             this.socket = socket;
             this.in = in;
             this.out = out;
             this.session = session;
+            this.slot = slot;
         }
 
         void sendJson(String json) throws IOException {
-            final byte[] frameBytes;
-            try {
-                AssistantAeadCodec.EncryptedFrame enc =
-                        session.encryptFrame(json.getBytes(StandardCharsets.UTF_8));
-                byte[] payload = AssistantWsProtocol.encodeSeqPayload(enc.seq, enc.frame);
-                frameBytes = AssistantWsProtocol.encodeFrame(AssistantWsProtocol.OPCODE_BINARY, payload, false);
-            } catch (AssistantAeadCodec.AeadException e) {
-                throw new IOException(e.getMessage(), e);
-            }
+            // 写锁同时覆盖加密递增序号与 socket 写出，保证对端收到的 seq 严格单调且与字节序一致。
             synchronized (writeLock) {
                 if (!open) throw new IOException("closed");
-                out.write(frameBytes);
-                out.flush();
+                final OutputStream o = out;
+                try {
+                    AssistantAeadCodec.EncryptedFrame enc =
+                            session.encryptFrame(json.getBytes(StandardCharsets.UTF_8));
+                    byte[] payload = AssistantWsProtocol.encodeSeqPayload(enc.seq, enc.frame);
+                    byte[] frameBytes =
+                            AssistantWsProtocol.encodeFrame(AssistantWsProtocol.OPCODE_BINARY, payload, false);
+                    o.write(frameBytes);
+                    o.flush();
+                } catch (AssistantAeadCodec.AeadException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
             }
         }
 
@@ -336,6 +414,7 @@ public final class AssistantEmbeddedWsServer {
                         break;
                     } else if (f.opcode == AssistantWsProtocol.OPCODE_PING) {
                         synchronized (writeLock) {
+                            if (!open) break;
                             writeFrame(out, AssistantWsProtocol.OPCODE_PONG, f.payload, false);
                         }
                     } else if (f.opcode == AssistantWsProtocol.OPCODE_PONG) {
@@ -366,10 +445,9 @@ public final class AssistantEmbeddedWsServer {
                         break;
                     }
                 }
-            } catch (IOException ignored) {
+            } catch (IOException | RuntimeException ignored) {
                 // 对端断开或协议错误
             } finally {
-                open = false;
                 connections.remove(nodeId, this);
                 closeQuietly();
                 ConnectionListener l = connectionListener;
@@ -384,22 +462,21 @@ public final class AssistantEmbeddedWsServer {
         }
 
         void sendClose(int code) {
-            try {
-                synchronized (writeLock) {
+            synchronized (writeLock) {
+                if (!open) return;
+                try {
                     writeClose(out, code);
+                } catch (IOException | RuntimeException ignored) {
+                    // ignore
                 }
-            } catch (IOException ignored) {
-                // ignore
             }
         }
 
+        /** 关闭连接并只释放一次活跃槽；不获取写锁，避免被阻塞的 socket 写拖死。 */
         void closeQuietly() {
             open = false;
-            try {
-                socket.close();
-            } catch (IOException ignored) {
-                // ignore
-            }
+            closeSocketQuietly(socket);
+            releaseActiveSlot(slot);
         }
     }
 

@@ -24,9 +24,13 @@ import java.util.Locale;
 /**
  * 传统电子黄历 Provider（A3-3）：基于 MIT 库 tyme4j 按单调时钟锚点的显示 UTC 时间计算
  * 完整传统黄历字段。零墙钟依赖：日期时间仅由 {@link MonotonicClockAnchor#currentDisplayUtcMs()}
- * 推导（按 UTC 公历换算），锚点未校准时返回 {@code calibrationRequired = true}。
+ * 推导；黄历按固定 UTC+8（与 {@code AssistantUiPresenter} 显示时间一致，不依赖系统默认时区
+ * 数据库）换算公历日期与时辰，锚点未校准时返回 {@code calibrationRequired = true}。
  */
 public final class TraditionalAlmanacProvider {
+
+    /** 固定显示偏移 UTC+8：与界面时间一致，跨 UTC 日界（本地 00:00–07:59）黄历才不翻错日。 */
+    private static final long DISPLAY_UTC_OFFSET_MS = 8L * 3_600_000L;
 
     private TraditionalAlmanacProvider() {}
 
@@ -37,8 +41,9 @@ public final class TraditionalAlmanacProvider {
             return snap;
         }
         final long displayUtcMs = anchor.currentDisplayUtcMs();
-        final long days = Math.floorDiv(displayUtcMs, 86_400_000L);
-        final long msOfDay = Math.floorMod(displayUtcMs, 86_400_000L);
+        final long localMs = displayUtcMs + DISPLAY_UTC_OFFSET_MS;
+        final long days = Math.floorDiv(localMs, 86_400_000L);
+        final long msOfDay = Math.floorMod(localMs, 86_400_000L);
         final int[] ymd = civilFromDays(days);
         final int year = ymd[0];
         final int month = ymd[1];
@@ -107,7 +112,7 @@ public final class TraditionalAlmanacProvider {
         return out;
     }
 
-    /** 自 1970-01-01 起的天数 → UTC 公历年月日（纯公历算法，零时区/墙钟依赖）。 */
+    /** 自 1970-01-01 起的天数 → 本地（UTC+8）公历年月日（纯公历算法，零时区/墙钟依赖）。 */
     private static int[] civilFromDays(long daysSinceEpoch) {
         final long z = daysSinceEpoch + 719468L;
         final long era = (z >= 0 ? z : z - 146096L) / 146097L;

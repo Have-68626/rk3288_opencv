@@ -39,6 +39,7 @@ public final class OfflinePinVerifier {
     public static final String EVENT_EMERGENCY_PIN_ACCEPTED = "emergency_pin_accepted";
     public static final String EVENT_EMERGENCY_PIN_REJECTED = "emergency_pin_rejected";
     public static final String EVENT_EMERGENCY_PIN_BACKOFF = "emergency_pin_backoff";
+    public static final String EVENT_STATE_CORRUPT = "state_corrupt";
 
     public static final String REASON_OK = "ok";
     public static final String REASON_INVALID_PIN = "invalid_pin";
@@ -48,6 +49,19 @@ public final class OfflinePinVerifier {
     /** 审计事件接收口（本地日志 + 回传笔记本由上层实现）；可为 null。 */
     public interface AuditSink {
         void onAudit(String event, String detail);
+    }
+
+    /** 失败计数/退避状态持久化口：只存计数与单调时钟退避锚点，绝不保存 PIN 或信封秘密。 */
+    public interface StatePersistence {
+        String loadState();
+
+        void saveState(String state);
+    }
+
+    /** 包级慢哈希注入缝：默认走静态 PBKDF2 实现，单测可注入阻塞实现验证锁外计算。 */
+    interface KdfRunner {
+        byte[] derive(byte[] password, byte[] salt, int iterations, int dkLen)
+                throws GeneralSecurityException;
     }
 
     /** 双级 PIN 派生信封（字段与 C++ {@code PinKdfEnvelope} 及配对脚本 JSON 对齐）。 */
@@ -145,11 +159,26 @@ public final class OfflinePinVerifier {
         }
     }
 
+    private static final KdfRunner DEFAULT_KDF_RUNNER = new KdfRunner() {
+        @Override
+        public byte[] derive(byte[] password, byte[] salt, int iterations, int dkLen)
+                throws GeneralSecurityException {
+            return pbkdf2HmacSha256(password, salt, iterations, dkLen);
+        }
+    };
+
     private final ElapsedRealtimeClock clock;
     private final AuditSink auditSink;
     private final long[] regularBackoffMs;
     private final long[] emergencyBackoffMs;
     private final int maxFailures;
+    private final StatePersistence persistence;
+    // 共享状态只用短临界区锁保护；PBKDF2 慢计算在 stateLock 之外执行，
+    // 只读查询不会被正在运行的 KDF 阻塞。
+    private final Object stateLock = new Object();
+    private final Object regularVerifyLock = new Object();
+    private final Object emergencyVerifyLock = new Object();
+    private volatile KdfRunner kdfRunner = DEFAULT_KDF_RUNNER;
     private final ChannelState regularState = new ChannelState();
     private final ChannelState emergencyState = new ChannelState();
     private PinEnvelope regularEnvelope;
@@ -157,6 +186,12 @@ public final class OfflinePinVerifier {
 
     public OfflinePinVerifier(ElapsedRealtimeClock clock, PinEnvelope regularEnvelope,
                               PinEnvelope emergencyEnvelope, AuditSink auditSink) {
+        this(clock, regularEnvelope, emergencyEnvelope, auditSink, null);
+    }
+
+    public OfflinePinVerifier(ElapsedRealtimeClock clock, PinEnvelope regularEnvelope,
+                              PinEnvelope emergencyEnvelope, AuditSink auditSink,
+                              StatePersistence persistence) {
         if (clock == null) {
             throw new IllegalArgumentException("clock == null");
         }
@@ -167,136 +202,228 @@ public final class OfflinePinVerifier {
         this.maxFailures = DEFAULT_MAX_FAILURES;
         this.regularBackoffMs = DEFAULT_REGULAR_BACKOFF_MS.clone();
         this.emergencyBackoffMs = DEFAULT_EMERGENCY_BACKOFF_MS.clone();
+        this.persistence = persistence;
+        restorePersistedState();
+    }
+
+    /** 仅测试用：替换慢哈希实现。 */
+    void setKdfRunnerForTesting(KdfRunner runner) {
+        this.kdfRunner = runner == null ? DEFAULT_KDF_RUNNER : runner;
     }
 
     /**
      * 笔记本下发更高 {@code pin_version} 的常规信封时立即覆盖并重置常规通道计数；
      * 旧版本或同一版本被忽略。保底信封不随之覆盖。
      */
-    public synchronized boolean updateRegularEnvelope(PinEnvelope envelope) {
+    public boolean updateRegularEnvelope(PinEnvelope envelope) {
         if (envelope == null || envelope.isEmergency) {
             return false;
         }
-        if (regularEnvelope != null && envelope.version <= regularEnvelope.version) {
-            return false;
+        String snapshot;
+        synchronized (regularVerifyLock) {
+            synchronized (stateLock) {
+                if (regularEnvelope != null && envelope.version <= regularEnvelope.version) {
+                    return false;
+                }
+                regularEnvelope = envelope;
+                regularState.reset();
+                snapshot = snapshotStateLocked();
+            }
         }
-        regularEnvelope = envelope;
-        regularState.reset();
+        persist(snapshot);
         return true;
     }
 
-    public synchronized VerifyResult verifyRegularPin(char[] pin) {
+    public VerifyResult verifyRegularPin(char[] pin) {
         return verify(pin, false);
     }
 
-    public synchronized VerifyResult verifyEmergencyFallbackPin(char[] pin) {
+    public VerifyResult verifyEmergencyFallbackPin(char[] pin) {
         return verify(pin, true);
     }
 
-    public synchronized int regularConsecutiveFailures() {
-        return regularState.consecutiveFailures;
+    public int regularConsecutiveFailures() {
+        synchronized (stateLock) {
+            return regularState.consecutiveFailures;
+        }
     }
 
-    public synchronized int emergencyConsecutiveFailures() {
-        return emergencyState.consecutiveFailures;
+    public int emergencyConsecutiveFailures() {
+        synchronized (stateLock) {
+            return emergencyState.consecutiveFailures;
+        }
     }
 
-    public synchronized boolean isRegularBackoffActive() {
-        refreshBackoff(regularState, clock.elapsedRealtimeMs());
-        return regularState.backoffActive;
+    public boolean isRegularBackoffActive() {
+        String snapshot;
+        boolean active;
+        synchronized (stateLock) {
+            long now = clock.elapsedRealtimeMs();
+            snapshot = refreshBackoff(regularState, now) ? snapshotStateLocked() : null;
+            active = regularState.backoffActive;
+        }
+        persist(snapshot);
+        return active;
     }
 
-    public synchronized boolean isEmergencyBackoffActive() {
-        refreshBackoff(emergencyState, clock.elapsedRealtimeMs());
-        return emergencyState.backoffActive;
+    public boolean isEmergencyBackoffActive() {
+        String snapshot;
+        boolean active;
+        synchronized (stateLock) {
+            long now = clock.elapsedRealtimeMs();
+            snapshot = refreshBackoff(emergencyState, now) ? snapshotStateLocked() : null;
+            active = emergencyState.backoffActive;
+        }
+        persist(snapshot);
+        return active;
     }
 
-    public synchronized long regularRemainingBackoffMs() {
+    public long regularRemainingBackoffMs() {
         long now = clock.elapsedRealtimeMs();
-        refreshBackoff(regularState, now);
-        return remaining(regularState, now);
+        String snapshot;
+        long rem;
+        synchronized (stateLock) {
+            snapshot = refreshBackoff(regularState, now) ? snapshotStateLocked() : null;
+            rem = remaining(regularState, now);
+        }
+        persist(snapshot);
+        return rem;
     }
 
-    public synchronized long emergencyRemainingBackoffMs() {
+    public long emergencyRemainingBackoffMs() {
         long now = clock.elapsedRealtimeMs();
-        refreshBackoff(emergencyState, now);
-        return remaining(emergencyState, now);
+        String snapshot;
+        long rem;
+        synchronized (stateLock) {
+            snapshot = refreshBackoff(emergencyState, now) ? snapshotStateLocked() : null;
+            rem = remaining(emergencyState, now);
+        }
+        persist(snapshot);
+        return rem;
     }
 
     private VerifyResult verify(char[] pin, boolean emergency) {
         char[] input = pin == null ? new char[0] : pin;
-        boolean auditEmitted = false;
+        Object channelLock = emergency ? emergencyVerifyLock : regularVerifyLock;
         try {
-            PinEnvelope envelope = emergency ? emergencyEnvelope : regularEnvelope;
-            ChannelState state = emergency ? emergencyState : regularState;
-            long[] backoffSchedule = emergency ? emergencyBackoffMs : regularBackoffMs;
-            if (envelope == null) {
-                if (emergency) {
-                    auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_REJECTED, REASON_NOT_CONFIGURED);
+            synchronized (channelLock) {
+                PinEnvelope envelope;
+                long now;
+                boolean backoffActive = false;
+                long remainingBackoff = 0L;
+                String expiredSnapshot = null;
+                synchronized (stateLock) {
+                    envelope = emergency ? emergencyEnvelope : regularEnvelope;
+                    if (envelope == null) {
+                        now = 0L;
+                    } else {
+                        ChannelState state = emergency ? emergencyState : regularState;
+                        now = clock.elapsedRealtimeMs();
+                        if (refreshBackoff(state, now)) {
+                            expiredSnapshot = snapshotStateLocked();
+                        }
+                        if (state.backoffActive) {
+                            backoffActive = true;
+                            remainingBackoff = remaining(state, now);
+                        }
+                    }
                 }
-                return new VerifyResult(false, false, 0L, auditEmitted, REASON_NOT_CONFIGURED);
-            }
+                persist(expiredSnapshot);
 
-            long now = clock.elapsedRealtimeMs();
-            refreshBackoff(state, now);
-            if (state.backoffActive) {
-                long remaining = remaining(state, now);
-                if (emergency) {
-                    auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_BACKOFF, "remaining_ms=" + remaining);
+                if (envelope == null) {
+                    boolean audit = false;
+                    if (emergency) {
+                        audit = emitAudit(EVENT_EMERGENCY_PIN_REJECTED, REASON_NOT_CONFIGURED);
+                    }
+                    return new VerifyResult(false, false, 0L, audit, REASON_NOT_CONFIGURED);
                 }
-                return new VerifyResult(false, true, remaining, auditEmitted, REASON_BACKOFF_ACTIVE);
-            }
-
-            byte[] password = null;
-            byte[] derived = null;
-            boolean matched;
-            try {
-                password = charArrayToUtf8(input);
-                derived = pbkdf2HmacSha256(password, envelope.salt, envelope.iterations, HASH_LENGTH_BYTES);
-                matched = constantTimeEquals(derived, envelope.hash);
-            } catch (GeneralSecurityException | CharacterCodingException e) {
-                matched = false;
-            } finally {
-                wipe(password);
-                wipe(derived);
-            }
-
-            if (matched) {
-                state.reset();
-                if (emergency) {
-                    auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_ACCEPTED, "version=" + envelope.version);
+                if (backoffActive) {
+                    boolean audit = false;
+                    if (emergency) {
+                        audit = emitAudit(EVENT_EMERGENCY_PIN_BACKOFF,
+                                "remaining_ms=" + remainingBackoff);
+                    }
+                    return new VerifyResult(false, true, remainingBackoff, audit, REASON_BACKOFF_ACTIVE);
                 }
-                return new VerifyResult(true, false, 0L, auditEmitted, REASON_OK);
-            }
 
-            state.consecutiveFailures++;
-            if (state.consecutiveFailures >= maxFailures) {
-                int idx = Math.min(state.backoffLevel, backoffSchedule.length - 1);
-                long duration = backoffSchedule[idx];
-                state.backoffLevel++;
-                state.backoffActive = true;
-                state.backoffUntilElapsedMs = now + duration;
+                // UTF-8 编码与 PBKDF2 慢计算均在 stateLock 外执行，避免阻塞只读状态查询。
+                byte[] password = null;
+                byte[] derived = null;
+                boolean matched;
+                try {
+                    password = charArrayToUtf8(input);
+                    derived = kdfRunner.derive(password, envelope.salt, envelope.iterations,
+                            HASH_LENGTH_BYTES);
+                    matched = constantTimeEquals(derived, envelope.hash);
+                } catch (GeneralSecurityException | CharacterCodingException e) {
+                    matched = false;
+                } finally {
+                    wipe(password);
+                    wipe(derived);
+                }
+
+                boolean accepted = false;
+                boolean triggeredBackoff = false;
+                long backoffDuration = 0L;
+                int failuresAfter;
+                String snapshot;
+                synchronized (stateLock) {
+                    ChannelState state = emergency ? emergencyState : regularState;
+                    if (matched) {
+                        state.reset();
+                        accepted = true;
+                        failuresAfter = 0;
+                    } else {
+                        state.consecutiveFailures++;
+                        failuresAfter = state.consecutiveFailures;
+                        if (state.consecutiveFailures >= maxFailures) {
+                            long[] backoffSchedule = emergency ? emergencyBackoffMs : regularBackoffMs;
+                            int idx = Math.min(state.backoffLevel, backoffSchedule.length - 1);
+                            long duration = backoffSchedule[idx];
+                            state.backoffLevel++;
+                            state.backoffActive = true;
+                            state.backoffUntilElapsedMs = now + duration;
+                            triggeredBackoff = true;
+                            backoffDuration = duration;
+                        }
+                    }
+                    snapshot = snapshotStateLocked();
+                }
+                persist(snapshot);
+
+                boolean auditEmitted = false;
+                if (accepted) {
+                    if (emergency) {
+                        auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_ACCEPTED,
+                                "version=" + envelope.version);
+                    }
+                    return new VerifyResult(true, false, 0L, auditEmitted, REASON_OK);
+                }
+                if (triggeredBackoff) {
+                    if (emergency) {
+                        auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_REJECTED,
+                                "reason=" + REASON_BACKOFF_ACTIVE + ",remaining_ms=" + backoffDuration);
+                    }
+                    return new VerifyResult(false, true, backoffDuration, auditEmitted, REASON_INVALID_PIN);
+                }
                 if (emergency) {
                     auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_REJECTED,
-                            "reason=" + REASON_BACKOFF_ACTIVE + ",remaining_ms=" + duration);
+                            "reason=" + REASON_INVALID_PIN + ",failures=" + failuresAfter);
                 }
-                return new VerifyResult(false, true, duration, auditEmitted, REASON_INVALID_PIN);
+                return new VerifyResult(false, false, 0L, auditEmitted, REASON_INVALID_PIN);
             }
-
-            if (emergency) {
-                auditEmitted = emitAudit(EVENT_EMERGENCY_PIN_REJECTED,
-                        "reason=" + REASON_INVALID_PIN + ",failures=" + state.consecutiveFailures);
-            }
-            return new VerifyResult(false, false, 0L, auditEmitted, REASON_INVALID_PIN);
         } finally {
             Arrays.fill(input, '\0');
         }
     }
 
-    private static void refreshBackoff(ChannelState state, long now) {
+    /** 退避到期返回 true，提示调用方持久化状态变化。 */
+    private static boolean refreshBackoff(ChannelState state, long now) {
         if (state.backoffActive && now >= state.backoffUntilElapsedMs) {
             state.backoffActive = false;
+            return true;
         }
+        return false;
     }
 
     private static long remaining(ChannelState state, long now) {
@@ -305,6 +432,122 @@ public final class OfflinePinVerifier {
         }
         long rem = state.backoffUntilElapsedMs - now;
         return rem > 0L ? rem : 0L;
+    }
+
+    /** 构造状态快照（调用方必须持有 stateLock）；格式 v1 十字段以 | 分隔。 */
+    private String snapshotStateLocked() {
+        long now = clock.elapsedRealtimeMs();
+        return "v1|" + now
+                + "|" + regularState.consecutiveFailures
+                + "|" + regularState.backoffLevel
+                + "|" + (regularState.backoffActive ? 1 : 0)
+                + "|" + remaining(regularState, now)
+                + "|" + emergencyState.consecutiveFailures
+                + "|" + emergencyState.backoffLevel
+                + "|" + (emergencyState.backoffActive ? 1 : 0)
+                + "|" + remaining(emergencyState, now);
+    }
+
+    private void persist(String snapshot) {
+        if (persistence == null || snapshot == null) {
+            return;
+        }
+        try {
+            persistence.saveState(snapshot);
+        } catch (RuntimeException ignored) {
+            // 持久化失败不得让 PIN 校验流程抛异常。
+        }
+    }
+
+    private void restorePersistedState() {
+        if (persistence == null) {
+            return;
+        }
+        String raw;
+        try {
+            raw = persistence.loadState();
+        } catch (RuntimeException e) {
+            // 持久化读取本身失败也按损坏状态 fail-closed，不能让计数/退避被静默清零。
+            applyCorruptStateFailClosed();
+            return;
+        }
+        if (raw == null || raw.isEmpty()) {
+            // 空/null 视为首次启动尚无持久化状态。
+            return;
+        }
+        String[] parts = raw.split("\\|", -1);
+        if (parts.length != 10 || !"v1".equals(parts[0])) {
+            applyCorruptStateFailClosed();
+            return;
+        }
+        try {
+            long savedElapsedMs = Long.parseLong(parts[1]);
+            if (savedElapsedMs < 0L) {
+                throw new NumberFormatException("negative_anchor");
+            }
+            long now = clock.elapsedRealtimeMs();
+            restoreChannel(regularState, parts[2], parts[3], parts[4], parts[5], savedElapsedMs, now);
+            restoreChannel(emergencyState, parts[6], parts[7], parts[8], parts[9], savedElapsedMs, now);
+        } catch (NumberFormatException malformed) {
+            applyCorruptStateFailClosed();
+        }
+    }
+
+    /**
+     * 持久化串存在但损坏/版本不支持：fail-closed，两通道分别进入首级保守退避
+     * （常规 15s、保底 60s，从当前单调时钟起算），失败计数按 maxFailures 保守处理，
+     * 回写修复后状态且只记审计事件不打印原始串。
+     */
+    private void applyCorruptStateFailClosed() {
+        long now = clock.elapsedRealtimeMs();
+        applyConservativeBackoff(regularState, regularBackoffMs[0], now);
+        applyConservativeBackoff(emergencyState, emergencyBackoffMs[0], now);
+        String repaired = snapshotStateLocked();
+        emitAudit(EVENT_STATE_CORRUPT, "reason=invalid_persisted_state");
+        persist(repaired);
+    }
+
+    private void applyConservativeBackoff(ChannelState state, long durationMs, long now) {
+        state.consecutiveFailures = maxFailures;
+        state.backoffLevel = 1;
+        state.backoffActive = true;
+        state.backoffUntilElapsedMs = now + durationMs;
+    }
+
+    /**
+     * 恢复单通道状态：同一开机周期内按 elapsedRealtime 锚点扣减剩余退避；
+     * 设备重启导致 elapsedRealtime 归零（now < savedElapsedMs）时保留失败计数/级别，
+     * 并从新的 now 重新计时保存的剩余退避毫秒。
+     */
+    private static void restoreChannel(ChannelState state, String failuresField, String levelField,
+                                       String activeField, String remainingField,
+                                       long savedElapsedMs, long now) {
+        int failures = Integer.parseInt(failuresField);
+        int level = Integer.parseInt(levelField);
+        int activeFlag = Integer.parseInt(activeField);
+        long savedRemaining = Long.parseLong(remainingField);
+        if (failures < 0 || level < 0 || savedRemaining < 0L
+                || (activeFlag != 0 && activeFlag != 1)) {
+            throw new NumberFormatException("invalid_field");
+        }
+        state.consecutiveFailures = failures;
+        state.backoffLevel = level;
+        if (activeFlag == 0 || savedRemaining <= 0L) {
+            state.backoffActive = false;
+            state.backoffUntilElapsedMs = 0L;
+            return;
+        }
+        long effectiveRemaining = savedRemaining;
+        if (now >= savedElapsedMs) {
+            effectiveRemaining = savedRemaining - (now - savedElapsedMs);
+        }
+        if (effectiveRemaining > 0L) {
+            state.backoffActive = true;
+            state.backoffUntilElapsedMs = now + effectiveRemaining;
+        } else {
+            state.backoffActive = false;
+            state.backoffUntilElapsedMs = 0L;
+        }
     }
 
     private boolean emitAudit(String event, String detail) {

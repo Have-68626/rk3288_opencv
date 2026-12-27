@@ -1,6 +1,7 @@
 #include "vf_service/AssistantWsHub.h"
 
 #include "vf_service/AssistantWsHandshake.h"
+#include "vf_service/JsonLite.h"
 #include "vf_service/PlatformNet.h"
 #include "vf_service/WebSocketCodec.h"
 
@@ -134,6 +135,7 @@ const char* statusText(int status) {
         case 400: return "Bad Request";
         case 403: return "Forbidden";
         case 405: return "Method Not Allowed";
+        case 429: return "Too Many Requests";
         case 500: return "Internal Server Error";
         default: return "Bad Request";
     }
@@ -147,15 +149,24 @@ void writeHttpError(net::Socket s, int status, const std::string& code) {
     (void)sendAll(s, resp.data(), resp.size());
 }
 
-std::string extractJsonString(const std::string& json, const std::string& key) {
-    const std::string pat = "\"" + key + "\":\"";
-    const auto p = json.find(pat);
-    if (p == std::string::npos) return {};
-    const auto start = p + pat.size();
-    const auto e = json.find('"', start);
-    if (e == std::string::npos) return {};
-    return json.substr(start, e - start);
-}
+// R-03：预认证名额 RAII 守卫。名额在构造前经 CAS 占用；任何退出路径（含提前 return）都在
+// 析构时归还，握手成功后调用 release() 提前释放（已认证长连接不占配额）。
+struct PendingHandshakeGuard {
+    std::atomic<int>& counter;
+    bool armed = false;
+    PendingHandshakeGuard(std::atomic<int>& c, bool acquired) : counter(c), armed(acquired) {}
+    ~PendingHandshakeGuard() {
+        if (armed) counter.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    void release() {
+        if (armed) {
+            armed = false;
+            counter.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    }
+    PendingHandshakeGuard(const PendingHandshakeGuard&) = delete;
+    PendingHandshakeGuard& operator=(const PendingHandshakeGuard&) = delete;
+};
 
 std::uint64_t readBe64(const char* p) {
     std::uint64_t v = 0;
@@ -262,6 +273,23 @@ void AssistantWsHub::handleUpgrade(std::uintptr_t socketFd, const HttpFacesServe
         pairKey = it->second;
     }
 
+    // R-03（auth-model.md §9.5）：在发送 101 之前占用预认证名额；超限直接 429，不发 101。
+    bool acquired = false;
+    {
+        int cur = pendingHandshakes_.load(std::memory_order_relaxed);
+        while (cur < kMaxPendingHandshakes) {
+            if (pendingHandshakes_.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel)) {
+                acquired = true;
+                break;
+            }
+        }
+    }
+    if (!acquired) {
+        writeHttpError(s, 429, "too_many_pending_handshakes");
+        return;
+    }
+    PendingHandshakeGuard pendingGuard(pendingHandshakes_, true);
+
     const std::string accept = WebSocketCodec::computeAcceptKey(wsKey);
     if (accept.empty()) {
         writeHttpError(s, 500, "accept_key_failed");
@@ -286,17 +314,33 @@ void AssistantWsHub::handleUpgrade(std::uintptr_t socketFd, const HttpFacesServe
     WsFrame authFrame;
     const auto authRead = readNextFrame(s, buffer, authFrame, /*allowTimeoutRetry=*/false);
     if (authRead != FrameRead::Ok) return;
-    if (!authFrame.masked || !authFrame.fin || authFrame.opcode != WsOpcode::Text ||
-        authFrame.payload.find("\"type\":\"handshake_auth\"") == std::string::npos) {
+    if (!authFrame.masked || !authFrame.fin || authFrame.opcode != WsOpcode::Text) {
         (void)sendCloseFrame(s, 1002);
         return;
     }
-    const std::string clientMacHex = extractJsonString(authFrame.payload, "client_mac");
+    // R-15：握手帧严格 JSON 解析：必须是对象，顶层 type 严格等于 "handshake_auth"，
+    // client_mac 必须是字符串（十六进制校验仍由 AssistantWsHandshake 负责）。
+    JsonValue authDoc;
+    std::string parseErr;
+    if (!parseJson(authFrame.payload, authDoc, parseErr) || !authDoc.isObject()) {
+        (void)sendCloseFrame(s, 1002);
+        return;
+    }
+    const JsonValue* typeField = authDoc.find("type");
+    const JsonValue* macField = authDoc.find("client_mac");
+    if (!typeField || !typeField->isString() || typeField->s != "handshake_auth" ||
+        !macField || !macField->isString()) {
+        (void)sendCloseFrame(s, 1002);
+        return;
+    }
+    const std::string clientMacHex = macField->s;
     if (!AssistantWsHandshake::serverVerifyClientMac(pairKey, serverId, nodeId, clientNonce, serverNonce,
                                                      clientMacHex, err)) {
         (void)sendCloseFrame(s, 1008);
         return;
     }
+    // 认证完成：不再计入预认证名额。
+    pendingGuard.release();
 
     CryptoBytes kc2s;
     CryptoBytes ks2c;
@@ -314,6 +358,12 @@ void AssistantWsHub::handleUpgrade(std::uintptr_t socketFd, const HttpFacesServe
     conn->sock = s;
     conn->session = std::move(session);
     conn->handshakeComplete = true;
+    // R-04：断开状态必须在 conn->txMu 内与 sendEncryptedToNode 的发送临界区互斥，
+    // 确保返回后调用方关闭 fd 时不会有在途/后续 send 复用该 fd。
+    auto markDisconnected = [](const std::shared_ptr<Connection>& c) {
+        std::lock_guard<std::mutex> tx(c->txMu);
+        c->connected = false;
+    };
     {
         std::shared_ptr<Connection> old;
         {
@@ -321,19 +371,22 @@ void AssistantWsHub::handleUpgrade(std::uintptr_t socketFd, const HttpFacesServe
             const auto it = connections_.find(nodeId);
             if (it != connections_.end()) {
                 old = it->second;
-                old->connected = false;
                 it->second = conn;
             } else {
                 connections_[nodeId] = conn;
             }
         }
-        if (old) net::shutdownBoth(old->sock);
+        if (old) {
+            // 先释放 mu_ 再取 old->txMu，避免与 sendEncryptedToNode 形成锁序反转。
+            markDisconnected(old);
+            net::shutdownBoth(old->sock);
+        }
     }
 
     const std::string handshakeOk = "{\"type\":\"handshake_ok\",\"protocol_version\":1,\"server_utc_ms\":" +
                                     std::to_string(utcNowMs()) + "}";
     if (!sendWsFrame(s, WsOpcode::Text, handshakeOk)) {
-        conn->connected = false;
+        markDisconnected(conn);
         removeConnection(nodeId, conn);
         return;
     }
@@ -410,7 +463,7 @@ void AssistantWsHub::handleUpgrade(std::uintptr_t socketFd, const HttpFacesServe
         conn->lastRxSeq = seq;
         if (handler) handler(nodeId, plain);
     }
-    conn->connected = false;
+    markDisconnected(conn);
     removeConnection(nodeId, conn);
 }
 

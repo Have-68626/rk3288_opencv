@@ -12,7 +12,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** 运行时 EXIT_KIOSK 接收器：纯 JVM 策略、脱敏与分发行为，以及源码出口约束。 */
+/**
+ * 运行时 EXIT_KIOSK 接收器：纯 JVM 策略、脱敏与分发行为，以及源码出口约束。
+ *
+ * <p>受项目未引入 Robolectric 限制，本文件仅覆盖包级逻辑与源码守卫，不替代 {@code onReceive}
+ * 运行时测试；真实广播验证见真机验收（Wave 4 Task W4-4）。
+ */
 public class AssistantExitKioskReceiverTest {
 
     @Test
@@ -91,6 +96,29 @@ public class AssistantExitKioskReceiverTest {
     }
 
     @Test
+    public void sanitizeReasonStripsUnicodeLineSeparators() {
+        String raw = "line1\u2028line2\u2029line3\u0085line4\u0000line5\u009Fend";
+        String cleaned = AssistantExitKioskReceiver.sanitizeReason(raw);
+        assertFalse(cleaned.contains("\n"));
+        assertFalse(cleaned.contains("\r"));
+        assertFalse(cleaned.contains("\t"));
+        assertTrue(cleaned.length() <= AssistantExitKioskReceiver.MAX_REASON_LENGTH);
+        for (int i = 0; i < cleaned.length(); i++) {
+            char c = cleaned.charAt(i);
+            assertFalse("不得含 C0/C1 控制符: " + (int) c, c < 0x20 || (c >= 0x7F && c <= 0x9F));
+            assertFalse("不得含 Unicode 行分隔符/段分隔符: " + (int) c,
+                    c == '\u2028' || c == '\u2029');
+        }
+        assertEquals("unspecified", AssistantExitKioskReceiver.sanitizeReason("\u2028\u2029\u0001\u0085"));
+        assertEquals("unspecified", AssistantExitKioskReceiver.sanitizeReason("   \u2028 \u2029  "));
+
+        String longWithSeparator = "a\u2028" + repeat('z', 80);
+        String truncated = AssistantExitKioskReceiver.sanitizeReason(longWithSeparator);
+        assertFalse(truncated.contains("\u2028"));
+        assertTrue(truncated.length() <= AssistantExitKioskReceiver.MAX_REASON_LENGTH);
+    }
+
+    @Test
     public void receiverSourceChecksMarkerAndLockStateWithoutStartActivity() throws Exception {
         String src = readSource("AssistantExitKioskReceiver.java");
         assertTrue("必须复用开机逃生标记路径", src.contains("AssistantBootReceiver.ESCAPE_MARKER_PATH"));
@@ -135,8 +163,35 @@ public class AssistantExitKioskReceiverTest {
         String onDestroy = methodBody(src, "protected void onDestroy()");
         assertTrue("onDestroy 必须注销接收器", onDestroy.contains("unregisterReceiver"));
         assertTrue("onDestroy 必须关闭 PIN 线程池", onDestroy.contains("shutdownNow()"));
-        assertTrue("onDestroy 必须兜底重置锁定态",
-                onDestroy.contains("KioskLockController.setLockScreenActive(false)"));
+        assertTrue("onDestroy 必须只释放本实例锁屏令牌，旧实例不得清掉新实例活跃标记",
+                onDestroy.contains("KioskLockController.releaseLockScreenActive(lockScreenToken)"));
+        assertFalse("onDestroy 不得再调用绕过引用计数的全局清零 setLockScreenActive",
+                onDestroy.contains("setLockScreenActive"));
+
+        String onCreate = methodBody(src, "protected void onCreate(Bundle savedInstanceState)");
+        assertTrue("onCreate 必须先接管/登记锁屏令牌",
+                onCreate.contains("adoptOrAcquireLockToken(getIntent())"));
+        assertTrue("onCreate 必须先登记令牌再切 LOCKED，避免 tick 兜底重复拉起",
+                onCreate.indexOf("adoptOrAcquireLockToken(getIntent())")
+                        < onCreate.indexOf("controller.startLocked()"));
+
+        String adopt = methodBody(src, "private void adoptOrAcquireLockToken(Intent intent)");
+        assertTrue("令牌接管必须从 Intent 取回控制器下发的锁屏令牌",
+                adopt.contains("EXTRA_LOCK_SCREEN_TOKEN"));
+        assertTrue("无有效令牌时必须自行登记锁屏引用计数",
+                adopt.contains("KioskLockController.acquireLockScreenActive()"));
+        assertTrue("新活跃令牌必须替换旧令牌并释放本实例旧令牌",
+                adopt.contains("KioskLockController.isLockScreenTokenActive(extraToken)")
+                        && adopt.contains("KioskLockController.releaseLockScreenActive(lockScreenToken)"));
+        String onNewIntent = methodBody(src, "protected void onNewIntent(Intent intent)");
+        assertTrue("onNewIntent 必须重新接管活跃令牌",
+                onNewIntent.contains("setIntent(intent)") && onNewIntent.contains("adoptOrAcquireLockToken(intent)"));
+
+        String readAndClearPin = methodBody(src, "private static char[] readAndClearPin(EditText input)");
+        assertTrue("PIN 输入必须逐字符拷入 char[] 并原地清空 Editable",
+                readAndClearPin.contains("getChars(") && readAndClearPin.contains("clear()"));
+        assertFalse("PIN 输入不得生成不可擦除的 String 副本",
+                readAndClearPin.contains("toString()"));
 
         String onResume = methodBody(src, "protected void onResume()");
         assertTrue("onResume 必须具备 exiting || isFinishing() 守卫",

@@ -70,6 +70,7 @@ add_executable(linux_local_service
     "src/service/src/WebSocketCodec.cpp"
     "src/service/src/AssistantWsHandshake.cpp"
     "src/service/src/AssistantWsHub.cpp"
+    "src/service/src/AssistantRuntime.cpp"
     "src/service/src/EventLogger.cpp"
     "src/service/src/JsonEndpointHandlers.cpp"
     "src/cpp/src/FileHash.cpp"
@@ -99,6 +100,15 @@ add_custom_command(TARGET linux_local_service POST_BUILD
             ${CMAKE_CURRENT_SOURCE_DIR}/src/service/app/webroot
             $<TARGET_FILE_DIR:linux_local_service>/webroot
     COMMENT "Copy webroot for Linux HTTP static hosting"
+)
+
+# 节假日样例表随可执行文件部署到 <exeDir>/config/，供 AssistantRuntime 后台刷新加载。
+add_custom_command(TARGET linux_local_service POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:linux_local_service>/config
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/holidays_sample.json
+            $<TARGET_FILE_DIR:linux_local_service>/config/holidays_sample.json
+    COMMENT "Copy holiday sample table for Linux local service"
 )
 
 # 服务冒烟：启动 → /api/v1/health = 200 → SIGTERM 优雅退出。端口被占用时 SKIP（77）。

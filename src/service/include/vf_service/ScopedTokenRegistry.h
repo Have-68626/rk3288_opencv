@@ -20,6 +20,8 @@ struct ScopedTokenInfo {
     AuthScope scope = AuthScope::L0Read;
     std::string label;
     bool revoked = false;
+    // R-06（auth-model.md §9.5）：L1 公开锁屏卡片能力位，默认 false、仅 Admin 签发时授予。
+    bool allowPublicLockscreen = false;
 };
 
 // A1-1：L0Read / L1Write 作用域 Token 注册表。
@@ -32,8 +34,10 @@ public:
     explicit ScopedTokenRegistry(std::filesystem::path storagePath = {});
 
     // 只允许签发 L0Read / L1Write（Admin 凭据来自环境变量，不入注册表）。
+    // allowPublicLockscreen 仅 L1Write 可携带（L0Read + true → capability_requires_l1_write）。
     bool issueToken(AuthScope scope, const std::string& label, std::string& tokenPlainOut,
-                    std::string& tokenIdOut, std::string* errOut = nullptr);
+                    std::string& tokenIdOut, std::string* errOut = nullptr,
+                    bool allowPublicLockscreen = false);
 
     // 吊销后立即失效；未知 tokenId 返回 false。
     bool revokeToken(const std::string& tokenId, std::string* errOut = nullptr);
@@ -41,9 +45,10 @@ public:
     // 仅返回 tokenId / scope / label / revoked（永不返回明文或摘要）。
     std::vector<ScopedTokenInfo> listTokens() const;
 
-    // 恒定时间比对；命中未吊销的 L0Read / L1Write token 时回填 matchedScopeOut / labelOut。
-    bool authenticate(const std::string& bearerToken, AuthScope& matchedScopeOut,
-                      std::string& labelOut) const;
+    // 恒定时间比对；命中未吊销的 L0Read / L1Write token 时回填 matchedScopeOut / labelOut，
+    // 可选回填 tokenIdOut 与 allowPublicLockscreenOut（审计归属与能力位判定）。
+    bool authenticate(const std::string& bearerToken, AuthScope& matchedScopeOut, std::string& labelOut,
+                      std::string* tokenIdOut = nullptr, bool* allowPublicLockscreenOut = nullptr) const;
 
     bool load(std::string* errOut = nullptr);
     bool saveAtomic(std::string* errOut = nullptr);
@@ -54,6 +59,7 @@ private:
         AuthScope scope = AuthScope::L0Read;
         std::string label;
         bool revoked = false;
+        bool allowPublicLockscreen = false;
         std::string digestHex;  // SHA-256(明文 token) 的十六进制
     };
 

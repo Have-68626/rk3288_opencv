@@ -236,6 +236,33 @@ static bool isAllowedAuthority(const HttpFacesServer::HttpRequest& req, const st
            stripHostBrackets(reqHost) == stripHostBrackets(bind);
 }
 
+// R-03（auth-model §3.5/§3.6）：Origin 绑定感知判定，调用方保证 Origin 头存在。
+// 空值或 "null"（无源上下文）、host 非法一律拒绝；回环 Origin 恒放行（本机页面）；
+// 非回环绑定按绑定模式判定同源（回环绑定拒绝；通配绑定要求与请求 Host 同源；指定 IP 要求等于 bindHost）。
+static bool originAllowedForBind(const HttpFacesServer::HttpRequest& req, const std::string& origin,
+                                 const std::string& bindHost) {
+    if (origin.empty() || origin == "null") return false;
+    const std::string originH = originHost(origin);
+    if (originH.empty()) return false;
+    if (isLoopbackHost(originH)) return true;
+    if (isLoopbackBindHost(bindHost)) return false;
+    if (isWildcardBindHost(bindHost)) {
+        std::string reqHost;
+        if (!parseSingleHostHeader(req, reqHost)) return false;
+        return stripHostBrackets(originH) == stripHostBrackets(reqHost);
+    }
+    return stripHostBrackets(originH) == stripHostBrackets(bindHost);
+}
+
+// R-03：/ws/assistant 升级前来源校验。Sec-Fetch-Site 存在时仅 cross-site 拒绝（与 §3.5 决策树一致）；
+// 缺失时回退 Origin（缺失放行 curl/非浏览器客户端，存在则按绑定模式判定）。
+static bool wsUpgradeOriginAllowed(const HttpFacesServer::HttpRequest& req, const std::string& bindHost) {
+    std::string v;
+    if (getHeaderValue(req, "sec-fetch-site", v)) return toLower(v) != "cross-site";
+    if (!getHeaderValue(req, "origin", v)) return true;
+    return originAllowedForBind(req, v, bindHost);
+}
+
 // 把 bindHost 解析为 sockaddr（IPv4/IPv6；localhost 归一为 127.0.0.1）。
 static bool resolveBindEndpoint(const std::string& bindHost, int port, sockaddr_storage& out,
                                 int& family, int& addrLen) {
@@ -736,17 +763,21 @@ HttpFacesServer::HttpResponse HttpFacesServer::jsonErr(int httpStatus, const std
 
 // ──── 路由调度 ───────────────────────────────────────────────
 
-HttpFacesServer::HttpResponse HttpFacesServer::handleRequest(const HttpRequest& req, AuthScope callerScope) {
-    if (startsWith(req.path, "/api") || req.path == "/openapi.json") return handleApi(req, callerScope);
+HttpFacesServer::HttpResponse HttpFacesServer::handleRequest(const HttpRequest& req,
+                                                              const CallerIdentity& caller) {
+    if (startsWith(req.path, "/api") || req.path == "/openapi.json") return handleApi(req, caller);
     return handleStaticOrFallback(req);
 }
 
-HttpFacesServer::HttpResponse HttpFacesServer::handleApi(const HttpRequest& req, AuthScope callerScope) {
+HttpFacesServer::HttpResponse HttpFacesServer::handleApi(const HttpRequest& req, const CallerIdentity& caller) {
     EndpointContext ctx;
     ctx.pipe = pipe_;
     ctx.settings = settings_;
     ctx.port = port_;
-    ctx.callerScope = callerScope;
+    ctx.callerScope = caller.scope;
+    ctx.callerLabel = caller.label;
+    ctx.callerTokenId = caller.tokenId;
+    ctx.callerAllowPublicLockscreen = caller.allowPublicLockscreen;
     ctx.assistantStore = assistantStore_;
     ctx.scopedTokens = scopedTokens_;
     ctx.wsHub = wsHub_;
@@ -815,26 +846,21 @@ bool HttpFacesServer::isAnonymousPath(const std::string& path) const {
     return path == "/api/v1/health" || path == "/api/v1/acceleration";
 }
 
-bool HttpFacesServer::requestAuthorized(const HttpRequest& req) const {
-    AuthScope scope = AuthScope::Anonymous;
-    std::string label;
-    return authorizeRequest(req, scope, label);
-}
-
-bool HttpFacesServer::authorizeRequest(const HttpRequest& req, AuthScope& matchedScope,
-                                       std::string& matchedLabel) const {
-    matchedScope = AuthScope::Anonymous;
-    matchedLabel.clear();
+bool HttpFacesServer::authorizeRequest(const HttpRequest& req, CallerIdentity& caller) const {
+    caller = CallerIdentity{};
+    caller.scope = AuthScope::Anonymous;
     // A1-1（auth-model.md §9.3）：/ws/assistant 豁免外层 HTTP 全局 Admin Bearer Token，
     // 升级请求直接交由 WS 握手处理器（双向 PSK 认证在该层强制）。
     if (req.path == "/ws/assistant") {
-        matchedScope = AuthScope::WsPskOnly;
+        caller.scope = AuthScope::WsPskOnly;
         return true;
     }
     // 未启用认证（未配置 token）= 兼容模式：全匿名放行（规格 §3.3 残余风险），
     // 并以 Admin 作用域放行以保持既有端点行为。
     if (authToken_.empty()) {
-        matchedScope = AuthScope::Admin;
+        caller.scope = AuthScope::Admin;
+        caller.label = "admin";
+        caller.tokenId = "env";
         return true;
     }
     // 匿名白名单：静态文件 + 只读状态端点。
@@ -860,17 +886,23 @@ bool HttpFacesServer::authorizeRequest(const HttpRequest& req, AuthScope& matche
 
     // 恒定时间比较：防时序侧信道（规格 §4）。
     if (constantTimeEquals(token, authToken_)) {
-        matchedScope = AuthScope::Admin;
+        caller.scope = AuthScope::Admin;
+        caller.label = "admin";
+        caller.tokenId = "env";
         return true;
     }
     // A1-1：L0/L1 作用域 Token 注册表（Admin 凭据未命中时才查询，绝不降级 Admin）。
     if (scopedTokens_ != nullptr) {
         AuthScope scope = AuthScope::Anonymous;
         std::string label;
-        if (scopedTokens_->authenticate(token, scope, label) &&
+        std::string tokenId;
+        bool allowPublicLockscreen = false;
+        if (scopedTokens_->authenticate(token, scope, label, &tokenId, &allowPublicLockscreen) &&
             (scope == AuthScope::L0Read || scope == AuthScope::L1Write)) {
-            matchedScope = scope;
-            matchedLabel = label;
+            caller.scope = scope;
+            caller.label = label;
+            caller.tokenId = tokenId;
+            caller.allowPublicLockscreen = (scope == AuthScope::L1Write) && allowPublicLockscreen;
             return true;
         }
     }
@@ -910,18 +942,7 @@ bool HttpFacesServer::csrfCheckPasses(const HttpRequest& req) const {
     }
     // 2) 旧浏览器无 Sec-Fetch-Site：回退校验 Origin；缺失 → 放行（curl/API 客户端）。
     if (getHeaderValue(req, "origin", v)) {
-        if (v.empty() || v == "null") return false;  // 无源上下文（沙箱 iframe/data:）跨站风险高
-        const std::string originH = originHost(v);
-        if (originH.empty()) return false;
-        // M4-2b：回环 Origin 恒放行（本机页面）；非回环绑定按 auth-model §3.6 判定。
-        if (isLoopbackHost(originH)) return true;
-        if (isLoopbackBindHost(bindHost_)) return false;
-        if (isWildcardBindHost(bindHost_)) {
-            std::string reqHost;
-            if (!parseSingleHostHeader(req, reqHost)) return false;
-            return stripHostBrackets(originH) == stripHostBrackets(reqHost);
-        }
-        return stripHostBrackets(originH) == stripHostBrackets(bindHost_);
+        return originAllowedForBind(req, v, bindHost_);
     }
     return true;
 }
@@ -947,9 +968,8 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
     // 同时覆盖 EndpointRegistry 路由与 StreamSessionRunner 旁路两类请求，
     // 避免"注册表已锁但流漏放行"（规格 §4）。未通过 → 401，不执行任何 handler。
     // A1-1：同时解析调用方作用域（Admin / L0Read / L1Write / Anonymous / WsPskOnly）。
-    AuthScope callerScope = AuthScope::Admin;
-    std::string matchedLabel;
-    if (!authorizeRequest(req, callerScope, matchedLabel)) {
+    CallerIdentity caller;
+    if (!authorizeRequest(req, caller)) {
         (void)writeResponse(sock, unauthorizedResponse());
         return;
     }
@@ -972,6 +992,11 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
     // A1-1（auth-model.md §9.3）：/ws/assistant 走 WS 握手层（已豁免外层 Admin Bearer）；
     // 未安装 WS 引擎处理器时返回 503，不落回静态文件或匿名 API。
     if (req.path == "/ws/assistant") {
+        // R-03（auth-model.md §9.5）：升级前校验跨站来源信号；拒绝时绝不调用 WS 处理器/回 101。
+        if (!wsUpgradeOriginAllowed(req, bindHost_)) {
+            (void)writeResponse(sock, crossSiteForbiddenResponse());
+            return;
+        }
         // A1-3：已安装 WS 枢纽时由会话处理器接管 socket（101 升级与后续帧读写均在其中完成）。
         if (wsAssistantSessionHandler_) {
             wsAssistantSessionHandler_(sock, req);
@@ -986,6 +1011,13 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
 
     // 流式端点统一：StreamSessionRunner 接管 socket 生命周期
     if (stream::isStreamRequest(req.path, req.method)) {
+        // R-02（auth-model.md §9.5）：流暴露相机画面与人脸结果，统一要求 Admin 作用域；
+        // L0/L1 越权返回 403 JSON 错误体，不进入 StreamSessionRunner。
+        // 兼容模式（未配置 token）authorizeRequest 已返回 Admin，行为不变。
+        if (caller.scope != AuthScope::Admin) {
+            (void)writeResponse(sock, jsonErr(403, "forbidden", "权限不足"));
+            return;
+        }
         const StreamType st = (req.path == "/api/v1/preview.mjpeg")
                                   ? StreamType::Mjpeg
                                   : StreamType::Sse;
@@ -993,7 +1025,7 @@ void HttpFacesServer::handleClient(std::uintptr_t sock) {
         return;
     }
 
-    const HttpResponse resp = handleRequest(req, callerScope);
+    const HttpResponse resp = handleRequest(req, caller);
     (void)writeResponse(sock, resp);
 }
 

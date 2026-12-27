@@ -10,11 +10,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace vf_service;
@@ -343,4 +345,330 @@ TEST(AssistantStore, PinEnvelopesPersistWithoutPlaintextAndRejectVersionDowngrad
     PinKdfEnvelope finalRegular;
     ASSERT_TRUE(reloaded2.getRegularPin(finalRegular));
     EXPECT_EQ(finalRegular.version, 4u);
+}
+
+// R-05/R-06/R-07/R-09/R-12：落盘失败（.tmp 路径被目录占用）时原子写穿接口返回 false 且内存完全回滚。
+TEST(AssistantStore, AtomicWriteRollsBackMemoryOnPersistFailure) {
+    const auto path = makeTestStorePath(L"atomic_rollback");
+    AssistantStore store(path);
+    std::string err;
+
+    // 建立基线状态并成功落盘。
+    TodoItem t;
+    t.todoId = "todo-rb";
+    t.title = "baseline";
+    t.note = "note";
+    t.lastWriter = "laptop";
+    TodoItem saved;
+    ASSERT_TRUE(store.upsertLocalTodo(t, saved, &err)) << err;
+    LockPolicyConfig policy = store.getPolicy();
+    policy.autoLockIdleSec = 111;
+    ASSERT_TRUE(store.setPolicy(policy, &err)) << err;
+    PinKdfEnvelope pin;
+    ASSERT_TRUE(derivePinEnvelope("804213", 3, false, pin, err)) << err;
+    ASSERT_TRUE(store.setRegularPin(pin, &err)) << err;
+    ASSERT_TRUE(store.saveAtomic(&err)) << err;
+
+    // 用同名目录占住 .tmp 路径：ofstream 打开目录失败 → 每次写穿都返回 write_failed。
+    std::filesystem::path tmpPath = path;
+    tmpPath += ".tmp";
+    std::error_code ec;
+    std::filesystem::create_directories(tmpPath, ec);
+    ASSERT_TRUE(std::filesystem::is_directory(tmpPath));
+
+    const auto todosBefore = store.listTodos(true);
+    const auto policyBefore = store.getPolicy();
+    PinKdfEnvelope pinBefore;
+    ASSERT_TRUE(store.getRegularPin(pinBefore));
+
+    TodoItem fresh;
+    fresh.todoId = "todo-new";
+    fresh.title = "new";
+    fresh.lastWriter = "laptop";
+    TodoItem out;
+    EXPECT_FALSE(store.createTodoAtomic(fresh, out, &err));
+    EXPECT_EQ(err, "write_failed");
+
+    TodoPatch patch;
+    patch.hasTitle = true;
+    patch.title = "edited";
+    patch.hasCompleted = true;
+    patch.completed = true;
+    EXPECT_FALSE(store.patchTodoAtomic("todo-rb", patch, out, &err));
+    EXPECT_EQ(err, "write_failed");
+
+    EXPECT_FALSE(store.deleteTodoAtomic("todo-rb", out, &err));
+    EXPECT_EQ(err, "write_failed");
+
+    LockPolicyConfig newPolicy = policyBefore;
+    newPolicy.autoLockIdleSec = 222;
+    EXPECT_FALSE(store.setPolicyAtomic(newPolicy, &err));
+    EXPECT_EQ(err, "write_failed");
+
+    // R-05：策略部分更新落盘失败同样回滚（savedOut 不赋值）。
+    PolicyPatch policyPatch;
+    policyPatch.hasAutoLockIdleSec = true;
+    policyPatch.autoLockIdleSec = 222;
+    policyPatch.hasFaceLockThreshold = true;
+    policyPatch.faceLockThreshold = 0.5;
+    LockPolicyConfig policyOut;
+    policyOut.autoLockIdleSec = -7;  // 失败时不得被覆盖
+    EXPECT_FALSE(store.patchPolicyAtomic(policyPatch, policyOut, &err));
+    EXPECT_EQ(err, "write_failed");
+    EXPECT_EQ(policyOut.autoLockIdleSec, -7);
+
+    FeedCardEnvelope card;
+    card.cardId = "c-rb";
+    card.cardType = "weather";
+    card.source = "ext.agent";
+    card.visibility = "private_unlocked";
+    card.docRev = 1;
+    ASSERT_TRUE(store.listCards(true).empty());
+    FeedCardEnvelope cardOut;
+    const CardWriteContext adminCaller{true, true};
+    EXPECT_FALSE(store.upsertCardAtomic(card, adminCaller, cardOut, &err));
+    EXPECT_EQ(err, "write_failed");
+
+    PinKdfEnvelope pinNext = pin;
+    pinNext.version = 4;
+    EXPECT_FALSE(store.setRegularPinAtomic(pinNext, &err));
+    EXPECT_EQ(err, "write_failed");
+    EXPECT_FALSE(store.setEmergencyPinAtomic(pinNext, &err));
+    EXPECT_EQ(err, "write_failed");
+
+    // 内存状态与失败前完全一致。
+    const auto todosAfter = store.listTodos(true);
+    ASSERT_EQ(todosAfter.size(), todosBefore.size());
+    ASSERT_EQ(todosAfter.size(), 1u);
+    EXPECT_EQ(todosAfter[0].todoId, "todo-rb");
+    EXPECT_EQ(todosAfter[0].title, "baseline");
+    EXPECT_EQ(todosAfter[0].docRev, 1u);
+    EXPECT_FALSE(todosAfter[0].deleted);
+    EXPECT_FALSE(todosAfter[0].completed);
+    EXPECT_EQ(store.getPolicy().autoLockIdleSec, 111);
+    PinKdfEnvelope pinAfter;
+    ASSERT_TRUE(store.getRegularPin(pinAfter));
+    EXPECT_EQ(pinAfter.version, 3u);
+    EXPECT_EQ(pinAfter.hashB64, pinBefore.hashB64);
+    PinKdfEnvelope emergencyAfter;
+    EXPECT_FALSE(store.getEmergencyPin(emergencyAfter));
+    EXPECT_TRUE(store.listCards(true).empty());
+
+    // 解除占用后同一原子接口成功落盘。
+    std::filesystem::remove_all(tmpPath, ec);
+    TodoItem savedNew;
+    ASSERT_TRUE(store.createTodoAtomic(fresh, savedNew, &err)) << err;
+    EXPECT_EQ(savedNew.docRev, 1u);
+    EXPECT_EQ(savedNew.todoId, "todo-new");
+    EXPECT_EQ(store.listTodos(true).size(), 2u);
+}
+
+// R-09/R-10：同版本（==）与更低版本均拒绝 pin_version_downgrade；无效信封拒绝。
+// PIN 字节长度 6..64 属 HTTP 层校验，由 test_assistant_http_api.cpp 覆盖。
+TEST(AssistantStore, PinRejectsEqualVersionAndTooShortLength) {
+    const auto path = makeTestStorePath(L"pin_equal_version");
+    AssistantStore store(path);
+    std::string err;
+
+    PinKdfEnvelope regularV3;
+    ASSERT_TRUE(derivePinEnvelope("804213", 3, false, regularV3, err)) << err;
+    ASSERT_TRUE(store.setRegularPinAtomic(regularV3, &err)) << err;
+
+    // 同版本（== existing.version）必须拒绝且不覆盖既有信封。
+    PinKdfEnvelope sameVersion = regularV3;
+    EXPECT_FALSE(store.setRegularPinAtomic(sameVersion, &err));
+    EXPECT_EQ(err, "pin_version_downgrade");
+    PinKdfEnvelope still;
+    ASSERT_TRUE(store.getRegularPin(still));
+    EXPECT_EQ(still.version, 3u);
+    EXPECT_EQ(still.hashB64, regularV3.hashB64);
+
+    // 更低版本拒绝。
+    PinKdfEnvelope lower = regularV3;
+    lower.version = 2;
+    EXPECT_FALSE(store.setRegularPinAtomic(lower, &err));
+    EXPECT_EQ(err, "pin_version_downgrade");
+
+    // 既有非原子入口同样拒绝同版本（对齐 Android <= 语义）。
+    EXPECT_FALSE(store.setRegularPin(sameVersion, &err));
+    EXPECT_EQ(err, "pin_version_downgrade");
+
+    // 更高版本成功。
+    PinKdfEnvelope v4 = regularV3;
+    v4.version = 4;
+    ASSERT_TRUE(store.setRegularPinAtomic(v4, &err)) << err;
+    ASSERT_TRUE(store.getRegularPin(still));
+    EXPECT_EQ(still.version, 4u);
+
+    // 保底 PIN：同版本拒绝。
+    PinKdfEnvelope emergencyV1 = regularV3;
+    emergencyV1.version = 1;
+    ASSERT_TRUE(store.setEmergencyPinAtomic(emergencyV1, &err)) << err;
+    EXPECT_FALSE(store.setEmergencyPinAtomic(emergencyV1, &err));
+    EXPECT_EQ(err, "pin_version_downgrade");
+
+    // 无效信封：空盐、摘要非 32 字节（Base64 解码后 16 字节）均拒绝。
+    PinKdfEnvelope badSalt = regularV3;
+    badSalt.version = 9;
+    badSalt.saltB64.clear();
+    EXPECT_FALSE(store.setRegularPinAtomic(badSalt, &err));
+    EXPECT_EQ(err, "invalid_pin_envelope");
+
+    const std::vector<std::uint8_t> shortHash(16, 0x22);
+    std::string shortB64;
+    ASSERT_TRUE(base64Encode(shortHash, shortB64));
+    PinKdfEnvelope badHash = regularV3;
+    badHash.version = 9;
+    badHash.hashB64 = shortB64;
+    EXPECT_FALSE(store.setRegularPinAtomic(badHash, &err));
+    EXPECT_EQ(err, "invalid_pin_envelope");
+    ASSERT_TRUE(store.getRegularPin(still));
+    EXPECT_EQ(still.version, 4u);
+}
+
+// R-05：多线程并发原子更新不同待办与策略、并发新建，全部成功且无更新丢失。
+TEST(AssistantStore, ConcurrentTodoAndPolicyUpdatesNeverLoseUpdates) {
+    const auto path = makeTestStorePath(L"concurrent");
+    AssistantStore store(path);
+    std::string err;
+
+    constexpr int kPreCreated = 8;
+    for (int i = 0; i < kPreCreated; ++i) {
+        TodoItem t;
+        t.todoId = "todo-" + std::to_string(i);
+        t.title = "title-" + std::to_string(i);
+        t.lastWriter = "laptop";
+        TodoItem saved;
+        ASSERT_TRUE(store.createTodoAtomic(t, saved, &err)) << err;
+    }
+
+    std::atomic<int> failures{0};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < kPreCreated; ++i) {
+        threads.emplace_back([&store, &failures, i] {
+            TodoPatch patch;
+            patch.hasTitle = true;
+            patch.title = "updated-" + std::to_string(i);
+            patch.hasCompleted = true;
+            patch.completed = true;
+            TodoItem saved;
+            std::string threadErr;
+            if (!store.patchTodoAtomic("todo-" + std::to_string(i), patch, saved, &threadErr)) ++failures;
+        });
+    }
+    for (int i = 0; i < kPreCreated; ++i) {
+        threads.emplace_back([&store, &failures, i] {
+            TodoItem t;
+            t.todoId = "new-" + std::to_string(i);
+            t.title = "new-title-" + std::to_string(i);
+            TodoItem saved;
+            std::string threadErr;
+            if (!store.createTodoAtomic(t, saved, &threadErr)) ++failures;
+        });
+    }
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&store, &failures, i] {
+            LockPolicyConfig p = store.getPolicy();
+            p.autoLockIdleSec = 100 + i;
+            std::string threadErr;
+            if (!store.setPolicyAtomic(p, &threadErr)) ++failures;
+        });
+    }
+    for (auto& th : threads) th.join();
+    EXPECT_EQ(failures.load(), 0);
+
+    const auto todos = store.listTodos(true);
+    ASSERT_EQ(todos.size(), static_cast<std::size_t>(kPreCreated * 2));
+    for (int i = 0; i < kPreCreated; ++i) {
+        const TodoItem* updated = findTodo(todos, "todo-" + std::to_string(i));
+        ASSERT_NE(updated, nullptr);
+        EXPECT_EQ(updated->title, "updated-" + std::to_string(i));
+        EXPECT_TRUE(updated->completed);
+        EXPECT_EQ(updated->docRev, 2u);
+        EXPECT_EQ(updated->lastWriter, "laptop");
+        const TodoItem* created = findTodo(todos, "new-" + std::to_string(i));
+        ASSERT_NE(created, nullptr);
+        EXPECT_EQ(created->title, "new-title-" + std::to_string(i));
+        EXPECT_EQ(created->docRev, 1u);
+    }
+    const int idle = store.getPolicy().autoLockIdleSec;
+    EXPECT_TRUE(idle >= 100 && idle <= 103) << idle;
+
+    // 每次写穿都已落盘：重载结果与内存一致。
+    AssistantStore reloaded(path);
+    ASSERT_TRUE(reloaded.load(&err)) << err;
+    EXPECT_EQ(reloaded.listTodos(true).size(), todos.size());
+    EXPECT_EQ(reloaded.getPolicy().autoLockIdleSec, idle);
+}
+
+// R-05：多线程并发 partial patch 不同策略字段，单锁合并保留所有字段的最新值、无丢更新。
+TEST(AssistantStore, ConcurrentPartialPolicyPatchesNeverLoseUpdates) {
+    const auto path = makeTestStorePath(L"policy_partial_patch");
+    AssistantStore store(path);
+    std::string err;
+
+    // 基线：只改用户列表与阈值，其余保持默认。
+    PolicyPatch seed;
+    seed.hasAuthorizedUserIds = true;
+    seed.authorizedUserIds = {"u_seed"};
+    seed.hasFaceLockThreshold = true;
+    seed.faceLockThreshold = 0.5;
+    LockPolicyConfig saved;
+    ASSERT_TRUE(store.patchPolicyAtomic(seed, saved, &err)) << err;
+    EXPECT_EQ(saved.autoLockIdleSec, 300);
+
+    std::atomic<int> failures{0};
+    std::thread idleWriter([&store, &failures] {
+        for (int i = 0; i < 10; ++i) {
+            PolicyPatch p;
+            p.hasAutoLockIdleSec = true;
+            p.autoLockIdleSec = 100 + i;
+            LockPolicyConfig out;
+            std::string e;
+            if (!store.patchPolicyAtomic(p, out, &e)) ++failures;
+        }
+    });
+    std::thread thresholdWriter([&store, &failures] {
+        for (int i = 0; i < 10; ++i) {
+            PolicyPatch p;
+            p.hasFaceLockThreshold = true;
+            p.faceLockThreshold = 0.5 + (i + 1) * 0.01;
+            LockPolicyConfig out;
+            std::string e;
+            if (!store.patchPolicyAtomic(p, out, &e)) ++failures;
+        }
+    });
+    std::thread listWriter([&store, &failures] {
+        for (int i = 0; i < 10; ++i) {
+            PolicyPatch p;
+            p.hasAuthorizedUserIds = true;
+            p.authorizedUserIds = {"u_final"};
+            p.hasMirrorWhitelistPackages = true;
+            p.mirrorWhitelistPackages = {"pkg.final"};
+            LockPolicyConfig out;
+            std::string e;
+            if (!store.patchPolicyAtomic(p, out, &e)) ++failures;
+        }
+    });
+    idleWriter.join();
+    thresholdWriter.join();
+    listWriter.join();
+    EXPECT_EQ(failures.load(), 0);
+
+    // 每个线程最近一次写入都必须保留，不能出现旧快照覆盖其它字段。
+    const LockPolicyConfig finalPolicy = store.getPolicy();
+    EXPECT_EQ(finalPolicy.autoLockIdleSec, 109);
+    EXPECT_NEAR(finalPolicy.faceLockThreshold, 0.6, 1e-9);
+    EXPECT_EQ(finalPolicy.authorizedUserIds, (std::vector<std::string>{"u_final"}));
+    EXPECT_EQ(finalPolicy.mirrorWhitelistPackages, (std::vector<std::string>{"pkg.final"}));
+    // 未提交的默认字段保持默认。
+    EXPECT_TRUE(containsString(finalPolicy.publicLockCardTypes, "weather"));
+
+    AssistantStore reloaded(path);
+    ASSERT_TRUE(reloaded.load(&err)) << err;
+    const LockPolicyConfig reloadedPolicy = reloaded.getPolicy();
+    EXPECT_EQ(reloadedPolicy.autoLockIdleSec, 109);
+    EXPECT_NEAR(reloadedPolicy.faceLockThreshold, 0.6, 1e-9);
+    EXPECT_EQ(reloadedPolicy.authorizedUserIds, (std::vector<std::string>{"u_final"}));
+    EXPECT_EQ(reloadedPolicy.mirrorWhitelistPackages, (std::vector<std::string>{"pkg.final"}));
 }

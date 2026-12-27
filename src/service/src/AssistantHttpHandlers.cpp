@@ -11,9 +11,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -50,7 +53,7 @@ using HttpReq = HttpFacesServer::HttpRequest;
 
 constexpr std::size_t kMaxCardBodyBytes = 64 * 1024;
 constexpr std::size_t kMaxCardPayloadBytes = 16 * 1024;
-constexpr std::size_t kMaxStoredCards = 256;
+constexpr std::size_t kMaxTodoBodyBytes = 16 * 1024;
 
 std::string statusReason(int status) {
     switch (status) {
@@ -119,7 +122,54 @@ void auditLog(EndpointContext& ctx, const std::string& source, const std::string
     std::string msg = "source=" + sanitizeField(source) + " action=" + sanitizeField(action, 64) +
                       " result=" + sanitizeField(result, 64);
     if (!detail.empty()) msg += " " + sanitizeField(detail, 256);
+    // R-06：每条审计统一附加调用方身份归属；兼容模式/Admin 环境变量回退 admin/env。
+    const std::string callerLabel = ctx.callerLabel.empty() ? std::string("admin") : ctx.callerLabel;
+    const std::string callerTokenId = ctx.callerTokenId.empty() ? std::string("env") : ctx.callerTokenId;
+    msg += " caller=" + sanitizeField(callerLabel, 128);
+    msg += " callerTokenId=" + sanitizeField(callerTokenId, 64);
     ctx.events->append("assistant_audit", msg);
+}
+
+// R-07：L1 非 Admin 待办写请求固定窗口限流（按 callerTokenId 计数，steady_clock，进程内线程安全）。
+class TodoWriteRateLimiter {
+public:
+    static constexpr int kLimitPerWindow = 30;
+    static constexpr std::chrono::seconds kWindow{60};
+
+    bool allow(const std::string& key) {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto now = std::chrono::steady_clock::now();
+        auto it = entries_.find(key);
+        if (it == entries_.end() || now - it->second.windowStart >= kWindow) {
+            Entry entry;
+            entry.windowStart = now;
+            entry.count = 1;
+            entries_[key] = entry;
+            return true;
+        }
+        if (it->second.count >= kLimitPerWindow) return false;
+        ++it->second.count;
+        return true;
+    }
+
+private:
+    struct Entry {
+        std::chrono::steady_clock::time_point windowStart{};
+        int count = 0;
+    };
+    std::mutex mu_;
+    std::map<std::string, Entry> entries_;
+};
+
+TodoWriteRateLimiter& todoWriteLimiter() {
+    static TodoWriteRateLimiter limiter;
+    return limiter;
+}
+
+bool checkTodoWriteRateLimit(EndpointContext& ctx) {
+    if (ctx.callerScope == AuthScope::Admin) return true;  // Admin 豁免
+    const std::string key = !ctx.callerTokenId.empty() ? ctx.callerTokenId : ctx.callerLabel;
+    return todoWriteLimiter().allow(key.empty() ? std::string("unknown") : key);
 }
 
 std::string randomUuidV4() {
@@ -240,6 +290,7 @@ JsonValue tokenToApiJson(const ScopedTokenInfo& t) {
     o.o["scope"] = JsonValue::makeString(scopeToString(t.scope));
     o.o["label"] = JsonValue::makeString(t.label);
     o.o["revoked"] = JsonValue::makeBool(t.revoked);
+    o.o["allow_public_lockscreen"] = JsonValue::makeBool(t.allowPublicLockscreen);
     return o;
 }
 
@@ -270,6 +321,39 @@ bool parseStringArray(const JsonValue& root, const char* key, std::vector<std::s
     }
     out = std::move(parsed);
     return true;
+}
+
+// R-12：JSON 数值字段必须有限、为整数且落在允许范围内，绝不把非有限/超界 double 交给 llround 窄化。
+bool parseBoundedIntField(const JsonValue& body, const char* key, double minV, double maxV, int& out) {
+    const JsonValue* v = body.find(key);
+    if (!v) return true;  // 字段缺省 = 保持默认值
+    if (!v->isNumber() || !std::isfinite(v->n) || v->n != std::floor(v->n) || v->n < minV || v->n > maxV) {
+        return false;
+    }
+    out = static_cast<int>(v->n);
+    return true;
+}
+
+bool parseBoundedUtcMsField(const JsonValue& body, const char* key, std::int64_t& out) {
+    const JsonValue* v = body.find(key);
+    if (!v) return true;
+    constexpr double kMaxAbsUtcMs = 9e15;  // 2^53 内可精确表示的绝对值上限
+    if (!v->isNumber() || !std::isfinite(v->n) || v->n != std::floor(v->n) || v->n < -kMaxAbsUtcMs ||
+        v->n > kMaxAbsUtcMs) {
+        return false;
+    }
+    out = static_cast<std::int64_t>(v->n);
+    return true;
+}
+
+bool isStorePersistError(const std::string& err) {
+    return err == "write_failed" || err == "rename_failed" || err == "restrict_permissions_failed" ||
+           err == "no_storage_path";
+}
+
+bool isTokenPersistError(const std::string& err) {
+    return err == "write_failed" || err == "rename_failed" || err == "no_storage_path" ||
+           err == "label_encode_failed";
 }
 
 JsonValue nodesSnapshotToJson(const AssistantWsHub* hub) {
@@ -313,20 +397,35 @@ HttpResp handleAssistantIssueToken(const HttpReq& req, EndpointContext& ctx) {
     AuthScope scope = AuthScope::L0Read;
     const std::string scopeText = jStr(body, "scope");
     if (!parseScope(scopeText, scope)) return errJson(400, "invalid_scope", "scope 仅支持 l0_read 或 l1_write");
+    // R-06：可选能力位只接受 JSON 布尔；仅 l1_write 可授予。
+    bool allowPublicLockscreen = false;
+    if (const JsonValue* v = body.find("allow_public_lockscreen")) {
+        if (!v->isBool()) {
+            return errJson(400, "invalid_allow_public_lockscreen", "allow_public_lockscreen 必须为布尔值");
+        }
+        allowPublicLockscreen = v->b;
+    }
+    if (allowPublicLockscreen && scope != AuthScope::L1Write) {
+        return errJson(400, "capability_requires_l1_write", "仅 l1_write Token 可授予公开锁屏能力位");
+    }
     const std::string label = sanitizeField(jStr(body, "label"));
     std::string tokenPlain;
     std::string tokenId;
     std::string err;
-    if (!ctx.scopedTokens->issueToken(scope, label, tokenPlain, tokenId, &err)) {
+    if (!ctx.scopedTokens->issueToken(scope, label, tokenPlain, tokenId, &err, allowPublicLockscreen)) {
+        if (isTokenPersistError(err)) return errJson(500, "token_persist_failed", "Token 持久化失败");
         return errJson(400, err.empty() ? "issue_failed" : err, "Token 签发失败");
     }
-    if (!ctx.scopedTokens->saveAtomic(&err)) return errJson(500, "token_persist_failed", "Token 持久化失败");
-    auditLog(ctx, "admin", "token_issue", "ok", "tokenId=" + tokenId + " scope=" + scopeText);
+    // R-11：issueToken 内部已单次原子落盘（失败回滚内存），这里不再二次 saveAtomic。
+    auditLog(ctx, "admin", "token_issue", "ok",
+             "tokenId=" + tokenId + " scope=" + scopeText + " label=" + label +
+                 " allowPublicLockscreen=" + (allowPublicLockscreen ? "1" : "0"));
     JsonValue d = JsonValue::makeObject();
     d.o["token_id"] = JsonValue::makeString(tokenId);
     d.o["token"] = JsonValue::makeString(tokenPlain);
     d.o["scope"] = JsonValue::makeString(scopeText);
     d.o["label"] = JsonValue::makeString(label);
+    d.o["allow_public_lockscreen"] = JsonValue::makeBool(allowPublicLockscreen);
     return okJson(std::move(d));
 }
 
@@ -338,8 +437,11 @@ HttpResp handleAssistantRevokeToken(const HttpReq& req, EndpointContext& ctx) {
     if (tokenId.empty()) tokenId = queryParam(req.query, "token_id");
     if (tokenId.empty()) return errJson(400, "missing_token_id", "缺少 token_id");
     std::string err;
-    if (!ctx.scopedTokens->revokeToken(tokenId, &err)) return errJson(404, "token_not_found", "Token 不存在");
-    if (!ctx.scopedTokens->saveAtomic(&err)) return errJson(500, "token_persist_failed", "Token 持久化失败");
+    if (!ctx.scopedTokens->revokeToken(tokenId, &err)) {
+        if (isTokenPersistError(err)) return errJson(500, "token_persist_failed", "Token 持久化失败");
+        return errJson(404, "token_not_found", "Token 不存在");
+    }
+    // R-11：revokeToken 内部已单次原子落盘并失败回滚，不再二次 saveAtomic。
     auditLog(ctx, "admin", "token_revoke", "ok", "tokenId=" + tokenId);
     JsonValue d = JsonValue::makeObject();
     d.o["token_id"] = JsonValue::makeString(tokenId);
@@ -352,15 +454,20 @@ HttpResp handleAssistantPutPin(const HttpReq& req, EndpointContext& ctx) {
     JsonValue body;
     if (!parseBodyObject(req, body)) return errJson(400, "invalid_json", "请求体必须为 JSON 对象");
     const std::string pin = jStr(body, "pin");
-    if (pin.empty() || pin.size() > 64) return errJson(400, "invalid_pin", "PIN 长度非法");
+    // R-09：服务端 PIN 字节长度 6..64（与 Android 端一致）。
+    if (pin.size() < 6 || pin.size() > 64) return errJson(400, "invalid_pin", "PIN 长度必须为 6..64 字节");
     std::uint64_t version = 1;
-    if (const JsonValue* v = body.find("version"); v && v->isNumber()) {
+    bool versionProvided = false;
+    if (const JsonValue* v = body.find("version")) {
+        if (!v->isNumber()) return errJson(400, "invalid_version", "version 必须为正整数");
         const double d = v->n;
-        if (d < 1 || d != std::floor(d) || d > 9007199254740991.0) {
+        if (!std::isfinite(d) || d < 1 || d != std::floor(d) || d > 9007199254740991.0) {
             return errJson(400, "invalid_version", "version 必须为正整数");
         }
         version = static_cast<std::uint64_t>(d);
-    } else {
+        versionProvided = true;
+    }
+    if (!versionProvided) {
         PinKdfEnvelope existing;
         version = ctx.assistantStore->getRegularPin(existing) ? existing.version + 1 : 1;
     }
@@ -369,13 +476,12 @@ HttpResp handleAssistantPutPin(const HttpReq& req, EndpointContext& ctx) {
     if (!derivePinEnvelope(pin, version, false, env, err)) {
         return errJson(500, err.empty() ? "pin_derive_failed" : err, "PIN 派生失败");
     }
-    if (!ctx.assistantStore->setRegularPin(env, &err)) {
+    if (!ctx.assistantStore->setRegularPinAtomic(env, &err)) {
+        if (isStorePersistError(err)) return errJson(500, "store_persist_failed", "存储落盘失败");
         const int status = (err == "pin_version_downgrade") ? 409 : 400;
         return errJson(status, err.empty() ? "pin_update_failed" : err, "PIN 信封被拒绝");
     }
-    if (!ctx.assistantStore->saveAtomic(&err)) {
-        return errJson(500, "store_persist_failed", "存储落盘失败");
-    }
+    // R-05/R-09：setRegularPinAtomic 已单锁原子写穿（失败回滚内存），不再二次 saveAtomic。
     std::size_t delivered = 0;
     if (ctx.wsHub) {
         JsonValue msg = JsonValue::makeObject();
@@ -408,38 +514,46 @@ HttpResp handleAssistantPutPolicy(const HttpReq& req, EndpointContext& ctx) {
     if (!ctx.assistantStore) return errJson(503, "assistant_store_unavailable", "助手存储未初始化");
     JsonValue body;
     if (!parseBodyObject(req, body)) return errJson(400, "invalid_json", "请求体必须为 JSON 对象");
-    LockPolicyConfig policy = ctx.assistantStore->getPolicy();
-    if (!parseStringArray(body, "authorizedUserIds", policy.authorizedUserIds) ||
-        !parseStringArray(body, "publicLockCardTypes", policy.publicLockCardTypes) ||
-        !parseStringArray(body, "mirrorWhitelistPackages", policy.mirrorWhitelistPackages)) {
+    // R-05：解析为部分更新补丁，未提交字段由 Store 在单锁内用当前值补齐，避免跨锁快照覆盖并发修改。
+    PolicyPatch patch;
+    patch.hasAuthorizedUserIds = body.find("authorizedUserIds") != nullptr;
+    patch.hasPublicLockCardTypes = body.find("publicLockCardTypes") != nullptr;
+    patch.hasMirrorWhitelistPackages = body.find("mirrorWhitelistPackages") != nullptr;
+    if (!parseStringArray(body, "authorizedUserIds", patch.authorizedUserIds) ||
+        !parseStringArray(body, "publicLockCardTypes", patch.publicLockCardTypes) ||
+        !parseStringArray(body, "mirrorWhitelistPackages", patch.mirrorWhitelistPackages)) {
         return errJson(400, "invalid_policy", "策略数组字段必须为字符串数组");
     }
     if (const JsonValue* v = body.find("autoLockIdleSec")) {
-        if (!v->isNumber() || v->n < 0 || v->n > 86400 || v->n != std::floor(v->n)) {
+        if (!v->isNumber() || !std::isfinite(v->n) || v->n < 0 || v->n > 86400 || v->n != std::floor(v->n)) {
             return errJson(400, "invalid_policy", "autoLockIdleSec 必须为 [0, 86400] 整数");
         }
-        policy.autoLockIdleSec = static_cast<int>(v->n);
+        patch.hasAutoLockIdleSec = true;
+        patch.autoLockIdleSec = static_cast<int>(v->n);
     }
     if (const JsonValue* v = body.find("faceLockThreshold")) {
-        if (!v->isNumber() || v->n < 0.0 || v->n > 1.0) {
+        if (!v->isNumber() || !std::isfinite(v->n) || v->n < 0.0 || v->n > 1.0) {
             return errJson(400, "invalid_policy", "faceLockThreshold 必须在 [0,1]");
         }
-        policy.faceLockThreshold = v->n;
+        patch.hasFaceLockThreshold = true;
+        patch.faceLockThreshold = v->n;
     }
+    LockPolicyConfig saved;
     std::string err;
-    if (!ctx.assistantStore->setPolicy(policy, &err)) {
+    if (!ctx.assistantStore->patchPolicyAtomic(patch, saved, &err)) {
+        if (isStorePersistError(err)) return errJson(500, "store_persist_failed", "存储落盘失败");
         return errJson(400, err.empty() ? "invalid_policy" : err, "策略无效");
     }
-    if (!ctx.assistantStore->saveAtomic(&err)) return errJson(500, "store_persist_failed", "存储落盘失败");
+    // R-05：patchPolicyAtomic 已单锁合并并原子写穿（失败回滚内存），不再二次 saveAtomic。
     if (ctx.wsHub) {
         JsonValue msg = JsonValue::makeObject();
         msg.o["type"] = JsonValue::makeString("policy_update");
         msg.o["source"] = JsonValue::makeString("laptop");
-        msg.o["policy"] = policyToApiJson(policy);
+        msg.o["policy"] = policyToApiJson(saved);
         (void)ctx.wsHub->broadcastEncrypted(toJsonString(msg));
     }
-    auditLog(ctx, "admin", "policy_update", "ok", "autoLockIdleSec=" + std::to_string(policy.autoLockIdleSec));
-    return okJson(policyToApiJson(policy));
+    auditLog(ctx, "admin", "policy_update", "ok", "autoLockIdleSec=" + std::to_string(saved.autoLockIdleSec));
+    return okJson(policyToApiJson(saved));
 }
 
 HttpResp handleAssistantListNodes(const HttpReq&, EndpointContext& ctx) {
@@ -567,31 +681,10 @@ HttpResp handleL1CreateCard(const HttpReq& req, EndpointContext& ctx) {
     if (visibility != "private_unlocked" && visibility != "public_lockscreen") {
         return errJson(400, "invalid_visibility", "visibility 非法");
     }
-    if (visibility == "public_lockscreen") {
-        const LockPolicyConfig policy = ctx.assistantStore->getPolicy();
-        const bool allowed = std::find(policy.publicLockCardTypes.begin(), policy.publicLockCardTypes.end(),
-                                       cardType) != policy.publicLockCardTypes.end();
-        if (!allowed) {
-            auditLog(ctx, source, "card_create", "public_not_allowed", "cardType=" + cardType);
-            return errJson(403, "public_visibility_not_allowed", "该 card_type 未被策略允许上锁屏");
-        }
-    }
 
     std::string cardId = jStr(body, "card_id");
     if (cardId.size() > 128) return errJson(400, "invalid_card_id", "card_id 过长");
-    const auto existingCards = ctx.assistantStore->listCards(true);
-    const FeedCardEnvelope* existing = nullptr;
-    for (const auto& c : existingCards) {
-        if (c.cardId == cardId && !cardId.empty()) {
-            existing = &c;
-            break;
-        }
-    }
     if (cardId.empty()) cardId = "card:" + randomUuidV4();
-    if (existing == nullptr && existingCards.size() >= kMaxStoredCards) {
-        auditLog(ctx, source, "card_create", "quota_exceeded");
-        return errJson(429, "card_quota_exceeded", "卡片存储配额已满");
-    }
 
     std::string payloadJson = "{}";
     if (const JsonValue* p = body.find("payload")) payloadJson = toJsonString(*p);
@@ -603,105 +696,130 @@ HttpResp handleL1CreateCard(const HttpReq& req, EndpointContext& ctx) {
     card.source = source;
     card.visibility = visibility;
     card.priority = 50;
-    if (const JsonValue* v = body.find("priority"); v && v->isNumber()) {
-        card.priority = static_cast<int>(std::llround(v->n));
-    }
     card.ttlSec = 900;
-    if (const JsonValue* v = body.find("ttl_sec"); v && v->isNumber()) {
-        card.ttlSec = static_cast<int>(std::llround(v->n));
-    }
     card.issuedUtcMs = systemUtcMs();
-    if (const JsonValue* v = body.find("issued_utc_ms"); v && v->isNumber()) {
-        card.issuedUtcMs = static_cast<std::int64_t>(std::llround(v->n));
-    }
-    card.docRev = existing ? existing->docRev + 1 : 1;
-    if (const JsonValue* v = body.find("doc_rev"); v && v->isNumber()) {
-        const long long rev = std::llround(v->n);
-        card.docRev = rev > 0 ? static_cast<std::uint64_t>(rev) : 0;
-    }
     card.title = jStr(body, "title");
     card.summary = jStr(body, "summary");
     card.payloadJson = payloadJson;
-
-    std::string err;
-    if (!ctx.assistantStore->upsertCard(card, &err)) {
-        const int status = (err == "stale_doc_rev") ? 409 : 400;
-        return errJson(status, err.empty() ? "card_upsert_failed" : err, "卡片写入失败");
+    // R-12：所有数值字段有限且落在整数范围内，拒绝 1e300 等超界值；doc_rev 忽略客户端值。
+    if (!parseBoundedIntField(body, "priority", 0.0, 1000.0, card.priority) ||
+        !parseBoundedIntField(body, "ttl_sec", 0.0, 2592000.0, card.ttlSec) ||
+        !parseBoundedUtcMsField(body, "issued_utc_ms", card.issuedUtcMs)) {
+        return errJson(400, "invalid_field", "数值字段超出允许范围");
     }
-    if (!ctx.assistantStore->saveAtomic(&err)) return errJson(500, "store_persist_failed", "存储落盘失败");
-    auditLog(ctx, source, "card_create", "ok", "cardId=" + cardId + " visibility=" + visibility + " cardType=" + card.cardType);
-    return okJson(cardToApiJson(card));
+
+    // R-05/R-06/R-12：来源/可见性门禁、配额、服务端 doc_rev 与写穿回滚全部在单锁原子方法内完成。
+    const CardWriteContext caller{ctx.callerScope == AuthScope::Admin, ctx.callerAllowPublicLockscreen};
+    FeedCardEnvelope saved;
+    std::string err;
+    if (!ctx.assistantStore->upsertCardAtomic(card, caller, saved, &err)) {
+        if (isStorePersistError(err)) return errJson(500, "store_persist_failed", "存储落盘失败");
+        if (err == "forbidden_source" || err == "public_capability_required" ||
+            err == "public_visibility_not_allowed") {
+            auditLog(ctx, source, "card_create", err, "cardType=" + card.cardType);
+            return errJson(403, err, "卡片来源或可见性不被允许");
+        }
+        if (err == "card_quota_exceeded") {
+            auditLog(ctx, source, "card_create", "quota_exceeded");
+            return errJson(429, "card_quota_exceeded", "卡片存储配额已满");
+        }
+        if (err == "stale_doc_rev") return errJson(409, err, "卡片版本陈旧");
+        return errJson(400, err.empty() ? "card_upsert_failed" : err, "卡片写入失败");
+    }
+    auditLog(ctx, source, "card_create", "ok",
+             "cardId=" + saved.cardId + " visibility=" + saved.visibility + " cardType=" + saved.cardType +
+                 " docRev=" + std::to_string(saved.docRev));
+    return okJson(cardToApiJson(saved));
 }
 
 HttpResp handleL1CreateTodo(const HttpReq& req, EndpointContext& ctx) {
     if (!ctx.assistantStore) return errJson(503, "assistant_store_unavailable", "助手存储未初始化");
+    // R-07：频次判定在 body 解析与存在性检查之前，使无效请求也计入频次。
+    if (!checkTodoWriteRateLimit(ctx)) return errJson(429, "rate_limited", "待办写入过于频繁");
+    if (req.body.size() > kMaxTodoBodyBytes) return errJson(413, "payload_too_large", "请求体超过上限");
     JsonValue body;
     if (!parseBodyObject(req, body)) return errJson(400, "invalid_json", "请求体必须为 JSON 对象");
     std::string todoId = jStr(body, "todo_id");
     if (!todoId.empty() && !isValidPersonId(todoId)) return errJson(400, "invalid_todo_id", "todo_id 非法");
     const std::string title = jStr(body, "title");
     if (title.empty()) return errJson(400, "missing_title", "title 不能为空");
-    TodoItem existing;
-    if (!todoId.empty() && ctx.assistantStore->getTodo(todoId, existing)) {
-        return errJson(409, "todo_exists", "todo_id 已存在");
-    }
     TodoItem todo;
     todo.todoId = todoId;
     todo.title = title;
     todo.note = jStr(body, "note");
     if (const JsonValue* v = body.find("completed"); v && v->isBool()) todo.completed = v->b;
     if (const JsonValue* v = body.find("deleted"); v && v->isBool()) todo.deleted = v->b;
-    todo.lastWriter = "laptop";
     TodoItem saved;
     std::string err;
-    if (!ctx.assistantStore->upsertLocalTodo(todo, saved, &err)) {
+    if (!ctx.assistantStore->createTodoAtomic(todo, saved, &err)) {
+        if (isStorePersistError(err)) return errJson(500, "store_persist_failed", "存储落盘失败");
+        if (err == "todo_exists") return errJson(409, "todo_exists", "todo_id 已存在");
+        if (err == "title_too_long" || err == "note_too_long") {
+            return errJson(413, "payload_too_large", "待办字段超过长度上限");
+        }
+        if (err == "todo_quota_exceeded") return errJson(429, "todo_quota_exceeded", "待办存储配额已满");
         return errJson(400, err.empty() ? "todo_create_failed" : err, "待办创建失败");
     }
-    if (!ctx.assistantStore->saveAtomic(&err)) return errJson(500, "store_persist_failed", "存储落盘失败");
     auditLog(ctx, "l1_api", "todo_create", "ok", "todoId=" + saved.todoId);
     return okJson(todoToApiJson(saved));
 }
 
 HttpResp handleL1PatchTodo(const HttpReq& req, EndpointContext& ctx) {
     if (!ctx.assistantStore) return errJson(503, "assistant_store_unavailable", "助手存储未初始化");
+    if (!checkTodoWriteRateLimit(ctx)) return errJson(429, "rate_limited", "待办写入过于频繁");
+    if (req.body.size() > kMaxTodoBodyBytes) return errJson(413, "payload_too_large", "请求体超过上限");
     JsonValue body;
     if (!parseBodyObject(req, body)) return errJson(400, "invalid_json", "请求体必须为 JSON 对象");
     const std::string todoId = jStr(body, "todo_id");
     if (todoId.empty() || !isValidPersonId(todoId)) return errJson(400, "invalid_todo_id", "todo_id 非法");
-    TodoItem todo;
-    if (!ctx.assistantStore->getTodo(todoId, todo)) return errJson(404, "todo_not_found", "待办不存在");
-    if (const JsonValue* v = body.find("title"); v && v->isString()) todo.title = v->s;
-    if (const JsonValue* v = body.find("note"); v && v->isString()) todo.note = v->s;
-    if (const JsonValue* v = body.find("completed"); v && v->isBool()) todo.completed = v->b;
-    if (const JsonValue* v = body.find("deleted"); v && v->isBool()) todo.deleted = v->b;
-    todo.lastWriter = "laptop";
+    // TodoPatch 区分「字段未提供」与「提供了值」，避免 handler 侧读-改-写与并发覆盖。
+    TodoPatch patch;
+    if (const JsonValue* v = body.find("title"); v && v->isString()) {
+        patch.hasTitle = true;
+        patch.title = v->s;
+    }
+    if (const JsonValue* v = body.find("note"); v && v->isString()) {
+        patch.hasNote = true;
+        patch.note = v->s;
+    }
+    if (const JsonValue* v = body.find("completed"); v && v->isBool()) {
+        patch.hasCompleted = true;
+        patch.completed = v->b;
+    }
+    if (const JsonValue* v = body.find("deleted"); v && v->isBool()) {
+        patch.hasDeleted = true;
+        patch.deleted = v->b;
+    }
     TodoItem saved;
     std::string err;
-    if (!ctx.assistantStore->upsertLocalTodo(todo, saved, &err)) {
+    if (!ctx.assistantStore->patchTodoAtomic(todoId, patch, saved, &err)) {
+        if (isStorePersistError(err)) return errJson(500, "store_persist_failed", "存储落盘失败");
+        if (err == "todo_not_found") return errJson(404, "todo_not_found", "待办不存在");
+        if (err == "title_too_long" || err == "note_too_long") {
+            return errJson(413, "payload_too_large", "待办字段超过长度上限");
+        }
         return errJson(400, err.empty() ? "todo_update_failed" : err, "待办更新失败");
     }
-    if (!ctx.assistantStore->saveAtomic(&err)) return errJson(500, "store_persist_failed", "存储落盘失败");
     auditLog(ctx, "l1_api", "todo_update", "ok", "todoId=" + saved.todoId);
     return okJson(todoToApiJson(saved));
 }
 
 HttpResp handleL1DeleteTodo(const HttpReq& req, EndpointContext& ctx) {
     if (!ctx.assistantStore) return errJson(503, "assistant_store_unavailable", "助手存储未初始化");
+    if (!checkTodoWriteRateLimit(ctx)) return errJson(429, "rate_limited", "待办写入过于频繁");
+    if (req.body.size() > kMaxTodoBodyBytes) return errJson(413, "payload_too_large", "请求体超过上限");
     std::string todoId;
     JsonValue body;
     if (parseBodyObject(req, body)) todoId = jStr(body, "todo_id");
     if (todoId.empty()) todoId = queryParam(req.query, "todo_id");
     if (todoId.empty() || !isValidPersonId(todoId)) return errJson(400, "invalid_todo_id", "todo_id 非法");
-    TodoItem todo;
-    if (!ctx.assistantStore->getTodo(todoId, todo)) return errJson(404, "todo_not_found", "待办不存在");
-    todo.deleted = true;
-    todo.lastWriter = "laptop";
     TodoItem saved;
     std::string err;
-    if (!ctx.assistantStore->upsertLocalTodo(todo, saved, &err)) {
+    if (!ctx.assistantStore->deleteTodoAtomic(todoId, saved, &err)) {
+        if (isStorePersistError(err)) return errJson(500, "store_persist_failed", "存储落盘失败");
+        if (err == "todo_not_found") return errJson(404, "todo_not_found", "待办不存在");
         return errJson(400, err.empty() ? "todo_delete_failed" : err, "待办删除失败");
     }
-    if (!ctx.assistantStore->saveAtomic(&err)) return errJson(500, "store_persist_failed", "存储落盘失败");
     auditLog(ctx, "l1_api", "todo_delete", "ok", "todoId=" + saved.todoId);
     return okJson(todoToApiJson(saved));
 }

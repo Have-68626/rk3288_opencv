@@ -57,6 +57,7 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         "src/service/src/WebSocketCodec.cpp"
         "src/service/src/AssistantWsHandshake.cpp"
         "src/service/src/AssistantWsHub.cpp"
+        "src/service/src/AssistantRuntime.cpp"
         "src/service/src/EventLogger.cpp"
         "src/service/src/JsonEndpointHandlers.cpp"
         "src/cpp/src/FileHash.cpp"
@@ -110,7 +111,10 @@ if(RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${CMAKE_CURRENT_SOURCE_DIR}/config/windows_camera_face_recognition.ini
                 $<TARGET_FILE_DIR:win_local_service>/config/windows_camera_face_recognition.ini
-        COMMENT "Copy default ini (migration source) for Windows local service"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/config/holidays_sample.json
+                $<TARGET_FILE_DIR:win_local_service>/config/holidays_sample.json
+        COMMENT "Copy default ini (migration source) and holiday sample table for Windows local service"
     )
 
     # models/ 为 gitignore 的二进制目录（`models/*` 仅跟踪 .gitkeep 与 android/ 下的文本清单），

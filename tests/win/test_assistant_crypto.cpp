@@ -131,6 +131,33 @@ TEST(AssistantCrypto, AeadSessionRejectsReplayOutOfOrderAndTamperedAad) {
     EXPECT_FALSE(otherServer.decryptFrame(seq3, frame3, plain, &err));  // AAD 的 pairId 不匹配
 }
 
+// R-13：iterations 超上限或输出长度不是 32 字节的信封直接拒绝（避免无界 PBKDF2 与可变长度摘要）。
+TEST(AssistantCrypto, VerifyPinEnvelopeRejectsExcessiveIterationsAndBadOutputLen) {
+    std::string err;
+    vf_service::PinKdfEnvelope env;
+    ASSERT_TRUE(vf_service::derivePinEnvelope("804213", 1, false, env, err)) << err;
+
+    vf_service::PinKdfEnvelope tooMany = env;
+    tooMany.iterations = vf_service::kMaxPinPbkdf2Iterations + 1;
+    EXPECT_FALSE(vf_service::verifyPinEnvelope("804213", tooMany, err));
+    EXPECT_EQ(err, "iterations_above_maximum");
+
+    std::vector<std::uint8_t> out;
+    const std::vector<std::uint8_t> salt(16, 0x11);
+    EXPECT_FALSE(
+        vf_service::pbkdf2HmacSha256("804213", salt, vf_service::kMaxPinPbkdf2Iterations + 1, 32, out, err));
+    EXPECT_EQ(err, "iterations_above_maximum");
+
+    // 合法迭代但摘要解码后为 16 字节（非 32 字节）→ 拒绝，不做变长派生。
+    const std::vector<std::uint8_t> shortHash(16, 0x22);
+    std::string shortB64;
+    ASSERT_TRUE(vf_service::base64Encode(shortHash, shortB64));
+    vf_service::PinKdfEnvelope badLen = env;
+    badLen.hashB64 = shortB64;
+    EXPECT_FALSE(vf_service::verifyPinEnvelope("804213", badLen, err));
+    EXPECT_EQ(err, "invalid_hash_length");
+}
+
 // 固定向量：K_pair / client_nonce / server_nonce → 会话密钥与确定性明文→密文十六进制常量。
 // 契约：salt = client_nonce || server_nonce；info 为 kAssistantInfoClientToServer /
 // kAssistantInfoServerToClient；nonce = txNoncePrefix4 || be64(seq)；AAD = direction|pairId|seq；

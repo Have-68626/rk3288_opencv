@@ -83,6 +83,8 @@ public final class FeedCardViewModel {
 
     public void setCards(List<AssistantFeedCard> newCards) {
         cards.clear();
+        // 卡片集整体替换后旧接收时刻映射失效，避免新卡片沿用旧观测时间伪造新鲜度。
+        weatherObservedElapsedMs.clear();
         if (newCards != null) {
             for (AssistantFeedCard c : newCards) {
                 if (c != null) cards.add(c);
@@ -150,11 +152,13 @@ public final class FeedCardViewModel {
         if (CARD_TYPE_WEATHER.equals(type) && clock != null) {
             final String id = c.cardId == null ? "" : c.cardId;
             final Long observed = weatherObservedElapsedMs.get(id);
-            final long observedMs = observed != null ? observed : clock.elapsedRealtimeMs();
-            final long ageSec = Math.max(0L, clock.elapsedRealtimeMs() - observedMs) / 1000L;
-            stale = c.ttlSec > 0 && ageSec > c.ttlSec;
-            final String ageText = formatAge(ageSec);
-            freshnessText = stale ? ("数据过期（" + ageText + "）") : ageText;
+            // 未登记接收时刻（例如经 setCards 注入的卡片）保持未知状态，不得回退为当前时间并伪造“刚刚更新”。
+            if (observed != null) {
+                final long ageSec = Math.max(0L, clock.elapsedRealtimeMs() - observed) / 1000L;
+                stale = c.ttlSec > 0 && ageSec > c.ttlSec;
+                final String ageText = formatAge(ageSec);
+                freshnessText = stale ? ("数据过期（" + ageText + "）") : ageText;
+            }
         }
         return new ViewCard(
                 c.cardId == null ? "" : c.cardId,
