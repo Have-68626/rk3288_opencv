@@ -4,13 +4,13 @@ status=living
 as_of=2026-12-27
 -->
 
-# RK3288 机器视觉引擎
+# 机器视觉引擎
 
-在 Android RK3288 设备上离线运行的人脸识别系统：Android 现场端负责采集与本地识别，Windows/Linux 主机提供本地服务、实时预览与 Web 管理界面，核心推理管线为 C++17。
+一套离线人脸识别系统，最初基于 Android RK3288 硬件开发（仓库名沿用 `rk3288_opencv`），后续开发不再绑定单一硬件。Android 现场端负责采集与本地识别，Windows/Linux 主机提供本地服务、实时预览与 Web 管理界面，核心推理管线为 C++17。
 
 ## 项目简介
 
-面向无 NPU、2GB 内存的 RK3288 设备（Cortex-A17 / ARMv7），纯 CPU 推理也能完成人脸检测与识别；主机侧提供同一套源码的 Windows/Linux 本地服务与 Web 管理端，形成「现场端 + 主控端 + 管理界面」的完整方案。
+项目起步于 RK3288（Cortex-A17 / ARMv7、2GB 内存、无 NPU）这类低算力 Android 设备，纯 CPU 推理就能完成人脸检测与识别。**后续开发不再绑定单一硬件**：推理后端、相机输入与加速能力通过平台抽象（`InferenceBackendRegistry`、`IFrameSource`、`ICameraEnumerator` 等）接入，硬件相关的限制收敛在各自的平台约束文档中（例如 [RK3288 约束](docs/RK3288_CONSTRAINTS.md) 只描述 RK3288）。主机侧提供同一套源码的 Windows/Linux 本地服务与 Web 管理端，形成「现场端 + 主控端 + 管理界面」的完整方案。
 
 ### 它能做什么
 
@@ -21,19 +21,21 @@ as_of=2026-12-27
 - **Windows 本地服务**：REST API、SSE/MJPEG 预览、配置热更新、静态页面托管。
 - **Linux 本地服务（初版）**：同一份服务源码，V4L2 相机、REST/SSE/MJPEG。
 - **Web 管理界面**：实时预览、人脸注册与人员管理、相机与模型设置、中英双语。
+- **多平台 / 多硬件**：同一套核心可用于 Android、Windows 与 Linux；推理后端与相机输入按平台抽象接入，便于适配新硬件（RK3288 只是首个参考平台）。
 - **命令行工具**：`vf_cli`、`opencv_verify_cli`、`inference_bench_cli`、`win_face_eval_cli`、`win_face_bench_cli`，用于调试、校验、基准与精度评估。
 - **可选「桌面助手」模块**（默认关闭）：待办、天气、节假日、电子黄历、离线 PIN 设备锁（Kiosk）与局域网加密同步。
 
 ### 适用场景
 
-- 存量 RK3288 平板/一体机的离线人脸识别（考勤、门店等局域网自持场景）。
-- 在低算力 ARM 设备上做视觉推理与工程化落地的参考实现。
+- 存量 RK3288 平板/一体机的离线人脸识别（考勤、门店等局域网自持场景）——RK3288 是项目起步与当前的参考平台。
+- 需要离线人脸识别的其他 Android/ARM 设备与 Windows/Linux 主机：新硬件通过推理后端与平台 profile 接入。
+- 在低算力设备上做视觉推理与工程化落地的参考实现。
 
 ## 快速开始
 
 前置条件：按下一节准备对应端的工具链；**人脸模型需要自行准备**（仓库与 APK 都不内置模型权重），按[模型存储与消费者](docs/guides/model-storage-and-consumers.md)获取并导入后识别才可用。
 
-### Android 现场端（RK3288）
+### Android 现场端
 
 ```powershell
 .\gradlew.bat --no-daemon :app:assembleDebug :app:checkApkFaceModels
@@ -168,11 +170,12 @@ rk3288_opencv/
 
 ## 验证状态与已知限制
 
+- **硬件平台**：RK3288 是项目起步与当前的真机参考平台；后续开发不再绑定单一硬件，新平台通过推理后端与平台 profile 接入，各平台的支持与验收状态以[能力矩阵](docs/capability-matrix.md)为准。
 - **已验证**：C++ 核心、Windows 服务、Web 与 Android 桩构建在 CI 中固定运行；RK3288 双机上的基础人脸识别、推流、隐藏预览与锁屏/解锁双态界面已完成部分真机验收（逐项结果见[设备验收记录](docs/guides/rk3288-device-acceptance.md)）。
-- **尚未验收**：RK3288 的 GPU/VPU 硬件加速适配、Linux 服务在真实摄像头/ARM/systemd 上的部署、部分桌面助手实机项，详见[能力矩阵](docs/capability-matrix.md)。
+- **尚未验收**：参考平台 RK3288 的 GPU/VPU 硬件加速适配、Linux 服务在真实摄像头/ARM/systemd 上的部署、部分桌面助手实机项，详见[能力矩阵](docs/capability-matrix.md)。
 - **已知限制**：
   - 活体检测尚未实现，当前不具备防照片/屏幕攻击能力；
-  - RK3288 无 NPU，推理走 CPU（VPU 硬解与 Mali GPU 可用，但加速链路未完整验收）；
+  - 参考平台 RK3288 无 NPU，默认 CPU 推理（VPU 硬解与 Mali GPU 可用，但加速链路未完整验收）；其他平台按后端支持情况而定；
   - APK 不内置模型，需自行准备并按许可使用；
   - Linux 本地服务为初版，x86_64 原生构建与 WSL 命令为当前验收目标。
 
