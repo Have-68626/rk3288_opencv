@@ -330,14 +330,16 @@ flowchart TD
   - `MonotonicClockAnchor`：`updateFromLaptop(utcMs)`、`updateFromPeer(utcMs)`（仅当当前非 `LAPTOP` 有效锚点时采纳）、`currentDisplayUtcMs()`、`getSource()`（`LAPTOP` / `PEER_ESTIMATED` / `UNCALIBRATED`）、`hasValidCalendarDate()`
   - `AssistantTodoMergeEngine.merge(local, remote, baseRev, localNodeId)`（与 C++ `Task A2-1` 完全一致的 `laptop > node_a > node_b` + `[冲突副本] ` 语义）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `MonotonicClockAnchorTest`：`anchorIgnoresSystemWallClockRewindTo2017`、`peerAnchorDoesNotOverwriteLaptopAnchor`、`laptopAnchorOverwritesPeerAnchor`、`uncalibratedReturnsFalseForCalendarDate`
   - `AssistantTodoMergeEngineTest`：与 `Task A2-1` 同一组冲突向量逐字对齐
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
   - `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.*"`
-- [ ] **Step 3: 最小实现上述 Java 类**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 3: 最小实现上述 Java 类**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(android): 新增助手隔离开关、单调时钟锚点与待办冲突合并内核`。
+
+> **2026-12-17 完成记录（A3-1）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.*"` 编译失败（50 个错误，`MonotonicClockAnchor`/`AssistantTodoMergeEngine` 等 package 不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/` 新增 6 个类——`ElapsedRealtimeClock`（函数式接口 `elapsedRealtimeMs()`，生产 `system()` 委托 `SystemClock.elapsedRealtime()`）；`MonotonicClockAnchor`（`Source{LAPTOP,PEER_ESTIMATED,UNCALIBRATED}`，`updateFromLaptop` 总覆盖、`updateFromPeer` 仅在无有效 LAPTOP 锚点时采纳、`currentDisplayUtcMs = anchorUtc + clamp(elapsedDelta)`、`hasValidCalendarDate` 要求已校准且不早于 2000-01-01；不引用任何系统墙钟 API）；`AssistantTodoItem`（与 C++ A2-1 字段对齐 + `copy()`）；`AssistantTodoMergeEngine.merge(local, remote, baseRev, localNodeId)`（快进 / 陈旧不覆盖 / 幂等重放 / `laptop > node_a > node_b` 并行冲突、胜方 `docRev = max+1`、败方新 UUID 克隆带 `[冲突副本] ` 前缀且 `isConflictCopy=true`、`docRev=1`）；`AssistantLocalStore`（待办单一文件 `VF_ASSISTANT_STORE_V1` 文本格式、`.tmp` → `fsync` → 重命名原子替换、`upsertLocal` 逻辑版本递增、`mergeRemote` 落内存并由 `save()` 落盘、损坏文件抛 `IOException`）；`AssistantModuleConfig`（`isAssistantModeEnabled(Context)` 读取 SharedPreferences 键 `assistant_mode_enabled`，默认关闭且任何异常 fail-closed 返回 false，另提供 `setAssistantModeEnabled`）。**GREEN 实测**：`--tests "com.example.rk3288_opencv.assistant.*"` **7/7 通过**（`MonotonicClockAnchorTest` 4 条 + `AssistantTodoMergeEngineTest` 3 条含本地存储重载）；全量 `:app:testDebugUnitTest` **436/436 通过**（42 个 testsuite，0 失败/0 跳过）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -353,14 +355,16 @@ flowchart TD
   - `AssistantAeadCodec`（JCE `AES/GCM/NoPadding` + `HmacSHA256` + HKDF + 严格单调 64 位帧序号防重放，与 C++ `AssistantAeadSession` 字节级互通）
   - `NodeSyncCoordinator`：`start()`、`stop()`、`publishLocalTodoChange(todo)`、`getSyncState()`（笔记本 15s 单调心跳超时 → 自动 P2P 连对端 `.2`↔`.3` 仅同步待办与锚点中继；对端发来的 PIN/策略变更帧一律拒绝；笔记本恢复后切回并双向补差）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantAeadCodecTest`：`decryptsCppReferenceVectorExactMatch`、`rejectsReplayedOrOutOfOrderSeq`、`rejectsTamperedCiphertext`
   - `NodeSyncCoordinatorTest`：`failoverToPeerSyncsTodoAndRelaysAnchorWhenLaptopOffline`、`rejectsPinAndPolicyMutationFromPeerNode`、`reconnectsLaptopAndOverwritesPeerAnchor`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 最小实现纯 Java RFC 6455 客户端/嵌入式服务端（或极简无重依赖库）与故障转移状态机**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 最小实现纯 Java RFC 6455 客户端/嵌入式服务端（或极简无重依赖库）与故障转移状态机**
   - 嵌入式服务端只绑定配置的内网地址/端口，单帧硬上限 `1 MiB`，零壁钟依赖。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(android): 新增无墙钟加密双向 WS 客户端/服务端与双机离线同步`。
+
+> **2026-12-17 完成记录（A3-2）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.sync.*"` 编译失败（88 个错误，`AssistantAeadCodec`/`AssistantWsProtocol`/`AssistantWsClient`/`AssistantEmbeddedWsServer`/`NodeSyncCoordinator` 不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/sync/` 新增 5 个纯 Java 类（零 Android framework 依赖，兼容 API 21）——`AssistantAeadCodec`（JCE `HmacSHA256` + RFC 5869 HKDF + `AES/GCM/NoPadding`；`deriveAssistantSessionKeys` salt=`client_nonce||server_nonce`、info 串与 C++ A1-2 完全一致；`Session` 首帧 seq=1、`nonce=prefix4||be64(seq)`、`AAD=direction|pairId|seq`、`frame=ciphertext||tag(16)`、严格单调 `seq > lastRxSeq`、重放/乱序/篡改/错 AAD 抛 `AeadException` 且不推进接收序号）；`AssistantWsProtocol`（纯 Java RFC 6455 帧编解码：客户端掩码/服务端非掩码、126/127 扩展长度、控制帧约束、1 MiB 单帧硬上限、自实现 Base64/Hex、`computeAcceptKey`、`srv|`/`cli|` MAC 计算、握手 JSON 构造与提取、`be64(seq)||frame` 业务帧编解码；方向 `c2s`/`s2c`、nonce 前缀 `00000001`/`00000002`、`pairId=serverId+"-"+clientId` 与 C++ A1-3 完全一致）；`AssistantWsClient`（发起升级请求携带 `node_id`/`client_nonce`、校验 101 `Sec-WebSocket-Accept`、校验 `server_mac`、回发 `client_mac`、接收 `handshake_ok.server_utc_ms`、读线程解密回调业务 JSON、Ping/Pong/Close 处理）；`AssistantEmbeddedWsServer`（严格绑定配置的 `bindHost:port`，握手挑战/校验/`handshake_ok`，会话循环要求客户端帧带掩码，解密失败/协议错误关闭连接，`sendEncryptedToNode`、`ConnectionListener`、`disconnectClient`）；`NodeSyncCoordinator`（`start`/`stop`/`tick`/`publishLocalTodoChange`/`getSyncState`：优先笔记本长连，笔记本离线或 15 秒单调心跳超时（`HEARTBEAT_TIMEOUT_MS=15000`，基于注入 `ElapsedRealtimeClock`）自动故障转移至对端 P2P；连接建立即发送本地待办快照 `todo_upsert` 与 `anchor_relay`，接收方经 `AssistantLocalStore.mergeRemote` 与 `AssistantTodoMergeEngine` 合并；P2P 链路收到 `pin_update`/`policy_update` 一律拒绝并记录安全告警 `rejected_<type>_from_<node>`，不更新控制状态；笔记本恢复后切回、关闭 P2P 链路、以 `server_utc_ms` 覆盖邻机锚点并双向补差）。**GREEN 实测**：`--tests "com.example.rk3288_opencv.assistant.sync.*"` **7/7 通过**（`AssistantAeadCodecTest` 3 条：Java 加密结果与 C++ 固定向量 `93286a94…5dd1d030` 逐字节一致、Java 解密 C++ 固定向量明文一致；`NodeSyncCoordinatorTest` 4 条含卡外补充 `laptopHeartbeatTimeoutIsMeasuredOnMonotonicClock`）；全量 `:app:testDebugUnitTest` **443/443 通过**（44 个 testsuite，0 失败/0 跳过）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -378,13 +382,15 @@ flowchart TD
   - `TraditionalAlmanacProvider.compute(MonotonicClockAnchor)`（严禁调用 `new Date()` 或 `Calendar.getInstance()` 读墙钟；无有效锚点时返回 `calibrationRequired = true`）
   - `FeedCardViewModel.buildLockedCards()` / `buildUnlockedCards()`（严格按 `visibility` 过滤，未知 `card_type` 退化为通用标题/摘要/键值卡片）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `TraditionalAlmanacProviderTest`：`computesCompleteTraditionalFieldsForKnownDate`（断言农历、干支、宜忌、十二时辰吉凶、冲煞、吉神方位、彭祖百忌全非空且准确）、`returnsCalibrationRequiredWhenAnchorUncalibrated`
   - `FeedCardViewModelTest`：`lockedModeHidesPrivateTodoAndPrivateL1Cards`、`unknownCardTypeRendersGenericFallbackCard`、`weatherFreshnessUsesMonotonicElapsedOnly`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 接入 MIT `cn.6tail:tyme4j`（若 API 25 脱糖受阻则用 `cn.6tail:lunar`）并实现 Provider 与 ViewModel，同步登记供应链账本**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 接入 MIT `cn.6tail:tyme4j`（若 API 25 脱糖受阻则用 `cn.6tail:lunar`）并实现 Provider 与 ViewModel，同步登记供应链账本**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 确认 `:app:testDebugUnitTest` 与 `checkApkFaceModels` 均 PASS；输出提交草案 `feat(android): 接入 MIT 传统黄历库并实现 4 类基础卡片与通用信封视图模型`。
+
+> **2026-12-18 完成记录（A3-3）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.feed.*"` 编译失败（41 个错误，`TraditionalAlmanacProvider` / `FeedCardViewModel` 等不存在）。**依赖接入**：`app/build.gradle` 新增 `implementation 'cn.6tail:tyme4j:1.5.5'`（MIT，纯 Java 零传递依赖，兼容 API 21，未改动既有 OpenCV/ncnn/ABI 配置）；`docs/security/supply-chain-ledger.md` 登记 tyme4j 行（来源 Maven Central、版本 1.5.5、MIT、jar SHA-256 `422f54cfc23ed5a0383124c7cc9ab3b4265972e9e55bedb7bb76d05ce3032f83`、发布渠道与本地状态），并将既有 MiniFASNet 候选行的摘要状态 `[未入库]` 订正为账本测试允许的 `[未随附]`（修复该行长期未过 `supply-chain-ledger.test.js` 的既有问题）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/feed/` 新增 4 个类——`TraditionalAlmanacSnapshot`（规格 §7.1 全字段：`solarDate`、`lunarDate`、`ganZhiYear/Month/Day/Hour`、`zodiac`、`solarTerm`、`recommends`、`avoids`、`twelveHourFortune`、`chongSha`、`auspiciousDirections`、`dutyStar`、`twentyEightStar`（含吉凶扩展）、`fetalGod`、`pengZuTaboo`、`calibrationRequired`）；`TraditionalAlmanacProvider.compute(anchor)`（零墙钟：显示 UTC 毫秒经纯公历 `civilFromDays` 换算为年月日时，再经 tyme4j `SolarTime` / `LunarHour` / `SixtyCycleHour` / `SixtyCycleDay` 计算；2026-02-17T12:00:00Z 实测 `2026-02-17` / `农历丙午年正月初一` / 丙午 庚寅 壬戌 丙午 / 马 / 立春 / 宜 祭祀、破土 / 忌 嫁娶、入宅 / 十二时辰 `子时 凶(天牢/黑道)`…`午时 凶(天刑/黑道)`…`亥时 吉(玉堂/黄道)` / `冲龙煞北` / 喜神南、福神西北、财神南、贵神（阳贵）东 / 值星 成 / 二十八宿 室(吉) / 胎神 `仓库栖 外东南` / 彭祖百忌 `壬不泱水更难提防 戌不吃犬作怪上床`；源码不含 `new Date(`、`Calendar.getInstance`、`System.currentTimeMillis`；锚点未校准返回 `calibrationRequired=true` 且各列表为空）；`AssistantFeedCard`（通用卡片信封字段）；`FeedCardViewModel`（`buildLockedCards()` 严格仅保留 `public_lockscreen`，隐藏私有待办与私有 L1 卡片；`buildUnlockedCards()` 含全部卡片与未删除待办；未知 `card_type` 退化为通用标题/摘要/键值卡片 `genericFallback=true`；天气新鲜度仅用注入 `ElapsedRealtimeClock` 与接收时刻单调差，`issuedUtcMs` 墙钟字段不参与判断，超 `ttlSec` 标记 `freshnessStale` 并输出「数据过期（更新于 X 分钟前）」；另含黄历卡片与待办卡片构建）。**GREEN 实测**：`--tests "com.example.rk3288_opencv.assistant.feed.*"` **5/5 通过**（`TraditionalAlmanacProviderTest` 2 条 + `FeedCardViewModelTest` 3 条）；全量 `:app:testDebugUnitTest` **448/448 通过**（46 个 testsuite，0 失败/0 跳过）；`:app:checkApkFaceModels` **PASS**（APK 内无 `assets/face_models` 条目）；`node --test tests/scripts/supply-chain-ledger.test.js` **8/8 通过**；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -404,14 +410,16 @@ flowchart TD
   - `DeviceLockStateMachine`：状态 `LOCKED` / `UNLOCKED_ASSISTANT` / `UNLOCKED_BACKGROUND` / `UNLOCKED_MIRROR_WHITELIST`；解锁即通知停采；单调计时距 5 分钟超时前 15 秒触发 `CameraWakeCallback` 复核一次授权机主是否在座；`spacedesk` 白名单前台时暂停计时且不唤醒相机
   - `AuthCapabilitySelfCheck`：按 `AccelerationContract` 输出 `requested/effective/evidence/reason`（指纹固定报 `build_disabled`）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `OfflinePinVerifierTest`：`regularPinBackoffUsesMonotonicClockAndDoesNotBlockEmergencyPin`、`emergencyPinEmitsAuditEventAndWipesCharBuffer`、`pinVerificationWorksWhenWallClockIs2017`
   - `FaceUnlockGateTest`：`nonWhitelistedEnrolledUserCannotUnlock`、`eightRapidAuthFailCallbacksInOneWindowCountAsSingleFailure`、`strictThresholdRejectsLowScoreMatch`
   - `DeviceLockStateMachineTest`：`unlockStopsCameraAndPreTimeout15sCheckRenewsWhenOwnerPresent`、`spacedeskForegroundPausesAutoLockTimer`、`remoteLockCommandForcesLockedImmediately`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 最小实现上述 5 个纯 Java 类（零 `src/cpp` 改动）**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 最小实现上述 5 个纯 Java 类（零 `src/cpp` 改动）**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 输出提交草案 `feat(android): 新增双级离线慢哈希 PIN、2A 扫脸窗口与 D11 设备锁状态机`。
+
+> **2026-12-18 完成记录（A4-1）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.*"` 编译失败（78 个错误，5 个目标类均不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/lock/` 新增 5 个纯 Java 类（零 `src/cpp` 改动、零新依赖）——`OfflinePinVerifier`（纯 JCE `Mac` 手写 PBKDF2-HMAC-SHA256，兼容 Android API 21/25；常量 `MIN_PBKDF2_ITERATIONS=210000` 硬底线；`PinEnvelope` 字段与 C++ `PinKdfEnvelope`/配对脚本 JSON 对齐并支持 Base64 解码与 `derive`；常规与保底通道各自独立失败计数与单调指数退避 15s→30s→60s→300s / 60s→120s→300s→600s；常规退避不阻塞保底 PIN；校验参数 `char[]` 与派生缓冲用后清零、常量时间比对；保底 PIN 每次使用写入 `AuditSink` 事件；提供 `updateRegularEnvelope` 高版本覆盖常规信封并重置计数）、`FaceUnlockGate`（10s 识别窗口、`authorizedUserIds` 白名单 + 独立严格阈值 0.85、单次窗口最多计 1 次失败、5 次失败触发 15s→30s→60s→300s 单调退避、退避期间拒绝开窗/事件）、`DeviceLockState` 枚举（`LOCKED`/`UNLOCKED_ASSISTANT`/`UNLOCKED_BACKGROUND`/`UNLOCKED_MIRROR_WHITELIST`）、`DeviceLockStateMachine`（解锁即 `onStopCamera`；5 分钟单调无操作超时，前 15 秒调用 `CameraWakeCallback.onPresenceCheck()` 复核一次，命中则重置计时并立即停采，未命中/超时立即回锁；`spacedesk` 白名单前台暂停计时且不唤醒相机，切离后恢复完整计时；`onRemoteLockCommand` 任意状态立即锁定）、`AuthCapabilitySelfCheck`（沿用 `AccelerationContract` 的 `requested/effective/evidence/reason` + `ACCEL_SELF_CHECK` 行格式；指纹固定 `build_disabled`；人脸/常规 PIN/保底 PIN 如实报告配置状态）。所有锁类源码经测试扫描确认不含 `System.currentTimeMillis`/`currentTimeMillis`/`new Date(`/`Calendar.getInstance`。**GREEN 实测**：lock 过滤 **12/12 通过**（`OfflinePinVerifierTest` 5 含跨语言 PBKDF2 固定向量与 Base64 信封互通、`FaceUnlockGateTest` 4、`DeviceLockStateMachineTest` 3）；全量 `:app:testDebugUnitTest` **460/460 通过**（49 个 testsuite，0 失败/0 跳过）。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 
@@ -429,14 +437,16 @@ flowchart TD
   - `AssistantLockAccessibilityService`：监听 `TYPE_WINDOW_STATE_CHANGED`（锁定态发现非本 App 前台立刻拉回锁屏页；解锁后台态识别 `spacedesk` 白名单包名与用户交互心跳）
   - `AssistantBootReceiver`：仅当 `assistant_mode_enabled == true` 且 `/data/local/tmp/vf_assistant_escape` 不存在时，拉起 `AssistantLockActivity` 进入 `LOCKED`（绝不修改 ADB `:5555` 或网络配置）
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `KioskLockControllerTest`：`deviceOwnerCallsStartAndStopLockTask`、`nonDeviceOwnerFallsBackToAccessibilityModeWithoutCrash`
   - `AssistantBootReceiverTest`：`bootEntersLockedWhenEnabledAndNoEscapeFile`、`bootSkipsLockWhenEscapeFilePresent`、`bootDoesNothingWhenAssistantModeDisabled`
   - 更新 `tests/scripts/android-boundary-contract.test.js` 显式断言 `RECEIVE_BOOT_COMPLETED`、DeviceAdminReceiver 与 AccessibilityService 声明且依然禁止 `QUERY_ALL_PACKAGES`
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
-- [ ] **Step 3: 最小实现上述 Android 系统组件与 Manifest 声明**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 3: 最小实现上述 Android 系统组件与 Manifest 声明**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 运行 `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 与 `node --test tests/scripts/android-boundary-contract.test.js`；输出提交草案 `feat(android): 接入 Device Owner LockTask、无障碍防逃逸与 3A 开机自启锁屏`。
+
+> **2026-12-18 完成记录（A4-2）**：**RED 实测**：`node --test tests/scripts/android-boundary-contract.test.js` 新增断言失败（Manifest 缺 `RECEIVE_BOOT_COMPLETED`/设备管理器/无障碍/开机接收器声明）；Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.lock.*"` 编译失败（`KioskLockController`/`AssistantBootReceiver` 不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/lock/` 新增 4 个 Android 组件——`AssistantDeviceAdminReceiver`（DeviceAdminReceiver，启用/停用日志，禁用提示）；`KioskLockController`（与框架解耦的 `Host` 接口 + `ActivityHost` 生产实现：Device Owner 走 `setLockTaskPackages` + `startLockTask()` + 隐藏系统栏；非 Device Owner 不崩溃，记录原因并降级无障碍强拉回模式；`exitLockedKiosk` 恢复系统栏并 `stopLockTask()` 完整释放；维护锁屏活动标记供无障碍服务判断）；`AssistantLockAccessibilityService`（仅监听 `TYPE_WINDOW_STATE_CHANGED`、不读窗口内容；锁定态前台非本 App 立即显式拉起锁屏页；解锁后台态识别 `spacedesk`（`ph.spacedesk.beta`）白名单并可通过 `ForegroundListener` 转发前台包名）；`AssistantBootReceiver`（仅 `BOOT_COMPLETED`、`AssistantModuleConfig.isAssistantModeEnabled` 为 true 且 `/data/local/tmp/vf_assistant_escape` 不存在时拉起锁屏 Activity；源码不含触碰 ADB 调试端口/su/网络配置逻辑）。新增 `app/src/main/res/xml/assistant_device_admin.xml` 与 `assistant_accessibility_config.xml`；`app/src/main/AndroidManifest.xml` 新增 `RECEIVE_BOOT_COMPLETED` 权限并注册 DeviceAdminReceiver（`BIND_DEVICE_ADMIN`）、BootReceiver（`BOOT_COMPLETED`）、AccessibilityService（`BIND_ACCESSIBILITY_SERVICE`、`typeWindowStateChanged`），未引入 `QUERY_ALL_PACKAGES`；`tests/scripts/android-boundary-contract.test.js` 新增显式契约断言。**GREEN 实测**：lock 过滤 **17/17 通过**（新增 `KioskLockControllerTest` 2 条 + `AssistantBootReceiverTest` 3 条）；全量 `:app:testDebugUnitTest` **465/465 通过**（51 个 testsuite，0 失败/0 跳过）；`:app:lintDebug` **BUILD SUCCESSFUL**（0 error，190 warning）；`android-boundary-contract.test.js` **5/5 通过**；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 3**：① `docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）；② `src/java/com/example/rk3288_opencv/assistant/sync/AssistantEmbeddedWsServer.java` 与 ③ `src/java/com/example/rk3288_opencv/assistant/sync/NodeSyncCoordinator.java`——首次运行 `:app:lintDebug` 暴露出 A3-2 既有 3 个 NewApi 错误（`java.util.function.LongSupplier#getAsLong` 需 API 24+、`Map#remove(k,v)` 默认方法需 API 24+，而 `minSdk=21` 且未启用脱糖，阻塞本卡要求的 lint 门禁），做最小 API 21 兼容修复：新增自定义函数接口 `AssistantEmbeddedWsServer.MillisSupplier`（`getMillis()`）替换 `LongSupplier`（调用方 lambda/方法引用目标类型自动兼容，测试无需改动），连接表字段静态类型改为 `ConcurrentHashMap` 以调用 API 1 的 `remove(k,v)`；未改变任何协议语义。
 
 ---
 
@@ -453,12 +463,14 @@ flowchart TD
   - `AssistantLockActivity`：1920×1080 左栏时间/锚点状态/节假日/天气，右栏传统黄历摘要，底栏“点击开启 10s 人脸解锁” + 常规 PIN / 保底 PIN 键盘（零私人待办展示）
   - `AssistantHomeActivity`：左栏基础卡片 + 可展开完整传统黄历弹窗，右栏待办增删改勾与 `[冲突副本]` 标签 + 扩展卡片区，底栏 `[一键锁屏]`、`[切后台/原桌面]`（调用 `moveTaskToBack(true)`）、`[投屏 spacedesk]`、`[同步状态]`、`[视觉设置]`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - `AssistantUiPresenterTest`：`lockedStateNeverExposesPrivateTodos`、`uncalibratedClockShowsWaitBannerAndPausesAlmanac`、`conflictCopyTodoDisplaysDistinctBadge`、`disabledAssistantModeKeepsLegacyMainFlow`
-- [ ] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
-- [ ] **Step 3: 最小实现 Presenter、两个 1920×1080 横屏 Activity 与默认关闭的总开关入口**
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 2: 运行 Gradle 单测确认变红（FAIL）**
+- [x] **Step 3: 最小实现 Presenter、两个 1920×1080 横屏 Activity 与默认关闭的总开关入口**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 运行 `./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`（验证 `checkApkFaceModels` 仍通过）；输出提交草案 `feat(android): 新增 1920x1080 桌面助手锁定/解锁双态横屏界面`。
+
+> **2026-12-19 完成记录（A4-3）**：**RED 实测**：Gradle `:app:testDebugUnitTest --tests "com.example.rk3288_opencv.assistant.ui.*"` 编译失败（22 个错误，`AssistantUiPresenter` 等目标类不存在）。**实现**：在 `src/java/com/example/rk3288_opencv/assistant/ui/` 新增 3 个类——`AssistantUiPresenter`（纯 Java：`buildLockUiState()` 二次过滤仅保留 `public_lockscreen` 且排除 `todo`/私有卡片，展示时间/日期/时间来源/天气/节假日/黄历摘要；无有效锚点时输出 `WAIT_BANNER`「时间待校准」与 `ALMANAC_PAUSED_TEXT`「时间待校准，暂停翻日」，`HomeUiState.almanacPaused=true` 且无任何虚构黄历条目；`buildHomeUiState()` 生成待办行 `TodoRow`，对 `isConflictCopy` 或 `[冲突副本]` 前缀标题给出独立 `冲突副本` 徽标；有锚点时输出完整传统黄历 13 行详情；`shouldLaunchAssistant(false)=false`；显示时间经纯公历 UTC+8 换算，零系统墙钟 API）；`AssistantLockActivity`（1920×1080 横屏锁定态：`enterLockedKiosk(this)`、锚点/离线慢哈希 PIN 信封从 `assistant_runtime` SharedPreferences 读取、`FaceUnlockGate` 10s 窗口、常规/保底 `OfflinePinVerifier` 两级解锁、解锁成功 `exitLockedKiosk` + 启动 Home；全程不调用 `buildUnlockedCards`/`listTodos`）；`AssistantHomeActivity`（解锁态：公开/扩展卡片、完整黄历 `AlertDialog` 弹窗、待办增（+新增）删（删除）改（长按标题弹窗编辑）勾（CheckBox）、`[冲突副本]` 红底徽标、底栏一键锁屏/`moveTaskToBack(true)` 切后台/投屏 `spacedesk`/同步状态（消费可选 `NodeSyncCoordinator.getSyncState()`/`getLastSyncElapsedMs()` 与 `publishLocalTodoChange`）/视觉设置回 `MainActivity`、注册无障碍 `ForegroundListener` 驱动锁状态机与无操作计时）。新增 `app/src/main/res/layout/activity_assistant_lock.xml`、`activity_assistant_home.xml`、`dialog_almanac_detail.xml`；`app/src/main/AndroidManifest.xml` 注册两个 `screenOrientation="landscape"` 的 Activity；`MainActivity.java` 仅在设置面板末尾以独立 `bindAssistantModuleEntry()` 追加“桌面助手模块”默认关闭开关与“进入桌面助手”入口（绑定顺序位于既有 `bindMainScreen`/`bindBackgroundPrivacyControls` 之后，关闭时强制拦截不启动且原流程零变化）。**GREEN 实测**：`assistant.ui.*` **4/4 通过**；全量 `:app:testDebugUnitTest` **469/469 通过**（52 个 testsuite，0 失败/0 跳过）；`:app:assembleDebug` BUILD SUCCESSFUL（产出 `app-debug.apk`）；`:app:lintDebug` **0 error**；`:app:checkApkFaceModels` **OK**（APK 内无 `assets/face_models` 条目）；`docs-sync-audit --skip-links` high=0 / medium=0。**Allowlist 偏差 1**：`docs/plans/2026-12-06-assistant-terminal-phase1-plan.md`（本计划登记）。
 
 ---
 

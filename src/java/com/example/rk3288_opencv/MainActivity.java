@@ -47,6 +47,7 @@ import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.Switch;
@@ -66,6 +67,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.window.layout.WindowMetrics;
 import androidx.window.layout.WindowMetricsCalculator;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.example.rk3288_opencv.assistant.AssistantModuleConfig;
+import com.example.rk3288_opencv.assistant.ui.AssistantLockActivity;
+import com.example.rk3288_opencv.assistant.ui.AssistantUiPresenter;
 import android.provider.MediaStore;
 import android.media.MediaMetadataRetriever;
 import android.util.Range;
@@ -186,6 +190,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private Switch switchOverlay;
     // M4-5：后台运行 / 隐藏预览 / 防截屏三个开关。
     private Switch switchBackgroundRun;
+    private Button assistantEntryButton;
     private Switch switchHiddenPreview;
     private Switch switchHiddenPreviewFlagSecure;
     private boolean backgroundRunEnabled = false;
@@ -1668,6 +1673,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
 
         bindMainScreen(true);
         bindBackgroundPrivacyControls();
+        bindAssistantModuleEntry();
         // 「停止运行」通知 Action 的同进程回调（服务销毁/Activity 销毁时清除）。
         CameraForegroundService.setStopDelegate(this::stopMonitoring);
 
@@ -1880,6 +1886,7 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
     private void rebindViewsAfterConfigChange() {
         bindMainScreen(true);
         bindBackgroundPrivacyControls();
+        bindAssistantModuleEntry();
         // 「停止运行」通知 Action 的同进程回调（服务销毁/Activity 销毁时清除）。
         CameraForegroundService.setStopDelegate(this::stopMonitoring);
 
@@ -2569,6 +2576,51 @@ public class MainActivity extends AppCompatActivity implements CaptureObserver {
             stopService(new Intent(this, StatusService.class));
         }
         handler.postDelayed(this::syncOverlaySwitchState, 200);
+    }
+
+    // ==================== A4-3：桌面助手模块开关与入口 ====================
+
+    /**
+     * 仅在设置面板末尾追加“桌面助手模块”开关与进入按钮；默认关闭时既有主流程零变化。
+     */
+    private void bindAssistantModuleEntry() {
+        View settings = findViewById(R.id.panel_settings);
+        if (!(settings instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup group = (ViewGroup) settings;
+        if (group.getChildCount() == 0 || !(group.getChildAt(0) instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout container = (LinearLayout) group.getChildAt(0);
+        Switch toggle = new Switch(this);
+        toggle.setText("桌面助手模块");
+        toggle.setTextColor(0xFFFFFFFF);
+        toggle.setChecked(AssistantModuleConfig.isAssistantModeEnabled(this));
+        assistantEntryButton = new Button(this);
+        assistantEntryButton.setText("进入桌面助手");
+        applyAssistantEntryEnabled(AssistantModuleConfig.isAssistantModeEnabled(this));
+        toggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            AssistantModuleConfig.setAssistantModeEnabled(MainActivity.this, isChecked);
+            applyAssistantEntryEnabled(isChecked);
+        });
+        assistantEntryButton.setOnClickListener(v -> {
+            boolean enabled = AssistantModuleConfig.isAssistantModeEnabled(MainActivity.this);
+            if (!AssistantUiPresenter.shouldLaunchAssistant(enabled)) {
+                Toast.makeText(MainActivity.this, "请先开启桌面助手模块", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startActivity(new Intent(MainActivity.this, AssistantLockActivity.class));
+        });
+        container.addView(toggle);
+        container.addView(assistantEntryButton);
+    }
+
+    private void applyAssistantEntryEnabled(boolean enabled) {
+        if (assistantEntryButton != null) {
+            assistantEntryButton.setEnabled(enabled);
+            assistantEntryButton.setAlpha(enabled ? 1f : 0.5f);
+        }
     }
 
     // ==================== M4-5：后台运行与隐藏预览 ====================

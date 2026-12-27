@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=security
 status=living
-as_of=2026-12-12
+as_of=2026-12-18
 -->
 
 # 外部二进制来源账本（Supply Chain Ledger）
@@ -30,13 +30,14 @@ SCRFD 代码许可证的直接来源为 [InsightFace `detection/scrfd/LICENSE`](
 | **ArcFace 识别模型** | https://github.com/deepinsight/insightface（LResNet100E-IR 风格，经 PNNX 转换） | `[未定]` 未固定 | 代码 MIT / 模型权重：insightface 非商用（仅限非商业研究，见 `CREDITS.md`「⚠️ 商用限制结论（必读）」） | `[部署时生成]` 同 SCRFD，对 `models/arcface_ncnn/`、`models/arcface_int8_ncnn/` 执行 `sha256sum` | InsightFace 上游发布 / 本仓库转换产物 | gitignored，本地生成 |
 | **MobileFaceNet 模型** | https://github.com/deepinsight/insightface/releases/tag/v0.7（`w600k_mbf.onnx`，buffalo_s/sc） | v0.7；代码 `3e6486942a1be2da0e5b475fac375ea73264bd21` | 代码 MIT / 新候选权重：insightface 非商用，仅限非商业研究 | 父 ONNX `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f`；候选与工具摘要见下方 F32 | 用户认可本地父图，PNNX 离线重建新候选链；非远端字节认证 | 仅显式调用、非默认、无自动回落；候选仅cache，未替换models；fp16=1重建件与现存param/bin字节一致 |
 | **YOLO Face 模型** | `[未定]` 仓库标注「自训练/转换」，无上游 URL 可取证（BLOCKED_DATA） | `[未定]` | `[未定]` | `[部署时生成]` 同 SCRFD，对 `models/yolo_face_int8_ncnn/` 执行 `sha256sum` | `[未定]` 需人工确认 FP32 来源 | gitignored，本地生成 |
-| **MiniFASNet 活体检测模型（候选）** | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing | `[未入库]` 双模型 V2@2.7 + V1SE@4.0（80×80） | Apache-2.0（代码与权重同仓提交；入库前复核） | `[未入库]` 入库时对 `2.7_80x80_MiniFASNetV2.pth`、`4_0_0_80x80_MiniFASNetV1SE.pth` 及其 ncnn 转换产物执行 `sha256sum` | GitHub 上游仓库（权重随仓库提交） | 候选：未入库、未接入；M4-6 仅建立门禁接口与契约，不宣称防伪能力；须 FP16/FP32、不用 INT8 |
+| **MiniFASNet 活体检测模型（候选）** | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing | `[未入库]` 双模型 V2@2.7 + V1SE@4.0（80×80） | Apache-2.0（代码与权重同仓提交；入库前复核） | `[未随附]` 入库时对 `2.7_80x80_MiniFASNetV2.pth`、`4_0_0_80x80_MiniFASNetV1SE.pth` 及其 ncnn 转换产物执行 `sha256sum` | GitHub 上游仓库（权重随仓库提交） | 候选：未入库、未接入；M4-6 仅建立门禁接口与契约，不宣称防伪能力；须 FP16/FP32、不用 INT8 |
 | **FFmpegKit AAR** | https://github.com/arthenica/ffmpeg-kit （用户提供源码 ZIP，未另行比对远端归档字节） | 6.0.LTS 自编译；FFmpeg n6.0、x264、OpenSSL 3.1.1 | 本次启用 x264/GPL，FFmpeg 为 GPL 3.0 或更新版本；OpenSSL Apache-2.0；smart-exception BSD-3-Clause | AAR SHA-256：`07dd0dcffbe52023b614e7455694093e9d17003626247f3ac9361b28aaf57eda`；输入与构建见[记录](../plans/archive/2026-10-16-ffmpeg-kit-build.md) | 本机源码编译，二进制不入库 | 已放入 `app/libs/ffmpeg-kit.aar`；API21+、ARMv7 NEON / ARM64；该消费件已有[双机局域网加载与推流记录](../audits/archive/2026-10-17-rk3288-runtime-feedback.md)，含首次重启失败及资源缺测限制；不代表后续重建候选已验收 |
 | **RK MPP** | https://github.com/rockchip-linux/mpp | `[未随附]`（已知本地路径 `D:/ProgramData/rkmpp/mpp-1.0.11`） | Apache 2.0 | `[未随附]` 引入时按 `deps/rk_mpp/README.md` 记录包校验值 | Rockchip GitHub Release / 官方 SDK | 可选：头文件未随附，CMake 缺失时 CPU 解码回退 |
 | **Qualcomm SNPE** | https://github.com/quic/aimet（SNPE 由供应商 SDK 分发） | `[未随附]` | `[供应商专有]` | `[未随附]` 引入时记录 SDK 包校验值 | 供应商 SDK 渠道 | 可选：未检测到头文件，CPU 推理回退 |
 | **libyuv** | https://chromium.googlesource.com/libyuv/libyuv | `[未启用]` 未固定 | BSD 3-Clause | `[未启用]` 启用时记录版本与 `sha256sum` | chromium.googlesource（FetchContent） | 未启用：Android 显式 `-DRK_ENABLE_LIBYUV=OFF`（国内网络原因） |
 | **OpenSSL（libcrypto）** | https://packages.ubuntu.com/noble/libssl-dev （CI：Ubuntu 24.04 `libssl-dev`） | `[系统包]` 未锁（Ubuntu 24.04 为 3.x） | Apache 2.0 | `[部署时验证]` 不随仓库分发；以 `apt-cache policy libssl-dev` 与 `dpkg-query -W -f='${Version}' libssl-dev` 记录实际安装版本 | 发行版软件源 | 仅 Linux 服务使用（`cmake/linux.cmake` 的 `find_package(OpenSSL REQUIRED)`）；ARM 交叉构建不链接；**未锁版本是已知改进项** |
 | **libcurl** | https://packages.ubuntu.com/noble/libcurl4-openssl-dev （CI：Ubuntu 24.04 `libcurl4-openssl-dev`） | `[系统包]` 未锁（Ubuntu 24.04 为 8.x） | curl（MIT 风格） | `[部署时验证]` 不随仓库分发；以 `apt-cache policy libcurl4-openssl-dev` 与 `dpkg-query -W -f='${Version}' libcurl4-openssl-dev` 记录实际安装版本 | 发行版软件源 | 仅 Linux 服务使用（`find_package(CURL REQUIRED)`）；ARM 交叉构建不链接；**未锁版本是已知改进项** |
+| **tyme4j** | https://repo1.maven.org/maven2/cn/6tail/tyme4j/1.5.5/tyme4j-1.5.5.jar （上游 https://github.com/6tail/tyme4j） | 1.5.5 | MIT | jar SHA-256 `422f54cfc23ed5a0383124c7cc9ab3b4265972e9e55bedb7bb76d05ce3032f83`（2026-12-17 从 Maven Central 下载实测） | Maven Central `cn.6tail:tyme4j:1.5.5`（Gradle `implementation`） | 已接入：`app/build.gradle` 声明，Android 助手传统电子黄历 Provider 使用；纯 Java 零传递依赖 |
 
 > **「许可证」列注记（勿误判）**：本列同时承载**代码许可**与**模型权重许可**两个法律维度，
 > 用 ` / ` 分隔（例：「代码 MIT / 模型权重：insightface 非商用」）。按值匹配 `MIT`/`Apache` 等
