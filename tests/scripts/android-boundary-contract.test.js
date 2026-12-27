@@ -46,18 +46,18 @@ test('助手设备锁声明开机自启权限与 DeviceAdminReceiver/Accessibili
     /<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"/);
   assert.doesNotMatch(manifest, /android\.permission\.QUERY_ALL_PACKAGES/);
 
-  const receivers = [...manifest.matchAll(/<receiver\b[\s\S]*?\/>/g)].map(m => m[0]);
+  const receivers = [...manifest.matchAll(/<receiver\b[\s\S]*?<\/receiver>/g)].map(m => m[0]);
   const admin = receivers.find(n => n.includes('android:name=".assistant.lock.AssistantDeviceAdminReceiver"'));
   assert.ok(admin, 'Manifest 必须声明 AssistantDeviceAdminReceiver');
   assert.match(admin, /android:permission="android\.permission\.BIND_DEVICE_ADMIN"/);
-  assert.match(manifest, /android\.app\.action\.DEVICE_ADMIN_ENABLED/);
-  assert.match(manifest, /android:name="android\.app\.device_admin"[\s\S]*?android:resource="@xml\/assistant_device_admin"/);
+  assert.match(admin, /android\.app\.action\.DEVICE_ADMIN_ENABLED/);
+  assert.match(admin, /android:name="android\.app\.device_admin"[\s\S]*?android:resource="@xml\/assistant_device_admin"/);
   const adminXml = read('app/src/main/res/xml/assistant_device_admin.xml');
   assert.match(adminXml, /<device-admin\b/);
 
   const boot = receivers.find(n => n.includes('android:name=".assistant.lock.AssistantBootReceiver"'));
   assert.ok(boot, 'Manifest 必须声明 AssistantBootReceiver');
-  assert.match(manifest, /android\.intent\.action\.BOOT_COMPLETED/);
+  assert.match(boot, /android\.intent\.action\.BOOT_COMPLETED/);
 
   const services = [...manifest.matchAll(/<service\b[\s\S]*?\/>/g)].map(m => m[0]);
   const a11y = services.find(n => n.includes('android:name=".assistant.lock.AssistantLockAccessibilityService"'));
@@ -68,4 +68,10 @@ test('助手设备锁声明开机自启权限与 DeviceAdminReceiver/Accessibili
   const a11yXml = read('app/src/main/res/xml/assistant_accessibility_config.xml');
   assert.match(a11yXml, /<accessibility-service\b/);
   assert.match(a11yXml, /android:accessibilityEventTypes="typeWindowStateChanged"/);
+});
+
+test('运行时 EXIT_KIOSK 采用动态注册，不在 Manifest 暴露静态导出接收器', () => {
+  const manifest = read('app/src/main/AndroidManifest.xml');
+  assert.doesNotMatch(manifest, /AssistantExitKioskReceiver/);
+  assert.doesNotMatch(manifest, /com\.example\.rk3288_opencv\.assistant\.action\.EXIT_KIOSK/);
 });

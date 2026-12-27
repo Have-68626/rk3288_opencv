@@ -1,6 +1,7 @@
 package com.example.rk3288_opencv.assistant.ui;
 
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,6 +13,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import com.example.rk3288_opencv.CameraForegroundService;
 import com.example.rk3288_opencv.R;
@@ -20,6 +22,7 @@ import com.example.rk3288_opencv.assistant.ElapsedRealtimeClock;
 import com.example.rk3288_opencv.assistant.MonotonicClockAnchor;
 import com.example.rk3288_opencv.assistant.feed.FeedCardViewModel;
 import com.example.rk3288_opencv.assistant.feed.TraditionalAlmanacSnapshot;
+import com.example.rk3288_opencv.assistant.lock.AssistantExitKioskReceiver;
 import com.example.rk3288_opencv.assistant.lock.DeviceLockStateMachine;
 import com.example.rk3288_opencv.assistant.lock.FaceUnlockGate;
 import com.example.rk3288_opencv.assistant.lock.KioskLockController;
@@ -27,9 +30,13 @@ import com.example.rk3288_opencv.assistant.lock.OfflinePinVerifier;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 1920×1080 横屏锁定态界面（A4-3）：左栏公开时间/锚点/节假日/天气，右栏传统黄历摘要，
@@ -44,6 +51,7 @@ public class AssistantLockActivity extends AppCompatActivity {
     private static final String KEY_NODE_PRICE_PREFIX = "pin_";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService pinExecutor = Executors.newSingleThreadExecutor();
     private ElapsedRealtimeClock clock;
     private MonotonicClockAnchor anchor;
     private FeedCardViewModel feed;
@@ -52,6 +60,12 @@ public class AssistantLockActivity extends AppCompatActivity {
     private FaceUnlockGate faceGate;
     private OfflinePinVerifier pinVerifier;
     private boolean resumed;
+    private boolean verifyingPin;
+    private boolean exiting;
+    private boolean exitReceiverRegistered;
+    private AssistantExitKioskReceiver exitKioskReceiver;
+    private Button regularPinButton;
+    private Button emergencyPinButton;
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -126,6 +140,15 @@ public class AssistantLockActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "enterLockedKiosk: " + e.getMessage());
         }
+        exitKioskReceiver = new AssistantExitKioskReceiver(this::exitToLauncher);
+        try {
+            ContextCompat.registerReceiver(this, exitKioskReceiver,
+                    new IntentFilter(AssistantExitKioskReceiver.ACTION_EXIT_KIOSK),
+                    ContextCompat.RECEIVER_EXPORTED);
+            exitReceiverRegistered = true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "registerReceiver: " + e.getMessage());
+        }
 
         Button faceButton = findViewById(R.id.btn_face_unlock);
         if (faceButton != null) {
@@ -137,33 +160,15 @@ public class AssistantLockActivity extends AppCompatActivity {
             });
         }
         final EditText pinInput = findViewById(R.id.et_pin);
-        Button regularButton = findViewById(R.id.btn_pin_regular);
-        if (regularButton != null) {
-            regularButton.setOnClickListener(v -> {
-                char[] pin = readAndClearPin(pinInput);
-                OfflinePinVerifier.VerifyResult r = pinVerifier.verifyRegularPin(pin);
-                if (r.accepted) {
-                    unlockAndEnterHome();
-                } else {
-                    Toast.makeText(this, r.backoffActive ? "常规 PIN 退避中，请稍后再试" : "常规 PIN 错误",
-                            Toast.LENGTH_SHORT).show();
-                    render();
-                }
-            });
+        regularPinButton = findViewById(R.id.btn_pin_regular);
+        emergencyPinButton = findViewById(R.id.btn_pin_emergency);
+        if (regularPinButton != null) {
+            regularPinButton.setOnClickListener(v ->
+                    verifyPinAsync(pinInput, regularPinButton, emergencyPinButton, false));
         }
-        Button emergencyButton = findViewById(R.id.btn_pin_emergency);
-        if (emergencyButton != null) {
-            emergencyButton.setOnClickListener(v -> {
-                char[] pin = readAndClearPin(pinInput);
-                OfflinePinVerifier.VerifyResult r = pinVerifier.verifyEmergencyFallbackPin(pin);
-                if (r.accepted) {
-                    unlockAndEnterHome();
-                } else {
-                    Toast.makeText(this, r.backoffActive ? "保底 PIN 退避中，请稍后再试" : "保底 PIN 错误",
-                            Toast.LENGTH_SHORT).show();
-                    render();
-                }
-            });
+        if (emergencyPinButton != null) {
+            emergencyPinButton.setOnClickListener(v ->
+                    verifyPinAsync(pinInput, regularPinButton, emergencyPinButton, true));
         }
         render();
     }
@@ -175,6 +180,72 @@ public class AssistantLockActivity extends AppCompatActivity {
         String text = input.getText() == null ? "" : input.getText().toString();
         input.setText("");
         return text.toCharArray();
+    }
+
+    private void verifyPinAsync(EditText pinInput, Button regularButton,
+                                Button emergencyButton, boolean emergency) {
+        if (verifyingPin || exiting) {
+            return;
+        }
+        verifyingPin = true;
+        if (regularButton != null) {
+            regularButton.setEnabled(false);
+        }
+        if (emergencyButton != null) {
+            emergencyButton.setEnabled(false);
+        }
+        final char[] pin = readAndClearPin(pinInput);
+        try {
+            pinExecutor.execute(() -> {
+                OfflinePinVerifier.VerifyResult result;
+                try {
+                    result = emergency
+                            ? pinVerifier.verifyEmergencyFallbackPin(pin)
+                            : pinVerifier.verifyRegularPin(pin);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "verifyPinAsync: 后台校验异常: " + e.getMessage());
+                    handler.post(() -> {
+                        if (exiting || isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        verifyingPin = false;
+                        if (regularButton != null) regularButton.setEnabled(true);
+                        if (emergencyButton != null) emergencyButton.setEnabled(true);
+                        Toast.makeText(AssistantLockActivity.this, "PIN 校验失败",
+                                Toast.LENGTH_SHORT).show();
+                    });
+                    return;
+                } finally {
+                    Arrays.fill(pin, '\0');
+                }
+                final OfflinePinVerifier.VerifyResult verified = result;
+                handler.post(() -> {
+                    if (exiting || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    verifyingPin = false;
+                    if (regularButton != null) regularButton.setEnabled(true);
+                    if (emergencyButton != null) emergencyButton.setEnabled(true);
+                    if (verified.accepted) {
+                        unlockAndEnterHome();
+                    } else {
+                        Toast.makeText(AssistantLockActivity.this,
+                                verified.backoffActive
+                                        ? (emergency ? "保底 PIN 退避中，请稍后再试"
+                                                : "常规 PIN 退避中，请稍后再试")
+                                        : (emergency ? "保底 PIN 错误" : "常规 PIN 错误"),
+                                Toast.LENGTH_SHORT).show();
+                        render();
+                    }
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            Arrays.fill(pin, '\0');
+            verifyingPin = false;
+            if (regularButton != null) regularButton.setEnabled(true);
+            if (emergencyButton != null) emergencyButton.setEnabled(true);
+            Log.w(TAG, "verifyPinAsync: 提交失败: " + e.getMessage());
+        }
     }
 
     private static OfflinePinVerifier.PinEnvelope loadEnvelope(SharedPreferences prefs, String kind,
@@ -200,6 +271,12 @@ public class AssistantLockActivity extends AppCompatActivity {
     }
 
     private void unlockAndEnterHome() {
+        if (exiting) {
+            return;
+        }
+        exiting = true;
+        resumed = false;
+        handler.removeCallbacks(ticker);
         try {
             KioskLockController.exitLockedKiosk(this);
         } catch (RuntimeException e) {
@@ -208,6 +285,29 @@ public class AssistantLockActivity extends AppCompatActivity {
         lockMachine.unlockToAssistant();
         startActivity(new Intent(this, AssistantHomeActivity.class));
         finish();
+    }
+
+    private void exitToLauncher(String reason) {
+        if (exiting) {
+            return;
+        }
+        exiting = true;
+        resumed = false;
+        handler.removeCallbacks(ticker);
+        lockMachine.unlockToAssistant();
+        KioskLockController.Outcome outcome = KioskLockController.exitLockedKiosk(this);
+        Log.i(TAG, "audit exit_to_launcher reason=" + reason
+                + " mode=" + (outcome != null ? outcome.mode : "null")
+                + " outcome_reason=" + (outcome != null ? outcome.reason : "null"));
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(home);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "exitToLauncher: 启动 Launcher 失败: " + e.getMessage());
+        }
+        finishAndRemoveTask();
     }
 
     private void render() {
@@ -256,6 +356,9 @@ public class AssistantLockActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (exiting || isFinishing()) {
+            return;
+        }
         resumed = true;
         handler.removeCallbacks(ticker);
         ticker.run();
@@ -266,5 +369,22 @@ public class AssistantLockActivity extends AppCompatActivity {
         resumed = false;
         handler.removeCallbacks(ticker);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (exitReceiverRegistered) {
+            try {
+                unregisterReceiver(exitKioskReceiver);
+            } catch (IllegalArgumentException e) {
+                Log.w(TAG, "onDestroy: unregisterReceiver: " + e.getMessage());
+            }
+            exitReceiverRegistered = false;
+        }
+        resumed = false;
+        handler.removeCallbacks(ticker);
+        pinExecutor.shutdownNow();
+        KioskLockController.setLockScreenActive(false);
+        super.onDestroy();
     }
 }

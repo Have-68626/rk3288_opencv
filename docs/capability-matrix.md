@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-10
+as_of=2026-12-20
 -->
 
 # 终端能力矩阵（Android / Windows / Linux / Web / CLI）
@@ -40,11 +40,12 @@ as_of=2026-12-10
 - **入口**：`src/cpp/native-lib.cpp` 与拆分后的 `src/cpp/jni/{engine,camera,config,preview,registry,native_face_bridge}.cpp`（`System.loadLibrary("native-lib")`，`JNINativeMethod` 注册）；Java 入口 `src/java/com/example/rk3288_opencv/MainActivity.java`，后台采集前台服务 `CameraForegroundService.java`，状态悬浮窗服务 `StatusService.java`，相机 CameraX 1.3.4。
 - **能力**：相机预览、人脸检测/识别、八样本注册会话与加密模板仓库、外部/模拟输入（`nativeConfigureExternalInput`）、运行时加速能力文本（`buildRuntimeCapabilityText`）、可选 RTMP 推流（仅当 `app/libs/ffmpeg-kit.aar` 存在）。
 - **后台与隐藏预览（M4-5，2026-12-09）**：开启「后台持续运行」后以 `camera|dataSync` 前台服务保活，Activity 退后台/熄屏不停止采集、Engine 与 RTMP；「隐藏预览」隐藏 SurfaceView/ImageView 两条预览路径、清空并遮蔽识别文字（仅保留「后台隐身运行中」），可选 `FLAG_SECURE`；RTMP 推流活跃时仍持续消费带框叠加帧。
-- **限制**：目标机 RK3288 为 32 位 `armeabi-v7a`、Cortex-A17、2GB RAM、Android 7.1.2，**无 NPU/NNAPI**；内存峰值预算 ≤512MB；Gradle 显式传 `-DRK_ENABLE_LIBYUV=OFF`，故不启用 libyuv；**APK 默认不内置模型**（`checkApkFaceModels` 会在 APK 中出现 `assets/face_models/` 时让构建失败）；`ncnn_precision_test` 不在 Android 构建；Java source/target 11。**真机退后台/熄屏持续采流与防画面泄露尚未上机复验**；服务端 `--headless` 已于 M4-10 实现（见 §2.2 / §2.5）。
+- **限制**：目标机 RK3288 为 32 位 `armeabi-v7a`、Cortex-A17、2GB RAM、Android 7.1.2，**无 NPU/NNAPI**；内存峰值预算 ≤512MB；Gradle 显式传 `-DRK_ENABLE_LIBYUV=OFF`，故不启用 libyuv；**APK 默认不内置模型**（`checkApkFaceModels` 会在 APK 中出现 `assets/face_models/` 时让构建失败）；`ncnn_precision_test` 不在 Android 构建；Java source/target 11。**M4-9 真机复验（2026-12-20，部分通过）**：真实 OpenCV+ncnn APK 在两机验证隐藏预览设置 `FLAG_SECURE` 且 `screencap -p` 返回 0 字节、后台运行 305s 后 `CameraForegroundService` 保持前台存活且无崩溃/无 `CAMERA_INPUT_FAILED`、回前台存活、强杀后无残留通知/服务；RTMP 帧数增长、关闭隐藏预览后的前台预览恢复与隐藏态 UI 层级取证尚未完成，记录见 `docs/guides/rk3288-device-acceptance.md` §7.2。服务端 `--headless` 已于 M4-10 实现（见 §2.2 / §2.5）。
 - **"CPU-only" 的口径（2026-09-18 实测）**：**无 NPU/NNAPI，CPU-only 仅指推理路径**。设备另有两类可用通路（结论，不重述实测细节，见 `docs/RK3288_CONSTRAINTS.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`）：
   - **VPU 硬解码**：设备节点 `/dev/vpu-service`、`/dev/hevc-service` 均存在且权限 `crw-rw-rw-`（**免 root**，设备节点路径）；实测 1080p 约 31fps / 720p 约 55fps，解码时 `media.codec` 仅约 1% CPU。
   - **Mali GPU**：驱动自报名 `Mali-T760`（芯片实际型号 `Mali-T764 MP4`），报告 `OpenGL ES 3.2`；**OpenCL 是否存在未验证**，不得作强依赖。
 - **模型策略**：模型由使用者自行获取并经 ZIP 导入，详见 `docs/designs/model-acquisition-import.md`。
+- **桌面助手隔离模块（Phase 1，默认关闭）**：总开关 `assistant_mode_enabled` 默认 `false`，关闭时既有主流程零变化；开启后提供隔离的 `assistant` 子包（零 `src/cpp` 改动）：`AssistantModuleConfig`、无墙钟 `MonotonicClockAnchor`、待办逻辑版本与 `[冲突副本]` 合并（`AssistantLocalStore`/`AssistantTodoMergeEngine`）、JCE AES-256-GCM 加密 WS 同步与 P2P 故障转移（`AssistantWsClient`/`AssistantEmbeddedWsServer`/`NodeSyncCoordinator`）、MIT `tyme4j` 传统电子黄历（`TraditionalAlmanacProvider`）与 4 类基础卡片视图模型（`FeedCardViewModel`）、双级离线 PBKDF2 慢哈希 PIN/2A 人脸门禁/D11 设备锁状态机（`OfflinePinVerifier`/`FaceUnlockGate`/`DeviceLockStateMachine`/`AuthCapabilitySelfCheck`）、Device Owner LockTask + 无障碍防逃逸 + 3A 开机自启锁屏（`KioskLockController`/`AssistantDeviceAdminReceiver`/`AssistantLockAccessibilityService`/`AssistantBootReceiver`）以及 1920×1080 横屏锁定/解锁双态界面（`AssistantLockActivity`/`AssistantHomeActivity`/`AssistantUiPresenter`）。**实机验收边界（2026-12-20，部分通过/整体未通过）**：已在机 A/机 B 实测通过 ADB `:5555` 前置核验、Device Owner + 无障碍开通、`adb reboot` 后自动锁屏与「时间待校准」降级、逃生标记跳过锁屏、无操作约 300s 自动回锁、机 B 切原桌面/投屏 spacedesk/一键锁屏进入 LockTask LOCKED，以及助手 UI 进程内存峰值约 125 MB；**未通过项**：保底 PIN 因锁屏输入框 `numberPassword` 无法输入字母/连字符（两机失败）、运行时 `EXIT_KIOSK` 广播未接入、2A 人脸解锁未接入识别回调且无白名单/模型模板、真实 15s 前相机复核未接入、双机离线 P2P 未在 App 内启动、机 B `/data` 余量约 88–89% 已用需关注；完整记录见 `docs/guides/rk3288-device-acceptance.md` §7.1。
 
 ### 2.2 Windows 本地服务（主控端）
 
@@ -53,13 +54,14 @@ as_of=2026-12-10
 - **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/windows-web-spa/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
 - **限制**：默认仅监听 `127.0.0.1`（不暴露局域网/公网）；M4-2b 起 `--host` 可显式绑定非回环地址，但**必须**同时配置 `VF_SERVICE_HTTP_AUTH_TOKEN`，否则拒绝启动。需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
 - **变体**：`win_unit_tests`（+ `win_face_database_perf`）、`win_face_eval_cli`、`win_face_bench_cli`。
+- **桌面助手服务端（Phase 1）**：`/ws/assistant` 无墙钟双向 PSK-HMAC 握手 + HKDF/AES-256-GCM 帧加密 WS 枢纽（`AssistantWsHub`，单帧 1 MiB、严格单调序号反重放）；`AssistantStore` 持久化待办冲突副本、通用卡片信封、双级 PIN 信封（拒绝降级、PBKDF2 ≥210,000 轮）与锁屏策略；天气 Open-Meteo 适配器与年度节假日表加载器（`WeatherFetcher`/`HolidayTableLoader`）；REST `/api/v1/assistant/*`：Admin 管理 Token/策略/PIN/节点快照，L0 只读帧与视觉事件/公开信息流/待办，L1 推通用卡片与单向远程上锁，L2（远程解锁、PIN/模板/PSK 导出与逃生机制）协议层零暴露；`/ws/assistant` 不使用全局 Admin Token。跨端回环集成测试见 `tests/win/test_assistant_e2e_sync.cpp`。
 
 ### 2.3 Web SPA
 
 - **产物 / 构建**：`source → ../src/service/app/webroot`（Vite `emptyOutDir: true`、`base: './'`），构建产物入库供 Windows 服务托管；`pnpm -C web install && pnpm -C web build`（`tsc -b && vite build`）。
 - **开发**：`pnpm -C web dev`（Vite），`/api` 代理到 `http://127.0.0.1:8080`，可用 `VITE_DEV_PROXY_TARGET` 覆盖。
-- **页面**：`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、`SettingsPage`（含 `LocalSettingsTab`/`ServerSettingsTab`）；栈为 React 18 + TypeScript 5.9 + Ant Design 5 + react-router 6。
-- **能力**：MJPEG 预览、相机/分辨率/FPS、翻转 X/Y、注册 `personId`、清空库、模型状态/重载、设置读写（写 `%APPDATA%\rk_wcfr\config.json` 并热生效）、打开隐私设置、主题/语言/启动页本地偏好。
+- **页面**：`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、`SettingsPage`（含 `LocalSettingsTab`/`ServerSettingsTab`）与懒加载「桌面助手」管理页 `AssistantPage`（`#/assistant`）；栈为 React 18 + TypeScript 5.9 + Ant Design 5 + react-router。
+- **能力**：MJPEG 预览、相机/分辨率/FPS、翻转 X/Y、注册 `personId`、清空库、模型状态/重载、设置读写（写 `%APPDATA%\rk_wcfr\config.json` 并热生效）、打开隐私设置、主题/语言/启动页本地偏好；`#/assistant` 懒加载管理页管理三节点在线状态、待办、锁屏公开策略与授权白名单、常规 PIN 轮换（不回显明文）、L0/L1 Token 签发与吊销（独立懒加载分 chunk，首屏 eager JS 预算 ≤700 KB）。
 - **限制**：主题/语言/API 超时/缓存策略仅存浏览器本地，不写后端；不接触硬件与密钥；E2E 需要运行中的后端。
 
 ### 2.4 目标设备外设能力（Android 现场端，2026-09-18 实测）

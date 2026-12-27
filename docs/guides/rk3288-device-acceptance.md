@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-07
+as_of=2026-12-21
 -->
 
 # RK3288 Android 设备验收清单（人工执行）
@@ -184,3 +184,98 @@ as_of=2026-12-07
 - A7 前后台切换：`scripts/stability_switch_50_adb.ps1`。
 
 A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZATION.md](../RK3288_OPTIMIZATION.md) §5。
+
+## 7. 个人桌面助手终端 Phase 1 真机人工验收（待人工实机执行）
+
+> **执行状态：待人工实机执行**。本节清单尚未在机 A（脱敏设备标识 `69d83c2ce659`）与机 B（`f09acaca146d`）上执行；下方全部条目在当前仓库状态下**没有任何 RK3288 实机通过证据**，不得标记为“已通过”。本机自动化测试（Windows/Linux C++ 服务单测、Gradle 单测/lint、Web Vitest/E2E、Python 脚本测试与跨端回环集成测试 `tests/win/test_assistant_e2e_sync.cpp`）只证明软件逻辑与协议闭环，不替代实机验收。
+>
+> **通用前置**：
+> 1. 两台 RK3288（Android 7.1.2 API 25，`armeabi-v7a`，无 NPU）均安装当前 debug APK，并完成 [助手配对脚本](../../scripts/README.md) 生成的三对 PSK 与保底 PIN 信封导入（明文 PIN 仅离线保管，不落盘、不入日志）。
+> 2. 启用强控锁屏与开机自启前，先执行 `scripts/assistant_adb_ops.py` 的 `verify_adb_tcp_5555`，确认本机 TCP ADB 调试端口已开启且可达；**禁止**在验收过程中关闭 ADB 调试、修改网络配置、执行 `adb root`/`remount`/`setprop` 或卸载/清数据。
+> 3. 记录 commit 哈希、APK 构建信息、设备画像（脱敏）、三节点连接拓扑与 `adb logcat` 关键 Tag（`AssistantLockUI` / `AssistantHomeUI` / `AssistantBootReceiver` / `AssistantDeviceAdmin` / `AssistantLockA11y`）。日志先脱敏，不保存 PIN 明文、模板或密钥。
+> 4. 每项均需留存原始测量/日志证据与判据结论；无证据不得判通过。异常时可使用 `/data/local/tmp/vf_assistant_escape` 逃生标记（见第 ② 项）或 `scripts/assistant_adb_ops.py` 的 `emergency_unlock`。
+
+### ① TCP ADB `:5555` 前置检查与 `dpm set-device-owner`
+
+- **步骤**：在笔记本通过 `adb connect <机 A/机 B 局域网地址>:5555` 分别确认两台设备 TCP ADB 开启且 `adb shell id` 为 root；运行 `scripts/assistant_adb_ops.py verify_adb_tcp_5555`（如脚本提供参数以脚本帮助为准）；再对两台设备执行一次性 `adb shell dpm set-device-owner com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`（或脚本封装流程）。
+- **判据**：两台设备 `:5555` 均可达且 TCP ADB 处于开启态；`dpm` 返回 success 且 `dumpsys device_policy` 可见本 App 为 Device Owner；未修改任何 ADB/网络设置。
+- **留证**：命令输出（脱敏）、`dumpsys device_policy` 摘要、设备标识脱敏值。
+
+### ② 物理断电重启后时钟回退态下的开机自启锁屏 + 最终保底离线 PIN 脱困 + ADB 逃生演练
+
+- **步骤**：
+  1. 确认 `assistant_mode_enabled = true`、无 `/data/local/tmp/vf_assistant_escape` 标记；断开笔记本网络；物理断电重启机 A/机 B（暴露纽扣电池耗尽导致的墙钟回退/未校准态）。
+  2. 开机完成广播后观察是否自动拉起 `AssistantLockActivity` 并进入 `LOCKED`（`startLockTask()` / 无障碍降级任一路径生效）；确认锁屏仅展示公开信息，无 2017 年虚构黄历，出现“时间待校准”并暂停翻日。
+  3. 在常规 PIN 被退避或未同步/无网场景下，使用最终保底离线 PIN 在锁屏页解锁；观察解锁成功、审计事件写入本地日志并待笔记本重连后回传。
+  4. 重新锁定后执行 ADB 逃生演练：在设备上创建 `/data/local/tmp/vf_assistant_escape`（或运行 `scripts/assistant_adb_ops.py` 的 `emergency_unlock`），确认广播 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK` 后退出 Kiosk / 回到原桌面；再次重启设备确认存在逃生标记时 `AssistantBootReceiver` 跳过锁屏。
+  5. 清理逃生标记并复核设备未变砖、ADB `:5555` 仍开启。
+- **判据**：断电重启自动锁屏生效；无锚点不显示错误日期/黄历；保底 PIN 在无网/常规退避下独立可用且审计可查；逃生标记存在时重启不锁屏且可退出 Kiosk；全程未修改 ADB/网络设置。
+- **留证**：重启前后 `adb logcat`、锁屏界面截图（不出现在仓库的敏感内容）、保底审计记录、逃生标记存在/删除的 `ls -l /data/local/tmp` 输出。
+
+### ③ 2A 触摸 10s 人脸解锁 + 授权白名单拒访客
+
+- **步骤**：锁定态停留 ≥30s 观察默认停采（相机/推理无持续运行）；点击/触摸“点击开启 10s 人脸解锁”开启识别窗口；分别由授权机主（白名单 `userId`）与非白名单的已注册人员靠近触发识别；再让路人/无人导致连续 `AUTH_FAIL Unknown` 回调（原 `ResultPublisher` 约 1.2s 一次）。
+- **判据**：授权机主在严格阈值以上可解锁；已注册但不在白名单的人员即使 `VERIFIED` 也被拒绝；单次 10s 窗口内多次 `AUTH_FAIL Unknown` 仅计 1 次失败（不快速打满 5 次退避）；5 次失败后按 15s→30s→60s→300s 单调退避；窗口外/退避期相机不唤醒。
+- **留证**：logcat 识别事件与门禁结果（脱敏）、界面提示、失败计数/退避时间记录。
+
+### ④ 解锁切原桌面 + `spacedesk` 白名单暂停回锁 + 5 分钟前 15s 复核回锁
+
+- **步骤**：解锁进入 `AssistantHomeActivity`，确认停采；点击“切后台/原桌面”确认回到工控机原有桌面与应用列表可正常使用；启动 `spacedesk` 投屏进入白名单前台并停留超过 10 分钟；切离 `spacedesk` 回到普通桌面，等待 4 分 45 秒（距 5 分钟超时前 15 秒）观察短暂唤醒复核；分别测试机主在座与不在座；最后验证“一键锁屏”和笔记本远程上锁指令。
+- **判据**：解锁/切后台后相机与推理停采；原桌面与应用正常可用（`stopLockTask` 完整释放）；`spacedesk` 前台期间暂停计时且不唤醒相机；切离后恢复计时并在超时前 15 秒仅复核一次（在座则续期并立即停采，不在座/超时立即回锁）；一键锁屏与远程上锁立即生效。
+- **留证**：状态机日志、前台包名记录、相机启停时间点、回锁前后界面截图。
+
+### ⑤ 2GB RAM 常驻峰值 ≤ `512 MB` 与机 B `/data` 余量核查
+
+- **步骤**：在机 A、机 B 锁定态与解锁态各稳定运行 ≥10 分钟，采集 `dumpsys meminfo com.example.rk3288_opencv` 的 PSS/总内存与 `adb shell df /data`；同时记录三节点同步后台线程/服务常驻情况。
+- **判据**：内存常驻峰值 **≤ 512 MB**；机 B `/data` 余量满足安装与后续节假日/天气缓存/日志滚动余量（记录实际数值，不预设通过）；无异常杀进程/重启循环。
+- **留证**：`meminfo` 与 `df /data` 原始输出（脱敏）、采样时段与场景。
+
+### ⑥ 断开笔记本双机离线改待办互通与重连合并
+
+- **步骤**：确认机 A、机 B 与笔记本三节点在线且待办同步完成；断开笔记本（关机/断网）超过心跳超时（默认 15s），观察两机切换为 P2P 直连；在两机各自离线编辑同一条待办（如机 A 改标题、机 B 改备注/标题），等待 P2P 合并；恢复笔记本上线并等待重连收拢；检查三端待办列表与逻辑版本号。
+- **判据**：笔记本离线后 15s 内感知并建立 `.2`↔`.3` P2P；两机对同一待办的并行修改按 `laptop > node_a > node_b` 确定性规则保留胜方主版本，败方生成带 `[冲突副本] ` 前缀的新待办；笔记本重连后三端收拢一致、无待办静默丢失；对端伪造的 PIN/策略帧被拒绝并记录安全告警。
+- **留证**：三端待办列表（脱敏）、P2P/重连日志、冲突副本标题与 `doc_rev` 记录、安全告警日志。
+
+### 验收结果登记表（待填写）
+
+| 项 | 机 A 结果 | 机 B 结果 | 证据位置 | 执行人/日期 |
+|---|---|---|---|---|
+| ① ADB 前置与 Device Owner | 待执行 | 待执行 | | |
+| ② 断电重启自启锁屏/保底 PIN/逃生 | 待执行 | 待执行 | | |
+| ③ 2A 人脸窗口与白名单 | 待执行 | 待执行 | | |
+| ④ 原桌面/spacedesk/15s 复核 | 待执行 | 待执行 | | |
+| ⑤ 内存峰值与 `/data` 余量 | 待执行 | 待执行 | | |
+| ⑥ 双机离线 P2P 与重连合并 | 待执行 | 待执行 | | |
+
+### 7.1 2026-12-20 无人值守实机执行记录（部分通过，整体未通过）
+
+> **结论：未整体通过**。本节记录 Claude 于 2026-12-20 在两台通过有线以太网连接的 RK3288（`192.168.5.2:5555` 机 A、`192.168.5.3:5555` 机 B；`yx_rk3288` / Android 7.1.2 API 25 / `armeabi-v7a` / 2 GB RAM / 1920×1080，系统墙钟停在 2017-01-01，已装 `spacedesk` 且相机权限已授予）上实际执行的命令与结果。助手锁屏/解锁 UI 验收使用当前仓库 debug APK（以 `-PRK_SKIP_OPENCV=true` 构建；助手 UI 不触达 nativeInit，但 `MainActivity` 相机链路因 nativeInit 会失败）；随后已改用真实 OpenCV+ncnn 构建的 debug APK（61.4 MB，无内置 `assets/face_models`）完成 M4-9 相机链路验收，详见本节末与 §7.2。测试后已将两机 `assistant_mode_enabled` 恢复为 `false`、移除 `assistant_runtime.xml` 与 `/data/local/tmp/vf_assistant_escape`；Device Owner 与无障碍白名单保持已开通状态。
+
+| 项 | 结果 | 实测证据与说明 |
+|---|---|---|
+| ① ADB `:5555` 前置核验 | **通过（两机）** | `scripts/assistant_adb_ops.py verify --serial 192.168.5.2:5555 / .3` 均 rc=0；`service.adb.tcp.port=5555`、`id` 为 `uid=0(root)`。 |
+| ① Device Owner 与无障碍白名单 | **通过（两机）** | `scripts/assistant_adb_ops.py provision` 均 rc=0；`dumpsys device_policy` 显示 `Device Owner: com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`（provisioningState: 3）；`enabled_accessibility_services` 含 `AssistantLockAccessibilityService`，`accessibility_enabled=1`。 |
+| ② 重启自启锁屏 + 墙钟回退/无锚点降级 | **通过（两机，`adb reboot` 非物理断电）** | 注入 `assistant_mode_enabled=true` 且无逃生标记后执行 `adb reboot`；两机 `sys.boot_completed=1` 后前台均为 `AssistantLockActivity`；UI 文本含「--:--」「时间待校准」「时间待校准，暂停翻日」，不含「2017」虚构日期。 |
+| ② 最终保底离线 PIN 解锁 | **失败（两机）** | 生成一次性配对产物并仅内存持有 PIN，向 `assistant_runtime` 注入保底 PIN 信封；锁屏输入 PIN 并点击「保底 PIN 解锁」后前台仍停留在 `AssistantLockActivity`，`AssistantLockUI` 日志无 `emergency_pin_accepted` 审计行。根因：`activity_assistant_lock.xml` 中 `et_pin` 为 `inputType="numberPassword"`，只能输入数字，无法输入含字母与 `-` 的保底 PIN（真机 UI 缺陷）。 |
+| ② 逃生标记存在时跳过锁屏 | **通过（两机）** | 写入 `/data/local/tmp/vf_assistant_escape` 后 `adb reboot`，两机启动后前台均为 `Launcher`，未进入锁屏；验证后已删除标记。 |
+| ② 运行时 `EXIT_KIOSK` 逃生广播 | **失败（机 A 实测）** | 无逃生标记下拉起 `AssistantLockActivity` 后执行 `assistant_adb_ops.py emergency-unlock`（写标记并广播 `com.example.rk3288_opencv.assistant.action.EXIT_KIOSK`），前台仍为 `AssistantLockActivity`；App 当前未注册该广播接收器（仅 `AssistantBootReceiver` 启动时检查标记文件）。随后通过 `am force-stop` 恢复桌面。 |
+| ③ 2A 触摸 10s 人脸解锁 + 白名单拒访客 | **未通过 / 阻塞** | 锁屏 UI 存在「点击开启 10S 人脸解锁」按钮，但 `FaceUnlockGate.onRecognitionEvent` 未接入 App 相机识别回调，且设备无授权白名单/已注册人脸模板与模型权重（应用 files 下仅有 `lbpcascade_frontalface.xml`）；真实人脸解锁与访客拒绝无法实测。 |
+| ④ 解锁切原桌面 / 投屏 spacedesk / 一键锁屏 | **部分通过（机 B 全部；机 A 切后台通过）** | 机 B 以坐标点击实测：切后台/原桌面后前台为 `Launcher`；点击投屏后前台切至 spacedesk 窗口（`Auto-connecting to 192.168.5.1`）；点击一键锁屏后进入 `AssistantLockActivity`，`dumpsys activity` 显示 `mLockTaskModeState=LOCKED` 且 LockTask 任务为本 App。机 A（`Override density=186`，应用区 1920×1015）实测切后台/原桌面回到 `Launcher`；投屏与一键锁屏两次坐标点击未命中对应按钮（无通过证据）。 |
+| ④ 无操作自动回锁 | **通过（两机，300s 观测点）** | 两机启动 `AssistantHomeActivity` 后不做交互，300.8s / 303.0s 检查前台均已变为 `AssistantLockActivity`。说明：当前 `CameraWakeCallback.onPresenceCheck()` 在 UI 中固定返回 `false`，未接入真实 15s 前相机复核，因此「机主在座则续期」未实测。 |
+| ⑤ 内存峰值与机 B `/data` 余量 | **部分通过（助手 UI 进程）** | 助手界面运行期间两机 `/proc/<pid>/status`：机 A `VmRSS=124476 kB`、`VmHWM=125668 kB`；机 B `VmRSS=124000 kB`、`VmHWM=125048 kB`，均远低于 512 MB（未含 MainActivity 相机/推理负载）。`df /data`：机 A 可用 1,848,956 kB（62% used），机 B 可用 568,852–614,436 kB（88–89% used，余量偏紧但已记录实际值）。 |
+| ⑥ 断开笔记本双机离线改待办 P2P 与重连合并 | **未通过 / 阻塞** | 当前 `AssistantHomeActivity` 仅持有 `NodeSyncCoordinator` 可选引用，未启动协调器、未加载 PSK/节点配置，也无设备端导入 UI；真实双机离线 P2P 互通与笔记本重连收拢无法执行。该闭环目前仅由 C++/Java 自动化测试（含 `test_assistant_e2e_sync.cpp`）覆盖。 |
+
+### 7.2 2026-12-20 1205 计划 M4-9 真机复验记录（部分通过）
+
+- **环境与 APK**：真实 OpenCV+ncnn debug APK（`lib/arm64-v8a/libnative-lib.so` 10,961,504 字节、`lib/armeabi-v7a/libnative-lib.so` 6,353,880 字节；`assets/face_models/` 为空；模型未导入时状态区报 `missing_model` 属于预期）；两机安装 `-r` 成功，`MainActivity` 冷启动无崩溃并成功推入 Camera2 首帧（`logcat` 记录 `[capture] 首帧推入 ok ... src=Camera2 camId=0`）。
+- **隐藏预览与 `FLAG_SECURE`（两机）**：基线（隐藏预览关闭）窗口属性无 `FLAG_SECURE`，`screencap -p` 返回 152,627 / 143,775 字节正常 PNG；开启 `pref_hidden_preview_enabled` 与 `pref_hidden_preview_flag_secure` 后，两机 `MainActivity` 窗口 `flags` 均出现 `FLAG_SECURE`（`0x2000`），`screencap -p` 输出为 **0 字节**（截屏被拦截）。`uiautomator dump` 在相机运行态无法取得 idle 状态，故「两条预览路径不可见 / 状态栏文案」未取得真机 UI 层级证据（仍由 `HiddenPreviewPrivacyTest` 等自动化覆盖）。
+- **后台运行 5 分钟（两机）**：开启 `pref_background_run_enabled` 并启动监控后按 HOME 退后台 305s：两机进程存活（PID 保持 28275 / 22870）、`CameraForegroundService` 持续 `isForeground=true`（通知 ID 2202）、`MainActivity` 日志记录 `[onStop] 后台运行开启，保持采集与推流，已剪枝预览帧循环`、无崩溃、日志无 `CAMERA_INPUT_FAILED`。因保持隐藏预览开启且截屏被 `FLAG_SECURE` 阻断，未单独验证「关闭隐藏预览后回前台预览画面恢复」；RTMP 接收端帧数持续增长未测（未配置 RTMP 接收端）。
+- **强杀进程**：`am force-stop` 后两机 `pidof` 为空、无 `CameraForegroundService` 服务记录、无 `rk3288_camera_capture` 残留通知；测试结束已恢复两机原始 `RK3288_Prefs.xml`。
+- **结论**：M4-9 自动化部分此前已通过；真机项中「隐藏预览 `FLAG_SECURE` 拦截截屏」「后台运行 5 分钟服务存活与回前台不崩溃」「强杀无残留通知」取得两机通过证据；「RTMP 帧数增长」「前台预览恢复画面」「隐藏态 UI 文本/路径不可见」未完成实测，M4-9 Step 4 仍保持未勾选，不以本记录替代完整真机验收。
+
+### 7.3 2026-12-21 A 组锁屏 PIN/逃生修复状态（单机，真机复测阻塞）
+
+- **环境**：当前为 Windows 单机环境，`adb devices` 无在线设备，未执行 [A 组修复实施计划](../plans/2026-12-21-assistant-lock-unlock-escape-plan.md) 的 Task A-Fix-4 双机复测；§7.1 中「最终保底离线 PIN 解锁」与「运行时 `EXIT_KIOSK` 逃生广播」两行保留 2026-12-20 的失败实测记录，A 组**尚未以真机证据关闭**。
+- **已完成代码修复**：`et_pin` 改为 `textPassword|textNoSuggestions`、`maxLength=64`、`maxLines=1`、`imeOptions=actionDone|flagNoExtractUi`（不锁大写、不触发全屏 ExtractUI），PIN 校验移入后台单线程执行并防连点/处理提交被拒后的擦除与按钮恢复；`AssistantLockActivity` 存活期间通过 `ContextCompat.registerReceiver(..., ContextCompat.RECEIVER_EXPORTED)` 动态注册 `AssistantExitKioskReceiver`，校验逃生标记与锁定态后经 `exitToLauncher()` 释放 Lock Task 并回系统 Launcher，`AndroidManifest.xml` 不暴露静态导出接收器。
+- **本机自动化证据**：`./gradlew --no-daemon -PRK_SKIP_OPENCV=true :app:testDebugUnitTest :app:lintDebug` 构建成功，Android 单测 475/475 通过（新增 `AssistantExitKioskReceiverTest` 6/6），Lint 无新增 `ExportedReceiver` 告警；`node --test tests/scripts/android-boundary-contract.test.js tests/scripts/security-policy-audit.test.js` 12/12 通过；`python -m unittest discover -s tests/scripts -p "test_assistant_ops_scripts.py"` 4/4 通过。
+- **待真机复测**：需在两台 RK3288 上按实施计划 Task A-Fix-4 验证保底 PIN（含大写字母与 `-`）、常规 PIN（含数字与小写字母）、无标记广播门禁、运行时逃生回 Launcher 且无障碍不回拉、非锁定态加标记门禁与清理防变砖，再回填 §7.1 对应两行与单次 PBKDF2 耗时。

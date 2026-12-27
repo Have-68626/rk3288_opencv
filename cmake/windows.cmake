@@ -269,6 +269,7 @@ add_executable(win_unit_tests
     "tests/win/test_assistant_store.cpp"
     "tests/win/test_assistant_feeds.cpp"
     "tests/win/test_assistant_http_api.cpp"
+    "tests/win/test_assistant_e2e_sync.cpp"
     "tests/win/test_frame_pipeline_reload.cpp"
     "tests/win/test_frame_sources.cpp"
     "tests/win/test_service_cli_args.cpp"

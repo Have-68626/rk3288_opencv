@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-07
+as_of=2026-12-21
 -->
 
 # 文档索引
@@ -132,6 +132,7 @@ as_of=2026-12-07
 | `plans/2026-12-06-assistant-terminal-phase1-plan.md` | living | 个人桌面助手终端 Phase 1 实施计划（路径 A 衔接 M1–M4：5 波 15 张原子卡，覆盖多级 Token/AEAD 加密 WS、待办冲突副本同步、MIT 传统黄历、高控设备锁与开机自启双保底、Web 管理页与 RK3288 真机验收清单，面向弱执行模型 SOP 版） |
 | `plans/2026-12-06-portable-bundle-plan.md` | living | Windows / Linux 绿色便携包本地构建与分发实施计划（接续助手 Phase 1，不进 CI：3 波 6 张原子卡，覆盖便携双根路径、双端 COMPONENT vf_portable 与 2A ncnn、统一单入口启动器、四道硬门禁打包器、交互式体检引导向导 dev-wizard 与验收文档，面向弱执行模型 SOP 版） |
 | `plans/2026-12-06-docs-governance-consolidation-plan.md` | living | 全仓文档治理收口与架构标准化实施计划（两阶段 6 张原子卡：M2-3b 后先做 G1 Loop 方案 A + G2 归档/version-freshness 治本/导航 + G3 语义收口；全演进线落地后做 G4 命名与契约目录标准化，面向弱执行模型 SOP 版） |
+| `plans/2026-12-21-assistant-lock-unlock-escape-plan.md` | living | 桌面助手锁屏 PIN 输入与运行时逃生广播修复实施计划（A 组：4 张原子任务卡，覆盖动态注册 `EXIT_KIOSK`、`et_pin` 去大写锁定与后台异步 PBKDF2 校验、Manifest 契约正则修复与双机 RK3288 真机复测，面向弱执行模型 SOP 版） |
 
 ### 历史计划
 
@@ -177,6 +178,7 @@ as_of=2026-12-07
 | `specs/2026-12-06-assistant-terminal-phase1-design.md` | living | 个人桌面助手终端 Phase 1 设计（路径 A 衔接 M1–M4：Android 隔离模块、无墙钟三节点加密 WS 与冲突副本同步、含传统黄历的 4 类基础信息流、高控自研锁屏含开机自启与双保底、大模型/工业视觉 L0–L2 能力接缝） |
 | `specs/2026-12-06-portable-bundle-design.md` | living | Windows / Linux 绿色便携包本地构建与分发设计（接续助手 Phase 1，不进 CI：`COMPONENT vf_portable` 组装、默认便携 `data/` 双根解析、统一单入口启动器、Linux 1A 极简依赖、2A 双端 ncnn、四道硬门禁与交互式体检引导向导） |
 | `specs/2026-12-06-docs-governance-consolidation-design.md` | living | 全仓文档治理收口与架构标准化设计（两阶段零干扰：M2-3b 后先执行 G1 Loop 方案 A + G2 归档/version-freshness 治本/导航 + G3 语义收口；全演进线落地后执行 G4 命名与契约目录标准化） |
+| `specs/2026-12-20-assistant-lock-unlock-escape-design.md` | living | 桌面助手锁屏 A 组修复设计：PIN 输入改为密文文本并支持字母/数字/连字符，运行时 `EXIT_KIOSK` 逃生广播经标记与锁定态校验后退出 Lock Task 回原桌面 |
 
 ### 历史规格（已合入，snapshot）
 
