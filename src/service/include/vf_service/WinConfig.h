@@ -4,6 +4,7 @@
 #include "Compat.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace vf_service {
@@ -191,6 +192,20 @@ struct AppConfig {
 enum class ChangeKind { None, Camera, Model, Preview, Source, FullRestart };
 ChangeKind classifyChange(const AppConfig& prev, const AppConfig& next);
 
+// B8（便携包 P1-1）：服务双根路径契约。
+// 便携模式：exeDir 为只读资产/模型根，dataDir 为可写运行态根；系统模式（portableMode=false）
+// 保持既有全部相对路径按 exeDir 解析与绝对路径回写行为。
+struct ServicePathRoots {
+    std::filesystem::path exeDir;
+    std::filesystem::path dataDir;
+    bool portableMode = false;
+    std::optional<std::filesystem::path> explicitConfigPath;
+};
+
+// 便携模式默认 AppConfig：只读资产/模型指向 exeDir、可写运行态指向 dataDir，
+// DNN 默认走 resolvePortableDnnDefaultPath（优先 <exeDir>/models/，兼容 <exeDir>/storage/models/）。
+AppConfig makeDefaultAppConfig(const ServicePathRoots& roots);
+
 // A18（FACE-CONFIG-017 补口）：从 INI/默认值装载配置。
 // 为什么带可选出参：INI 首装 → JSON 落盘这条路径（WinJsonConfigStore::initialize 的 INI 分支）
 //   此前**取不到** env-free 来源快照，只能把已套用 RK_WCFR_* 覆盖的 cfg 落盘 ⇒ 首装即把环境覆盖值
@@ -198,11 +213,31 @@ ChangeKind classifyChange(const AppConfig& prev, const AppConfig& next);
 //   之前**取到「纯 INI + 默认值 + 路径解析」的来源快照，供落盘侧使用；运行 current() 仍用 env-applied 值。
 //   envFreeOut 非空时回填该来源快照；为 nullptr 时行为与旧签名逐字一致（向后兼容既有调用点）。
 //   ⚠️ RK_WCFR_CONFIG 是**来源选择**（决定读哪个 INI/配置文件），不是取值覆盖 ⇒ 对快照与运行值同源、一并生效。
-AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut = nullptr);
+//   B8：roots 非空且 portableMode=true 时按双根解析（写型路径落 dataDir、DNN 默认优先 models/）；
+//   roots 为空或系统模式时行为与旧签名逐字一致（tests/win 既有 INI 用例依赖）。
+AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut = nullptr, const ServicePathRoots* roots = nullptr);
 bool saveConfigToIni(const AppConfig& cfg);
 
 std::filesystem::path resolvePathFromExeDir(const std::filesystem::path& p);
 std::filesystem::path getExeDir();
+
+// B8：双根解析原语（系统模式 portableMode=false 时与旧 resolvePathFromExeDir 行为一致）。
+std::filesystem::path resolveReadOnlyAssetPath(const ServicePathRoots& roots, const std::filesystem::path& p);
+std::filesystem::path resolveWritableStatePath(const ServicePathRoots& roots, const std::filesystem::path& p);
+// 便携模式 DNN 默认模型路径：优先 <exeDir>/models/<fileName>，不存在时兼容回退 <exeDir>/storage/models/<fileName>，
+// 两者皆无则返回 <exeDir>/models/<fileName>。
+std::filesystem::path resolvePortableDnnDefaultPath(const std::filesystem::path& exeDir, const wchar_t* fileName);
+// 便携模式落盘相对路径（I1/N2 安全口径）：先对 p/root 做 lexically_normal() 再按段比较（Windows 大小写不敏感、
+// 正/反斜杠等价）。仅当规范后 p 位于 root 之内时返回相对路径；p 与 root 等价（含 p==root 或仅尾分隔符/写法差异）
+// 固定返回 "."（重载时由 resolve*Path 规范化回 root 自身，无尾分隔符歧义）。
+// `..` 越出 root（如 <root>/../x）、跨盘符、root 相对/空、空 p 均返回 nullopt；已是相对路径且不含 `..`/可疑分量时
+// 原样（规范化后）保留，含 `..` 的逃逸式相对路径同样返回 nullopt（调用方按原值落盘）。
+// Windows 下对每个分量剔除尾随空格/点后判父目录引用，并保守拒绝含尾随点/空格或首尾空白的可疑分量
+// （`".. "`/`".. ."` 等）；POSIX 保持精确 `..` 语义。
+std::optional<std::filesystem::path> makePathRelativeToRoot(const std::filesystem::path& p, const std::filesystem::path& root);
+
+// 助手运行时可写存储根：便携模式固定 <dataDir>/assistant；系统模式沿用配置所在目录（配置不在目录内时回落 cwd）。
+std::filesystem::path resolveAssistantDataDir(const ServicePathRoots& roots, const std::filesystem::path& configPath);
 
 // ─── 共享工具函数 ────────────────────────────────────────────
 // 以下函数供 WinConfig.cpp / WinJsonConfig.cpp 共同使用，避免实现漂移。

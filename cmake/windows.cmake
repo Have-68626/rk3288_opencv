@@ -307,6 +307,8 @@ add_executable(win_unit_tests
     "tests/win/test_frame_pipeline_reload.cpp"
     "tests/win/test_frame_sources.cpp"
     "tests/win/test_service_cli_args.cpp"
+    # P1-1（B8）：--portable / --data-dir 与双根相对路径解析（便携隔离 / 迁目录 / 系统模式零回归）。
+    "tests/win/test_portable_paths.cpp"
     "tests/win/test_win_json_config.cpp"
     "tests/win/test_win_json_config_validate.cpp"
     "tests/win/test_win_json_config_recovery.cpp"
@@ -333,6 +335,8 @@ add_executable(win_unit_tests
     "src/service/src/WebSocketCodec.cpp"
     "src/service/src/AssistantWsHandshake.cpp"
     "src/service/src/AssistantWsHub.cpp"
+    # P1-1（B8）：让 test_portable_paths.cpp 直接走 AssistantRuntime::initialize 验证助手数据目录接线。
+    "src/service/src/AssistantRuntime.cpp"
     "src/service/src/HttpFacesServer.cpp"
     "src/service/src/HttpFacesPoster.cpp"
     "src/service/src/StreamSessionRunner.cpp"

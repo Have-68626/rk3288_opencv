@@ -283,23 +283,182 @@ std::filesystem::path resolvePathFromExeDir(const std::filesystem::path& p) {
     return getExeDir() / p;
 }
 
-AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
+// ─── B8（便携包 P1-1）：双根解析原语 ─────────────────────────
+// 系统模式（portableMode=false）一律回落 resolvePathFromExeDir，保证既有行为逐字不变。
+
+std::filesystem::path resolveReadOnlyAssetPath(const ServicePathRoots& roots, const std::filesystem::path& p) {
+    if (p.empty()) return p;
+    if (!roots.portableMode) return resolvePathFromExeDir(p);
+    // 便携模式：相对路径按 exeDir 解析；结果做词法规范化，避免内存路径长期携带 `.`/`..` 段。
+    if (p.is_absolute()) return p.lexically_normal();
+    const auto base = roots.exeDir.empty() ? getExeDir() : roots.exeDir;
+    return (base / p).lexically_normal();
+}
+
+std::filesystem::path resolveWritableStatePath(const ServicePathRoots& roots, const std::filesystem::path& p) {
+    if (p.empty()) return p;
+    if (!roots.portableMode) return resolvePathFromExeDir(p);
+    // 便携模式：相对路径按 dataDir 解析（dataDir 空回退 <exeDir>/data，相对 dataDir 按 exeDir 解析）；
+    // 结果做词法规范化，避免内存路径携带 `.`/`..` 段。
+    if (p.is_absolute()) return p.lexically_normal();
+    const auto exeBase = roots.exeDir.empty() ? getExeDir() : roots.exeDir;
+    std::filesystem::path dataBase = roots.dataDir;
+    if (dataBase.empty()) {
+        dataBase = exeBase / L"data";
+    } else if (dataBase.is_relative()) {
+        dataBase = exeBase / dataBase;
+    }
+    return (dataBase / p).lexically_normal();
+}
+
+std::filesystem::path resolvePortableDnnDefaultPath(const std::filesystem::path& exeDir, const wchar_t* fileName) {
+    const auto base = exeDir.empty() ? getExeDir() : exeDir;
+    const std::filesystem::path preferred = base / L"models" / fileName;
+    std::error_code ec;
+    if (std::filesystem::exists(preferred, ec)) return preferred;
+    ec.clear();
+    const std::filesystem::path compat = base / L"storage" / L"models" / fileName;
+    if (std::filesystem::exists(compat, ec)) return compat;
+    // 两者皆不存在：返回优先位置（便于用户按 <exeDir>/models/ 放置模型）。
+    return preferred;
+}
+
+namespace {
+
+bool pathComponentEquals(const std::filesystem::path& a, const std::filesystem::path& b) {
+#ifdef _WIN32
+    // Windows 路径大小写不敏感：统一为 `/` 分隔的泛型形式后做序数式大小写不敏感比较
+    // （覆盖正/反斜杠写法差异与非 ASCII 大小写折叠），避免因写法不同被迫回退绝对路径。
+    const std::wstring aw = a.generic_wstring();
+    const std::wstring bw = b.generic_wstring();
+    constexpr std::size_t kMaxOrdinalChars = 0x7fffffff;
+    if (aw.size() > kMaxOrdinalChars || bw.size() > kMaxOrdinalChars) return false;
+    return CompareStringOrdinal(aw.data(), static_cast<int>(aw.size()), bw.data(), static_cast<int>(bw.size()),
+                                TRUE) == CSTR_EQUAL;
+#else
+    return a.generic_string() == b.generic_string();
+#endif
+}
+
+bool isParentOrSuspiciousComponent(const std::filesystem::path& seg) {
+    if (seg.empty()) return false;
+#ifdef _WIN32
+    // N2：Win32 会忽略分量尾随空格与点（`".. "`/`".. ."` 实际等同 `".."`）⇒ 先剔除尾随空格/点再判父目录引用；
+    // 含尾随点/空格或首尾空白的可疑分量一律保守拒绝（返回 true）。POSIX 保持既有精确 `..` 语义。
+    const std::wstring s = seg.wstring();
+    if (s.empty()) return false;
+    if (s.front() == L' ' || s.front() == L'\t' || s.front() == L'\r' || s.back() == L' ' || s.back() == L'\t' ||
+        s.back() == L'\r') {
+        return true;
+    }
+    std::wstring trimmed = s;
+    while (!trimmed.empty() && (trimmed.back() == L' ' || trimmed.back() == L'.')) trimmed.pop_back();
+    if (trimmed != s) return true;  // 含尾随点/空格（含 "."、".. ." 等）：保守拒绝
+    return s == L"..";
+#else
+    return seg == std::filesystem::path("..");
+#endif
+}
+
+bool hasParentRefComponent(const std::filesystem::path& p) {
+    for (const auto& seg : p) {
+        if (isParentOrSuspiciousComponent(seg)) return true;
+    }
+    return false;
+}
+
+std::vector<std::filesystem::path> pathComponentsNoEmpty(const std::filesystem::path& p) {
+    std::vector<std::filesystem::path> out;
+    for (const auto& seg : p) {
+        if (!seg.empty()) out.push_back(seg);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::optional<std::filesystem::path> makePathRelativeToRoot(const std::filesystem::path& p,
+                                                            const std::filesystem::path& root) {
+    if (p.empty()) return std::nullopt;
+    if (p.is_relative()) {
+        // 已是相对路径：仅当各分量均非父目录引用/可疑写法（Windows 尾随空格或点、首尾空白）时按契约保留
+        // 相对形式落盘；否则返回 nullopt（调用方按原值落盘，不把它当成根内相对路径）。
+        if (hasParentRefComponent(p)) return std::nullopt;
+        const auto norm = p.lexically_normal();
+        // 跳过分量迭代中的空分量（尾分隔符产物），保证返回路径无尾分隔符歧义。
+        std::filesystem::path cleaned;
+        for (const auto& seg : pathComponentsNoEmpty(norm)) cleaned /= seg;
+        if (cleaned.empty()) return std::nullopt;
+        return cleaned;
+    }
+    if (root.empty() || !root.is_absolute()) return std::nullopt;
+
+    // I1：必须先做词法规范化再比较——`<root>/./x` 归一到根内；`<root>/../x` 归一后前缀不再匹配 ⇒ 拒绝，
+    // 防止越出根的绝对路径被误改成 `../x` 相对路径落盘（目录搬移后静默指向其它文件）。
+    const auto normP = p.lexically_normal();
+    const auto normRoot = root.lexically_normal();
+    if (!normP.is_absolute() || normRoot.empty()) return std::nullopt;
+
+    // 逐段前缀比较（不能用字符串前缀：需在段边界上匹配，避免 /a/bc 误判位于 /a/b 内）；
+    // 跳过尾分隔符产生的空分量，使 p 与 root 等价（不论尾分隔符/大小写/正反斜杠写法差异）稳定判等。
+    const auto rootParts = pathComponentsNoEmpty(normRoot);
+    const auto pathParts = pathComponentsNoEmpty(normP);
+    if (rootParts.empty() || pathParts.size() < rootParts.size()) return std::nullopt;
+    for (std::size_t i = 0; i < rootParts.size(); ++i) {
+        if (!pathComponentEquals(rootParts[i], pathParts[i])) return std::nullopt;
+    }
+    std::filesystem::path rel;
+    for (std::size_t i = rootParts.size(); i < pathParts.size(); ++i) {
+        if (isParentOrSuspiciousComponent(pathParts[i])) return std::nullopt;  // 防御：越界或 Win32 可疑分量
+        rel /= pathParts[i];
+    }
+    // N3：p 与 root 等价（含 p==root 或仅写法/尾分隔符差异）固定返回 "."（generic_string 恒为 "."，
+    // 不带尾分隔符歧义）；落盘 "." 后重载由 resolve*Path 的 lexically_normal() 规范化回 root 自身。
+    if (rel.empty()) return std::filesystem::path(L".");
+    return rel;
+}
+
+std::filesystem::path resolveAssistantDataDir(const ServicePathRoots& roots, const std::filesystem::path& configPath) {
+    if (roots.portableMode) {
+        // 便携：固定 <dataDir>/assistant；相对 dataDir 按 exeDir 解析，空 dataDir 回退 <exeDir>/data
+        // （与 resolveWritableStatePath 同一口径）。
+        const auto exeBase = roots.exeDir.empty() ? getExeDir() : roots.exeDir;
+        std::filesystem::path dataDir = roots.dataDir;
+        // 注意：空 path 的 is_relative() 为 true，必须先判空再判相对，否则空 dataDir 会被误解析为 exeDir。
+        if (dataDir.empty()) {
+            dataDir = exeBase / L"data";
+        } else if (dataDir.is_relative()) {
+            dataDir = exeBase / dataDir;
+        }
+        return (dataDir / L"assistant").lexically_normal();
+    }
+    // 系统模式：沿用配置所在目录（与 B8 前逐字一致）；配置无父目录时回落 cwd。
+    const auto parent = configPath.parent_path();
+    return parent.empty() ? std::filesystem::current_path() : parent;
+}
+
+AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut, const ServicePathRoots* roots) {
     AppConfig cfg;
+
+    // B8：roots 为空/系统模式时 pr.portableMode=false，下方解析与旧实现对逐字相同。
+    ServicePathRoots pr;
+    if (roots != nullptr) pr = *roots;
+    const bool portable = pr.portableMode;
 
     std::filesystem::path iniPath = L"config/windows_camera_face_recognition.ini";
     const std::wstring envPath = getEnvWFallback(L"VF_SERVICE_CONFIG", L"RK_WCFR_CONFIG");
     if (!envPath.empty()) iniPath = envPath;
 
-    cfg.configPath = resolvePathFromExeDir(iniPath);
+    cfg.configPath = resolveReadOnlyAssetPath(pr, iniPath);
 
     cfg.camera.preferredDeviceId = readIniW(cfg.configPath, L"camera", L"preferred_device_id", L"");
     cfg.camera.width = readIniInt(cfg.configPath, L"camera", L"width", cfg.camera.width);
     cfg.camera.height = readIniInt(cfg.configPath, L"camera", L"height", cfg.camera.height);
     cfg.camera.fps = readIniInt(cfg.configPath, L"camera", L"fps", cfg.camera.fps);
 
-    cfg.recognition.cascadePath = resolvePathFromExeDir(toPath(readIniW(cfg.configPath, L"recognition", L"cascade_path", L"assets/lbpcascade_frontalface.xml")));
-    cfg.recognition.databasePath = resolvePathFromExeDir(toPath(readIniW(cfg.configPath, L"recognition", L"database_path", L"storage/win_face_db.yml")));
-    cfg.recognition.arcFaceModelPath = resolvePathFromExeDir(toPath(readIniW(cfg.configPath, L"recognition", L"arcface_model_path", L"models/arcface_w600k_r50.onnx")));
+    cfg.recognition.cascadePath = resolveReadOnlyAssetPath(pr, toPath(readIniW(cfg.configPath, L"recognition", L"cascade_path", L"assets/lbpcascade_frontalface.xml")));
+    cfg.recognition.databasePath = resolveWritableStatePath(pr, toPath(readIniW(cfg.configPath, L"recognition", L"database_path", L"storage/win_face_db.yml")));
+    cfg.recognition.arcFaceModelPath = resolveReadOnlyAssetPath(pr, toPath(readIniW(cfg.configPath, L"recognition", L"arcface_model_path", L"models/arcface_w600k_r50.onnx")));
     cfg.recognition.minFaceSizePx = readIniInt(cfg.configPath, L"recognition", L"min_face_size_px", cfg.recognition.minFaceSizePx);
     // INI 读入点（FACE-ARCWIN-010）：钳到 [1, 64] 的物理合法区间后再进 cfg。
     //   处置理由：INI 路径**不**经过运行时 schema 校验（它只在 JSON 侧生效），若在此放行越界值，
@@ -323,10 +482,25 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
     {
         // A18：dnn 两路径此处**只读 INI**（不再内联套用 env）——env 覆盖统一移到函数末尾，
         //   以使中途可取到「套用 env 之前」的 env-free 来源快照。
-        std::filesystem::path mp = toPath(readIniW(cfg.configPath, L"dnn", L"model_path", L"storage/models/opencv_face_detector_uint8.pb"));
-        std::filesystem::path cp = toPath(readIniW(cfg.configPath, L"dnn", L"config_path", L"storage/models/opencv_face_detector.pbtxt"));
-        cfg.dnn.modelPath = resolvePathFromExeDir(mp);
-        cfg.dnn.configPath = resolvePathFromExeDir(cp);
+        // B8：便携模式默认优先 <exeDir>/models/ 并兼容 <exeDir>/storage/models/（见 resolvePortableDnnDefaultPath）。
+        const std::wstring mpDefault = portable ? L"" : L"storage/models/opencv_face_detector_uint8.pb";
+        const std::wstring cpDefault = portable ? L"" : L"storage/models/opencv_face_detector.pbtxt";
+        const std::wstring mpW = readIniW(cfg.configPath, L"dnn", L"model_path", mpDefault.c_str());
+        const std::wstring cpW = readIniW(cfg.configPath, L"dnn", L"config_path", cpDefault.c_str());
+        std::filesystem::path mp;
+        std::filesystem::path cp;
+        if (portable && mpW.empty()) {
+            mp = resolvePortableDnnDefaultPath(pr.exeDir, L"opencv_face_detector_uint8.pb");
+        } else {
+            mp = resolveReadOnlyAssetPath(pr, toPath(mpW.empty() ? L"storage/models/opencv_face_detector_uint8.pb" : mpW));
+        }
+        if (portable && cpW.empty()) {
+            cp = resolvePortableDnnDefaultPath(pr.exeDir, L"opencv_face_detector.pbtxt");
+        } else {
+            cp = resolveReadOnlyAssetPath(pr, toPath(cpW.empty() ? L"storage/models/opencv_face_detector.pbtxt" : cpW));
+        }
+        cfg.dnn.modelPath = mp;
+        cfg.dnn.configPath = cp;
     }
     cfg.dnn.inputWidth = readIniInt(cfg.configPath, L"dnn", L"input_width", cfg.dnn.inputWidth);
     cfg.dnn.inputHeight = readIniInt(cfg.configPath, L"dnn", L"input_height", cfg.dnn.inputHeight);
@@ -350,7 +524,7 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
     cfg.poster.backoffMaxMs = readIniInt(cfg.configPath, L"poster", L"backoff_max_ms", cfg.poster.backoffMaxMs);
     // A18：postUrl 的 env 覆盖移到函数末尾（见末尾统一覆盖块）。
 
-    cfg.log.logDir = resolvePathFromExeDir(toPath(readIniW(cfg.configPath, L"log", L"log_dir", L"storage/win_logs")));
+    cfg.log.logDir = resolveWritableStatePath(pr, toPath(readIniW(cfg.configPath, L"log", L"log_dir", L"storage/win_logs")));
     // INI 读入点（FACE-CONFIG-017）：先钳 maxFileBytes，再用**钳后值**反推 maxRollFiles 的上界
     //   （传原值会算出偏小的上界，见 clampLogMaxRollFiles 内注释）。同 identifyThreshold 处同源的「读入即钳」。
     cfg.log.maxFileBytes = clampLogMaxFileBytes(readIniU64(cfg.configPath, L"log", L"max_file_bytes", cfg.log.maxFileBytes));
@@ -386,7 +560,7 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
     cfg.acceleration.enableQualcomm = readIniBool(cfg.configPath, L"acceleration", L"enable_qualcomm", cfg.acceleration.enableQualcomm);
 
     const auto profileDir = readIniW(cfg.configPath, L"model", L"face_profile_dir", L"");
-    cfg.model.faceProfileDir = profileDir.empty() ? std::filesystem::path{} : resolvePathFromExeDir(profileDir);
+    cfg.model.faceProfileDir = profileDir.empty() ? std::filesystem::path{} : resolveReadOnlyAssetPath(pr, profileDir);
     cfg.model.detection = utf8FromWide(readIniW(cfg.configPath, L"model", L"detection", wideFromUtf8(cfg.model.detection).c_str()));
     cfg.model.recognition = utf8FromWide(readIniW(cfg.configPath, L"model", L"recognition", wideFromUtf8(cfg.model.recognition).c_str()));
     cfg.model.backend = vf_accel::normalizeBackendName(
@@ -412,8 +586,8 @@ AppConfig loadConfigFromIniOrDefault(AppConfig* envFreeOut) {
     {
         const std::wstring envModel = getEnvWFallback(L"VF_SERVICE_DNN_MODEL", L"RK_WCFR_DNN_MODEL");
         const std::wstring envConfig = getEnvWFallback(L"VF_SERVICE_DNN_CONFIG", L"RK_WCFR_DNN_CONFIG");
-        if (!envModel.empty()) cfg.dnn.modelPath = resolvePathFromExeDir(std::filesystem::path(envModel));
-        if (!envConfig.empty()) cfg.dnn.configPath = resolvePathFromExeDir(std::filesystem::path(envConfig));
+        if (!envModel.empty()) cfg.dnn.modelPath = resolveReadOnlyAssetPath(pr, std::filesystem::path(envModel));
+        if (!envConfig.empty()) cfg.dnn.configPath = resolveReadOnlyAssetPath(pr, std::filesystem::path(envConfig));
 
         const std::wstring envPort = getEnvWFallback(L"VF_SERVICE_HTTP_PORT", L"RK_WCFR_HTTP_PORT");
         if (!envPort.empty()) {

@@ -50,15 +50,81 @@ WinJsonConfigStore::WinJsonConfigStore() {
     bakPath_ = defaultBakPath(configPath_);
 }
 
+WinJsonConfigStore::WinJsonConfigStore(const ServicePathRoots& roots) {
+    if (roots.portableMode) {
+        // M1：便携构造直接按双根初始化，完全不执行 defaultConfigPath() 的宿主机目录存在性探测
+        // （不读 %APPDATA%/vf_service 或 %APPDATA%/rk_wcfr）。
+        setPortableRoots(roots.exeDir, roots.dataDir);
+        // N1：消费 roots.explicitConfigPath（--config/VF_SERVICE_CONFIG/RK_WCFR_CONFIG）——
+        // 仅覆盖 config.json 与同级 key/bak，其余可写状态仍按 dataDir。
+        if (roots.explicitConfigPath.has_value()) setConfigPathOverride(*roots.explicitConfigPath);
+        return;
+    }
+    configPath_ = defaultConfigPath();
+    keyPath_ = defaultKeyPath(configPath_);
+    bakPath_ = defaultBakPath(configPath_);
+}
+
 WinJsonConfigStore::~WinJsonConfigStore() {
     stopWatching();
 }
 
 void WinJsonConfigStore::setConfigPathOverride(const std::filesystem::path& path) {
     std::lock_guard<std::mutex> lock(mu_);
-    configPath_ = path;
+    configPathOverridden_ = true;
+    std::filesystem::path resolved = path;
+    if (portableMode_ && resolved.is_relative() && !portableExeDir_.empty()) {
+        resolved = (portableExeDir_ / resolved).lexically_normal();
+    }
+    configPath_ = resolved;
     keyPath_ = defaultKeyPath(configPath_);
     bakPath_ = defaultBakPath(configPath_);
+}
+
+void WinJsonConfigStore::setPortableRoots(const std::filesystem::path& exeDir, const std::filesystem::path& dataDir) {
+    std::lock_guard<std::mutex> lock(mu_);
+    portableMode_ = true;
+    const std::filesystem::path exeBase = exeDir.empty() ? getExeDir() : exeDir;
+    portableExeDir_ = exeBase.lexically_normal();
+    // M3：相对数据根按 exeDir 解析；空数据根按 <exeDir>/data 补齐（与 resolveServicePathRoots /
+    // resolveWritableStatePath 同口径），保证 portableDataDir_ 恒非空。
+    std::filesystem::path resolvedData = dataDir;
+    if (resolvedData.is_relative() && !resolvedData.empty()) resolvedData = portableExeDir_ / resolvedData;
+    if (resolvedData.empty()) resolvedData = portableExeDir_ / L"data";
+    portableDataDir_ = resolvedData.lexically_normal();
+
+    // M5：调用方在 setPortableRoots 之前已显式 setConfigPathOverride 时，保留该配置路径（相对路径此时按
+    // 便携 exeDir 解析并重算同级 key/bak），不被默认 config 路径静默覆盖。
+    if (configPathOverridden_) {
+        if (configPath_.is_relative()) {
+            configPath_ = (portableExeDir_ / configPath_).lexically_normal();
+            keyPath_ = defaultKeyPath(configPath_);
+            bakPath_ = defaultBakPath(configPath_);
+        }
+        return;
+    }
+
+    // 便携模式默认 config.json 落 <dataDir>/config/config.json；显式 VF_SERVICE_CONFIG/RK_WCFR_CONFIG 优先。
+    // 绝不回落宿主机 %APPDATA%/rk_wcfr（不调用 defaultConfigPath）。
+    std::filesystem::path cfgPath;
+    const std::wstring envPath = getEnvWFallback(L"VF_SERVICE_CONFIG", L"RK_WCFR_CONFIG");
+    if (!envPath.empty()) {
+        cfgPath = std::filesystem::path(envPath);
+        if (cfgPath.is_relative()) cfgPath = portableExeDir_ / cfgPath;
+    } else {
+        cfgPath = portableDataDir_ / L"config" / L"config.json";
+    }
+    configPath_ = cfgPath.lexically_normal();
+    keyPath_ = defaultKeyPath(configPath_);
+    bakPath_ = defaultBakPath(configPath_);
+}
+
+ServicePathRoots WinJsonConfigStore::pathRoots() const {
+    ServicePathRoots roots;
+    roots.exeDir = portableExeDir_;
+    roots.dataDir = portableDataDir_;
+    roots.portableMode = portableMode_;
+    return roots;
 }
 
 void WinJsonConfigStore::setCliOverrides(const CliOverrides& overrides) {
@@ -161,8 +227,29 @@ bool WinJsonConfigStore::ensureOrLoadKey(std::vector<std::uint8_t>& keyOut, std:
 }
 
 static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool encryptSensitive,
-                                    const std::vector<std::uint8_t>* keyOpt, std::string& errOut) {
+                                    const std::vector<std::uint8_t>* keyOpt, std::string& errOut,
+                                    bool portableMode, const std::filesystem::path& portableExeDir,
+                                    const std::filesystem::path& portableDataDir) {
     errOut.clear();
+
+    // B8（便携包 P1-1）：便携模式磁盘只存相对路径（内存 cfg 保持已解析绝对路径）。
+    // 只读资产/模型相对 exeDir；可写运行态相对 dataDir；越出各自根目录的值（含 `..` 归一后越界）保持原样落盘。
+    // M4：currentRedactedJsonPretty / GET settings 与本函数同源，便携模式下同样输出相对路径（PUT 可往返）；
+    // 仅 initialize 忽略。系统模式（portableMode=false）走 p.string()，与既有序列化逐字一致。
+    const auto assetPathString = [&](const std::filesystem::path& p) -> std::string {
+        if (portableMode) {
+            const auto rel = makePathRelativeToRoot(p, portableExeDir);
+            if (rel.has_value()) return rel->generic_string();
+        }
+        return p.string();
+    };
+    const auto statePathString = [&](const std::filesystem::path& p) -> std::string {
+        if (portableMode) {
+            const auto rel = makePathRelativeToRoot(p, portableDataDir);
+            if (rel.has_value()) return rel->generic_string();
+        }
+        return p.string();
+    };
 
     JsonValue root = JsonValue::makeObject();
     root.o["schemaVersion"] = JsonValue::makeNumber(1);
@@ -194,9 +281,9 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
     // recognition
     {
         JsonValue r = JsonValue::makeObject();
-        r.o["cascadePath"] = JsonValue::makeString(cfg.recognition.cascadePath.string());
-        r.o["databasePath"] = JsonValue::makeString(cfg.recognition.databasePath.string());
-        r.o["arcFaceModelPath"] = JsonValue::makeString(cfg.recognition.arcFaceModelPath.string());
+        r.o["cascadePath"] = JsonValue::makeString(assetPathString(cfg.recognition.cascadePath));
+        r.o["databasePath"] = JsonValue::makeString(statePathString(cfg.recognition.databasePath));
+        r.o["arcFaceModelPath"] = JsonValue::makeString(assetPathString(cfg.recognition.arcFaceModelPath));
         // ArcFace 节点名（FACE-ARCWIN-001）：非路径，原样序列化（不做 resolvePathFromExeDir）。
         // 默认空串，语义 = OpenCV 自动以首个输入/输出节点兜底。
         r.o["arcFaceInputName"] = JsonValue::makeString(cfg.recognition.arcFaceInputName);
@@ -228,8 +315,8 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
     {
         JsonValue d = JsonValue::makeObject();
         d.o["enable"] = JsonValue::makeBool(cfg.dnn.enable);
-        d.o["modelPath"] = JsonValue::makeString(cfg.dnn.modelPath.string());
-        d.o["configPath"] = JsonValue::makeString(cfg.dnn.configPath.string());
+        d.o["modelPath"] = JsonValue::makeString(assetPathString(cfg.dnn.modelPath));
+        d.o["configPath"] = JsonValue::makeString(assetPathString(cfg.dnn.configPath));
         d.o["inputWidth"] = JsonValue::makeNumber(cfg.dnn.inputWidth);
         d.o["inputHeight"] = JsonValue::makeNumber(cfg.dnn.inputHeight);
         d.o["scale"] = JsonValue::makeNumber(cfg.dnn.scale);
@@ -246,7 +333,7 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
     // model
     {
         JsonValue md = JsonValue::makeObject();
-        md.o["faceProfileDir"] = JsonValue::makeString(cfg.model.faceProfileDir.string());
+        md.o["faceProfileDir"] = JsonValue::makeString(assetPathString(cfg.model.faceProfileDir));
         md.o["detection"] = JsonValue::makeString(cfg.model.detection);
         md.o["recognition"] = JsonValue::makeString(cfg.model.recognition);
         md.o["backend"] = JsonValue::makeString(vf_accel::normalizeBackendName(cfg.model.backend, "opencv_dnn"));
@@ -311,7 +398,7 @@ static JsonValue toSettingsDocObject(const AppConfig& cfg, bool redacted, bool e
     // log
     {
         JsonValue l = JsonValue::makeObject();
-        l.o["logDir"] = JsonValue::makeString(cfg.log.logDir.string());
+        l.o["logDir"] = JsonValue::makeString(statePathString(cfg.log.logDir));
         // FACE-CONFIG-017：序列化点同样按总预算的**单份均分额**钳制（同 identifyThreshold 的「出口也钳」
         //   理由——落盘前置闸门 detail::serializedDocIsWritable 要求产物能过运行时 schema，且磁盘占用由这两个值
         //   的乘积（**再乘文件集份数** kLogFileSetCount：recognition.csv / recognition.jsonl /
@@ -419,8 +506,10 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
         return false;
     }
 
-    AppConfig cfg = detail::defaultAppConfig();
+    AppConfig cfg = portableMode_ ? makeDefaultAppConfig(pathRoots()) : detail::defaultAppConfig();
     cfg.configPath = configPath_;
+    // B8：双根解析（系统模式下 resolveReadOnlyAssetPath / resolveWritableStatePath 等价于 resolvePathFromExeDir）。
+    const ServicePathRoots roots = pathRoots();
 
     // camera
     if (const JsonValue* cam = doc.find("camera"); cam && cam->isObject()) {
@@ -452,9 +541,9 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
     if (const JsonValue* r = doc.find("recognition"); r && r->isObject()) {
         std::string s;
         double v = 0;
-        if (detail::getString(*r, "cascadePath", s)) cfg.recognition.cascadePath = resolvePathFromExeDir(s);
-        if (detail::getString(*r, "databasePath", s)) cfg.recognition.databasePath = resolvePathFromExeDir(s);
-        if (detail::getString(*r, "arcFaceModelPath", s)) cfg.recognition.arcFaceModelPath = resolvePathFromExeDir(s);
+        if (detail::getString(*r, "cascadePath", s)) cfg.recognition.cascadePath = resolveReadOnlyAssetPath(roots, s);
+        if (detail::getString(*r, "databasePath", s)) cfg.recognition.databasePath = resolveWritableStatePath(roots, s);
+        if (detail::getString(*r, "arcFaceModelPath", s)) cfg.recognition.arcFaceModelPath = resolveReadOnlyAssetPath(roots, s);
         // 节点名不是路径：原样读入，绝不做 resolvePathFromExeDir。
         // detail::getString 仅要求"键存在且为字符串"（空串亦满足），故显式置空可覆盖 cfg 的旧值；
         // 键缺失时才保留默认（空串）。
@@ -486,8 +575,8 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
         double v = 0;
         bool b = false;
         if (detail::getBool(*d, "enable", b)) cfg.dnn.enable = b;
-        if (detail::getString(*d, "modelPath", s)) cfg.dnn.modelPath = resolvePathFromExeDir(s);
-        if (detail::getString(*d, "configPath", s)) cfg.dnn.configPath = resolvePathFromExeDir(s);
+        if (detail::getString(*d, "modelPath", s)) cfg.dnn.modelPath = resolveReadOnlyAssetPath(roots, s);
+        if (detail::getString(*d, "configPath", s)) cfg.dnn.configPath = resolveReadOnlyAssetPath(roots, s);
 
         // ⚠️ FACE-CONFIG-017：此处**原**有一对冗余的 RK_WCFR_DNN_MODEL / RK_WCFR_DNN_CONFIG env 覆盖
         //   （与函数末尾同名覆盖重复）。为使「套用 env **之前**的来源快照」真正 env-free，已把它们**删除**——
@@ -507,7 +596,7 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
     // model (optional, silently fall back to defaults if missing)
     if (const JsonValue* m = doc.find("model"); m && m->isObject()) {
         std::string s;
-        if (detail::getString(*m, "faceProfileDir", s)) cfg.model.faceProfileDir = s.empty() ? std::filesystem::path{} : resolvePathFromExeDir(s);
+        if (detail::getString(*m, "faceProfileDir", s)) cfg.model.faceProfileDir = s.empty() ? std::filesystem::path{} : resolveReadOnlyAssetPath(roots, s);
         if (detail::getString(*m, "detection", s)) cfg.model.detection = s;
         if (detail::getString(*m, "recognition", s)) cfg.model.recognition = s;
         if (detail::getString(*m, "backend", s)) cfg.model.backend = vf_accel::normalizeBackendName(s, cfg.model.backend);
@@ -572,7 +661,7 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
     if (const JsonValue* l = doc.find("log"); l && l->isObject()) {
         std::string s;
         double v = 0;
-        if (detail::getString(*l, "logDir", s)) cfg.log.logDir = resolvePathFromExeDir(s);
+        if (detail::getString(*l, "logDir", s)) cfg.log.logDir = resolveWritableStatePath(roots, s);
         // FACE-CONFIG-017 的两个读取点：同 identifyThreshold 的处置理由——detail::normalizeLogBudgetKeys 已在
         //   schema 校验前按总预算的**单份均分额**就地钳制，schema 又保证两者必须存在且落在各自区间内
         //   ⇒ 这里读到的是已钳值，其乘积**必满足**单份均分额（≤ 总预算）（在此再钳一次是死代码）。
@@ -648,8 +737,8 @@ bool WinJsonConfigStore::parseAndValidateSettingsDoc(const std::string& jsonText
     const std::wstring envPort = getEnvWFallback(L"VF_SERVICE_HTTP_PORT", L"RK_WCFR_HTTP_PORT");
     const std::wstring envUrl = getEnvWFallback(L"VF_SERVICE_POST_URL", L"RK_WCFR_POST_URL");
 
-    if (!envModel.empty()) cfg.dnn.modelPath = resolvePathFromExeDir(envModel);
-    if (!envConfig.empty()) cfg.dnn.configPath = resolvePathFromExeDir(envConfig);
+    if (!envModel.empty()) cfg.dnn.modelPath = resolveReadOnlyAssetPath(roots, envModel);
+    if (!envConfig.empty()) cfg.dnn.configPath = resolveReadOnlyAssetPath(roots, envConfig);
     if (!envPort.empty()) {
         try {
             const int p = std::stoi(envPort);
@@ -674,7 +763,8 @@ std::string WinJsonConfigStore::buildSettingsJson(const AppConfig& cfg, bool red
         o.o["_error"] = JsonValue::makeString("key_error");
         return toJsonString(o, true);
     }
-    JsonValue doc = toSettingsDocObject(cfg, redacted, encryptSensitive, encryptSensitive ? &key : nullptr, err);
+    JsonValue doc = toSettingsDocObject(cfg, redacted, encryptSensitive, encryptSensitive ? &key : nullptr, err,
+                                         portableMode_, portableExeDir_, portableDataDir_);
     if (!err.empty()) {
         JsonValue o = JsonValue::makeObject();
         o.o["schemaVersion"] = JsonValue::makeNumber(1);
@@ -774,9 +864,10 @@ bool WinJsonConfigStore::initialize(std::string& warnOut) {
                 //   上体现为 degraded（键为 configWarning）。⚠️ migrateWarn 仅在写盘**真的失败**时才非空 ⇒ 健康
                 //   装载（不触发本迁移分支）时 warnOut 仍为空，保持「正常启动零告警 / stderr 零输出」语义。
                 std::string migrateWarn;
-                const auto oldCascade = resolvePathFromExeDir(L"tests/data/lbpcascade_frontalface.xml");
+                const ServicePathRoots migrateRoots = pathRoots();
+                const auto oldCascade = resolveReadOnlyAssetPath(migrateRoots, L"tests/data/lbpcascade_frontalface.xml");
                 if (cfg.recognition.cascadePath == oldCascade && !std::filesystem::exists(cfg.recognition.cascadePath)) {
-                    cfg.recognition.cascadePath = resolvePathFromExeDir(L"assets/lbpcascade_frontalface.xml");
+                    cfg.recognition.cascadePath = resolveReadOnlyAssetPath(migrateRoots, L"assets/lbpcascade_frontalface.xml");
                     // FACE-CONFIG-017：级联路径迁移只改 cascadePath（非 env 字段）⇒ 同步改 env-free 快照，
                     //   否则落盘会漏掉本次迁移（写回旧路径，下次启动再次进入本分支）。
                     envFree.recognition.cascadePath = cfg.recognition.cascadePath;
@@ -892,7 +983,8 @@ bool WinJsonConfigStore::initialize(std::string& warnOut) {
     // A18：同时取「套用 RK_WCFR_* 取值覆盖**之前**」的 env-free 来源快照（loadConfigFromIniOrDefault 的出参），
     //   落盘与 lastGoodJsonPretty_ 一律用它；运行 cfg 仍 env-applied（current() 保留 env 值）。
     AppConfig envFreeIni;
-    AppConfig cfg = loadConfigFromIniOrDefault(&envFreeIni);
+    ServicePathRoots iniRoots = pathRoots();
+    AppConfig cfg = loadConfigFromIniOrDefault(&envFreeIni, portableMode_ ? &iniRoots : nullptr);
     cfg.configPath = configPath_;
     envFreeIni.configPath = configPath_;
     const std::string pretty = buildSettingsJson(envFreeIni, false, true);

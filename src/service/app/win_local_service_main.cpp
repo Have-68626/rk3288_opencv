@@ -203,8 +203,15 @@ int main(int argc, char** argv) {
 
     vf_service::platform::installTerminationHandler(&vf_service::onTermination);
 
-    vf_service::WinJsonConfigStore settings;
-    if (cli.hasConfigPath) settings.setConfigPathOverride(cli.configPath);
+    // B8（便携包 P1-1）：双根路径解析。便携模式（--portable / --data-dir / VF_SERVICE_DATA_DIR）下
+    // 只读资产/模型按 exeDir 解析、可写运行态按 dataDir 解析；系统模式保持既有绝对路径行为。
+    const std::filesystem::path exeDir = vf_service::platform::executableDir();
+    const vf_service::ServicePathRoots pathRoots = vf_service::resolveServicePathRoots(cli, exeDir);
+    // M1：改用带 roots 的构造，便携模式下完全跳过 defaultConfigPath() 的宿主机目录探测。
+    vf_service::WinJsonConfigStore settings(pathRoots);
+    if (cli.hasConfigPath) {
+        settings.setConfigPathOverride(pathRoots.explicitConfigPath ? *pathRoots.explicitConfigPath : cli.configPath);
+    }
     vf_service::WinJsonConfigStore::CliOverrides overrides;
     if (cli.hasPort) {
         overrides.overrideHttpPort = true;
@@ -228,6 +235,9 @@ int main(int argc, char** argv) {
 
     events.append("app_start", std::string("version=") + BUILD_ID + (cli.headless ? " headless=1" : ""));
     if (cli.hasConfigPath) events.append("cli_config_path", vf_service::utf8FromWide(cli.configPath.wstring()));
+    if (pathRoots.portableMode) {
+        events.append("portable_mode", "data_dir=" + vf_service::utf8FromWide(pathRoots.dataDir.wstring()));
+    }
     // M4-2b：--host 在进程期内固定监听地址（热重载只改端口，沿用该值）。
     const std::string bindHost = cli.hasHost ? cli.host : "127.0.0.1";
     if (cli.hasHost) events.append("cli_host", "host=" + bindHost);
@@ -276,11 +286,11 @@ int main(int argc, char** argv) {
 #endif
 
     // Task W1-3（R-01/W-04）：助手运行时生产装配。数据目录取 --config/默认配置所在目录，
+    // B8：便携模式固定 <dataDir>/assistant/（与配置/密钥目录解耦，--config 仅覆盖 config.json 与密钥）。
     // 单点失败（存储损坏、配对非法等）只 fail-closed 并记脱敏事件，不阻断主 HTTP/相机服务启动。
-    std::filesystem::path assistantDataDir = settings.configPath().parent_path();
-    if (assistantDataDir.empty()) assistantDataDir = std::filesystem::current_path();
+    std::filesystem::path assistantDataDir = vf_service::resolveAssistantDataDir(pathRoots, settings.configPath());
     vf_service::AssistantRuntime assistantRuntime;
-    if (!assistantRuntime.initialize(assistantDataDir, vf_service::platform::executableDir(), events)) {
+    if (!assistantRuntime.initialize(assistantDataDir, exeDir, events)) {
         events.append("assistant_runtime_init_failed", "code=initialize_failed");
     }
 

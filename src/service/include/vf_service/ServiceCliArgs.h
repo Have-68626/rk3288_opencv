@@ -19,6 +19,11 @@ struct ServiceCliOptions {
     bool version = false;
     bool headless = false;
 
+    // B8（便携包 P1-1）：--portable 等价于 --data-dir <exeDir>/data；--data-dir 显式指定数据根。
+    bool portable = false;
+    bool hasDataDir = false;
+    std::filesystem::path dataDir;
+
     bool hasConfigPath = false;
     std::filesystem::path configPath;
 
@@ -56,5 +61,10 @@ std::vector<std::string> collectServiceCliArgsUtf8(int argc, char** argv);
 
 // usage 文本：如实标注 --host/--webroot 的生效卡，避免「解析了但静默不生效」。
 std::string serviceCliUsageText();
+
+// B8（便携包 P1-1）：解析服务双根路径。
+// 优先级：显式 CLI --data-dir / --portable（--data-dir 胜过 --portable）→ 环境变量 VF_SERVICE_DATA_DIR →
+// 未启用则系统目录模式（portableMode=false, dataDir 为空）。
+ServicePathRoots resolveServicePathRoots(const ServiceCliOptions& args, const std::filesystem::path& exeDir);
 
 }  // namespace vf_service

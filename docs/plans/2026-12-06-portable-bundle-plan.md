@@ -85,18 +85,18 @@ flowchart TD
     - **便携模式**：磁盘 `config.json` 保留相对路径；内存运行态中只读模型/资产（`cascadePath`、`arcFaceModelPath`、`dnn.modelPath`、`dnn.configPath`、`faceProfileDir`）按 `exeDir` 解析（便携模式下默认 DNN 查找 `<exeDir>/models/`，不存在则兼容查 `<exeDir>/storage/models/`），可写运行态（`databasePath`、`logDir`、`assistant/`，以及 Windows 守护状态 `<dataDir>/guard/`）按 `dataDir` 解析；严禁回落宿主机 `rk_wcfr`；若同时传了 `--config`/`VF_SERVICE_CONFIG`，仅覆盖 `config.json` 与同级 `config.key*`
     - **系统模式**：100% 保持既有绝对路径解析与回写逻辑不变
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_portable_paths.cpp` 写入 5 条核心用例：
     - `PortableModeIsolatesAllWritesUnderDataDirAndIgnoresLegacyHostConfig`（在模拟环境变量存在旧 `rk_wcfr/config.json` 时启用 `--portable`，断言不读取旧配置且全量配置/密钥/数据库/日志/助手存储落入 `<dataDir>`）；
     - `PortableConfigPersistsRelativePathsAndSurvivesDirectoryMove`（便携模式保存后再将整个临时目录重命名至新路径二次加载，断言磁盘 JSON 仅存相对路径且新进程内存中全解析至新目录）；
     - `PortableModeKeepsModelsUnderExeDirAndWritableStateUnderDataDir`（传 `--data-dir <独立数据目录>` 时，验证 `cascadePath`/`arcFaceModelPath`/`dnn`/`faceProfileDir` 走 `exeDir`，`databasePath`/`logDir`/`assistant` 走 `dataDir`）；
     - `PortableWithExplicitConfigOverridesOnlyConfigAndKeyPath`（并存 `--portable --config <custom/cfg.json>` 时验证 `cfg.json` 与同级 `config.key*` 跟随 `custom/`，其余可写状态仍在 `dataDir`）；
     - `SystemModePreservesExistingAbsolutePathRoundtrip`（不传 `--portable`/`--data-dir` 时验证既有绝对路径回写不变）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - WSL（先净化 PATH）或 VS2022 Release 运行服务单测，观察新用例失败。
-- [ ] **Step 3: 最小实现双根路径解析与 CLI 参数扩展**
+- [x] **Step 3: 最小实现双根路径解析与 CLI 参数扩展**
   - 新增 `--portable`、`--data-dir <path>` 与环境变量 `VF_SERVICE_DATA_DIR` 解析；确保 `databasePath`、`logDir` 与 `assistant/`（`AssistantStore` / `ScopedTokenRegistry`）从 `ServicePathRoots` 获取数据根目录。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - 运行 WSL 与 Windows 服务全套单元测试（确保既有配置 roundtrip 用例全绿）及 RAII / 层依赖检查；输出提交草案 `feat(service): 新增 --portable/--data-dir 双根相对路径解析支持`。
 
 ---

@@ -262,4 +262,24 @@ bool isValidPostUrlScheme(const std::string& raw) {
 }
 
 }  // namespace detail
+
+// B8（便携包 P1-1）：便携双根默认配置。只读资产/模型走 exeDir，可写运行态走 dataDir；
+// 便携模式 DNN 默认优先 <exeDir>/models/ 并兼容 <exeDir>/storage/models/（避免清理 data/ 误删模型）。
+// 系统模式（portableMode=false）与 detail::defaultAppConfig() 逐字段同值。
+AppConfig makeDefaultAppConfig(const ServicePathRoots& roots) {
+    AppConfig cfg;
+    cfg.recognition.cascadePath = resolveReadOnlyAssetPath(roots, L"assets/lbpcascade_frontalface.xml");
+    cfg.recognition.databasePath = resolveWritableStatePath(roots, L"storage/win_face_db.yml");
+    cfg.recognition.arcFaceModelPath = resolveReadOnlyAssetPath(roots, L"models/arcface_w600k_r50.onnx");
+    if (roots.portableMode) {
+        cfg.dnn.modelPath = resolvePortableDnnDefaultPath(roots.exeDir, L"opencv_face_detector_uint8.pb");
+        cfg.dnn.configPath = resolvePortableDnnDefaultPath(roots.exeDir, L"opencv_face_detector.pbtxt");
+    } else {
+        cfg.dnn.modelPath = resolvePathFromExeDir(L"storage/models/opencv_face_detector_uint8.pb");
+        cfg.dnn.configPath = resolvePathFromExeDir(L"storage/models/opencv_face_detector.pbtxt");
+    }
+    cfg.log.logDir = resolveWritableStatePath(roots, L"storage/win_logs");
+    return cfg;
+}
+
 }  // namespace vf_service

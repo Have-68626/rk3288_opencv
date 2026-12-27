@@ -74,6 +74,11 @@ ServiceCliParseResult parseServiceCliArgs(const std::vector<std::string>& args, 
             out.headless = true;
             continue;
         }
+        if (arg == "--portable") {
+            // B8：等价于 --data-dir <exeDir>/data；与 --data-dir 并用时以显式 --data-dir 为准。
+            out.portable = true;
+            continue;
+        }
 
         const auto takeValue = [&](const char* option, std::string& value) -> bool {
             if (i + 1 >= args.size()) {
@@ -93,6 +98,13 @@ ServiceCliParseResult parseServiceCliArgs(const std::vector<std::string>& args, 
             if (!takeValue("--config", value)) return ServiceCliParseResult::Error;
             out.hasConfigPath = true;
             out.configPath = wideFromUtf8(value);
+            continue;
+        }
+        if (arg == "--data-dir") {
+            std::string value;
+            if (!takeValue("--data-dir", value)) return ServiceCliParseResult::Error;
+            out.hasDataDir = true;
+            out.dataDir = wideFromUtf8(value);
             continue;
         }
         if (arg == "--port") {
@@ -157,10 +169,54 @@ std::vector<std::string> collectServiceCliArgsUtf8(int argc, char** argv) {
     return args;
 }
 
+ServicePathRoots resolveServicePathRoots(const ServiceCliOptions& args, const std::filesystem::path& exeDir) {
+    ServicePathRoots roots;
+    roots.exeDir = exeDir;
+
+    // 便携模式开关与数据根：显式 CLI（--data-dir 胜过 --portable）→ VF_SERVICE_DATA_DIR → 系统模式。
+    bool portable = false;
+    std::filesystem::path dataDir;
+    if (args.hasDataDir) {
+        portable = true;
+        dataDir = args.dataDir;
+    } else if (args.portable) {
+        portable = true;
+        dataDir = exeDir / L"data";
+    } else {
+        const std::wstring envDataDir = getEnvW(L"VF_SERVICE_DATA_DIR");
+        if (!envDataDir.empty()) {
+            portable = true;
+            dataDir = std::filesystem::path(envDataDir);
+        }
+    }
+    if (portable) {
+        // 相对数据根按 exeDir 解析，保证绿色目录整体搬移后仍成立。
+        if (dataDir.is_relative() && !exeDir.empty()) dataDir = exeDir / dataDir;
+        roots.portableMode = true;
+        roots.dataDir = dataDir;
+    }
+
+    // 显式配置路径：CLI --config 优先，其次 VF_SERVICE_CONFIG / RK_WCFR_CONFIG。
+    if (args.hasConfigPath) {
+        roots.explicitConfigPath = args.configPath;
+    } else {
+        const std::wstring envCfg = getEnvWFallback(L"VF_SERVICE_CONFIG", L"RK_WCFR_CONFIG");
+        if (!envCfg.empty()) roots.explicitConfigPath = std::filesystem::path(envCfg);
+    }
+    // 便携模式下相对配置路径按 exeDir 解析（系统模式保持既有原样传参语义）。
+    if (roots.portableMode && roots.explicitConfigPath.has_value() && roots.explicitConfigPath->is_relative() &&
+        !exeDir.empty()) {
+        roots.explicitConfigPath = exeDir / *roots.explicitConfigPath;
+    }
+    return roots;
+}
+
 std::string serviceCliUsageText() {
     return
         "用法: win_local_service [options]\n"
         "  --config <path>   指定 config.json（优先于 VF_SERVICE_CONFIG/RK_WCFR_CONFIG，仅本次进程）\n"
+        "  --portable        便携模式：数据根为 <exeDir>/data（配置/密钥/数据库/日志/助手数据），不读宿主机 rk_wcfr\n"
+        "  --data-dir <dir>  便携模式数据根目录（优先于 --portable 与 VF_SERVICE_DATA_DIR）\n"
         "  --port <port>     覆盖 HTTP 端口（1-65535；CLI > 环境变量 > config.json > 默认值）\n"
         "  --host <addr>     预留：非回环绑定的强制鉴权语义在 M4-2b 生效（本版仅解析）\n"
         "  --webroot <dir>   预留：静态根目录接线另行授权（本版仅解析）\n"

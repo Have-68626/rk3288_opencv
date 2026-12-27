@@ -94,11 +94,22 @@ public:
     };
 
     // 仅限 initialize 之前调用：覆盖默认配置路径（CLI --config 优先于 VF_SERVICE_CONFIG/RK_WCFR_CONFIG）。
+    // 便携模式下相对路径按 portableExeDir_ 解析；早于 setPortableRoots 调用也会被保留（sets configPathOverridden_）。
     void setConfigPathOverride(const std::filesystem::path& path);
+    // B8（便携包 P1-1）：仅限 initialize 之前调用。启用便携双根模式：
+    // 默认配置/密钥落 <dataDir>/config/，相对路径按 exeDir（只读资产/模型）与 dataDir（可写运行态）双根解析，
+    // 磁盘保留相对路径；不回落到宿主机 %APPDATA%/rk_wcfr。空 dataDir 按 <exeDir>/data 补齐。
+    // 若此前已调用 setConfigPathOverride，则保留该显式配置路径不被覆盖（M5）。
+    // 注意：默认构造会按系统模式探测宿主机配置目录；主入口改用 WinJsonConfigStore(const ServicePathRoots&)
+    // 在便携模式下完全跳过该探测（M1）。
+    void setPortableRoots(const std::filesystem::path& exeDir, const std::filesystem::path& dataDir);
     // 仅限 initialize 之前调用：设置不可变 CLI 叠加层。
     void setCliOverrides(const CliOverrides& overrides);
 
     WinJsonConfigStore();
+    // B8：带双根路径构造。roots.portableMode=true 时直接进入便携模式且不执行宿主机默认目录探测（M1）；
+    // 系统模式等价默认构造（defaultConfigPath 行为不变）。
+    explicit WinJsonConfigStore(const ServicePathRoots& roots);
     ~WinJsonConfigStore();
 
     // 初始化：从 config.json 读取；不存在则尝试从旧 ini 迁移并以默认值落盘。
@@ -115,7 +126,10 @@ public:
     // PUT 落盘会自更新 lastWriteTime_，pollReloadOnce 无法据此感知，需 generation 判定。
     uint64_t generation() const;
 
-    // 供 API 输出：返回脱敏后的 settings JSON（不包含密钥/敏感明文）
+    // 供 API 输出：返回脱敏后的 settings JSON（不包含密钥/敏感明文）。
+    // B8/M4 注记：便携模式下与磁盘序列化同源，路径字段输出「经根相对化的相对路径」
+    // （cascadePath/databasePath/arcFaceModelPath/dnn.*/faceProfileDir/logDir），PUT 全量回显可往返；
+    // 运行时消费者应使用 current()（仍为已解析绝对路径）。系统模式输出绝对路径不变。
     std::string currentRedactedJsonPretty() const;
 
     // PUT settings：body 为 JSON 对象（局部更新）。成功时会落盘并更新内存。
@@ -210,6 +224,9 @@ private:
     static std::filesystem::path defaultKeyPath(const std::filesystem::path& cfgPath);
     static std::filesystem::path defaultBakPath(const std::filesystem::path& cfgPath);
 
+    // B8（便携包 P1-1）：当前路径根（仅在 initialize 之前由 setPortableRoots 设定，之后只读）。
+    ServicePathRoots pathRoots() const;
+
     // watch state
     std::atomic<bool> watching_{false};
     std::thread watchThread_;
@@ -217,6 +234,12 @@ private:
     std::filesystem::path configPath_;
     std::filesystem::path keyPath_;
     std::filesystem::path bakPath_;
+    // B8（便携包 P1-1）：便携双根模式开关与根目录（mu_ 保护；仅 setPortableRoots 在初始化前写入）。
+    bool portableMode_ = false;
+    std::filesystem::path portableExeDir_;
+    std::filesystem::path portableDataDir_;
+    // M5：记录显式配置路径已经由 setConfigPathOverride 设定，后续 setPortableRoots 不再覆盖它。
+    bool configPathOverridden_ = false;
     std::filesystem::file_time_type lastWriteTime_{};
 
     mutable std::mutex mu_;
