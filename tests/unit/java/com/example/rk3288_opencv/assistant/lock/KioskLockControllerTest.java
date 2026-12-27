@@ -147,4 +147,53 @@ public class KioskLockControllerTest {
         assertFalse("enterLockedKiosk 不得绕过令牌引用计数直接置锁屏态",
                 KioskLockController.isLockScreenActive());
     }
+
+    @Test
+    public void pendingLockScreenTokenIsClaimedWithoutLeakingWhenExtraIntentLost() {
+        // 模拟控制器先预登记 pending 令牌，随后无障碍拉回的无 extra Intent 创建新锁屏页。
+        long pending = KioskLockController.acquirePendingLockScreenActive();
+        assertTrue(KioskLockController.isLockScreenActive());
+        assertEquals(1, KioskLockController.activeLockScreenCount());
+        assertTrue(KioskLockController.isLockScreenTokenActive(pending));
+
+        long claimed = KioskLockController.claimPendingLockScreenActive();
+        assertEquals("无 extra 的新实例必须认领 pending 令牌而不是再 acquire", pending, claimed);
+        assertEquals("认领后活跃令牌总数不得增长", 1, KioskLockController.activeLockScreenCount());
+        assertEquals("pending 令牌已被认领，不得被第二个实例重复认领",
+                0L, KioskLockController.claimPendingLockScreenActive());
+        assertTrue("confirm 不得清除已活跃令牌",
+                KioskLockController.confirmLockScreenActive(claimed));
+        assertFalse(KioskLockController.confirmLockScreenActive(999L));
+
+        KioskLockController.releaseLockScreenActive(claimed);
+        assertFalse(KioskLockController.isLockScreenActive());
+        assertEquals(0, KioskLockController.activeLockScreenCount());
+    }
+
+    @Test
+    public void confirmedPendingTokenIsNotClaimableAgain() {
+        long pending = KioskLockController.acquirePendingLockScreenActive();
+        assertTrue(KioskLockController.confirmLockScreenActive(pending));
+        assertEquals("已通过 extra 确认接管的令牌不得再被 claim",
+                0L, KioskLockController.claimPendingLockScreenActive());
+        assertEquals(1, KioskLockController.activeLockScreenCount());
+        KioskLockController.releaseLockScreenActive(pending);
+        assertEquals(0, KioskLockController.activeLockScreenCount());
+    }
+
+    @Test
+    public void claimPendingPicksLatestAndDropsSupersededPendingTokens() {
+        long older = KioskLockController.acquirePendingLockScreenActive();
+        long newest = KioskLockController.acquirePendingLockScreenActive();
+        assertEquals(2, KioskLockController.activeLockScreenCount());
+
+        long claimed = KioskLockController.claimPendingLockScreenActive();
+        assertEquals("多 pending 时认领最新一次拉起的令牌", newest, claimed);
+        assertFalse("被覆盖的旧 pending 必须一并回收避免泄漏",
+                KioskLockController.isLockScreenTokenActive(older));
+        assertEquals(1, KioskLockController.activeLockScreenCount());
+        assertEquals(0L, KioskLockController.claimPendingLockScreenActive());
+        KioskLockController.releaseLockScreenActive(newest);
+        assertEquals(0, KioskLockController.activeLockScreenCount());
+    }
 }

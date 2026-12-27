@@ -167,6 +167,28 @@ public class AssistantLockControllerTest {
     }
 
     @Test
+    public void controllerLaunchTokenIsPendingUntilClaimedByLockActivity() {
+        FakeClock clock = new FakeClock(7_000_000L);
+        FakeLaunchCallback launcher = new FakeLaunchCallback();
+        AssistantLockController controller = new AssistantLockController(
+                clock, launcher, new FakeTicker(), OWN_PACKAGE);
+        controller.unlockToAssistant();
+        controller.lockNow();
+        assertEquals(1, launcher.calls);
+        long token = launcher.lastToken;
+        assertTrue(KioskLockController.isLockScreenTokenActive(token));
+
+        // 模拟并发无障碍拉回覆盖 Intent：锁屏页实例拿不到 extra，只能 claim pending 令牌。
+        long claimed = KioskLockController.claimPendingLockScreenActive();
+        assertEquals(token, claimed);
+        assertEquals("claim 不得凭空新增令牌", 1, KioskLockController.activeLockScreenCount());
+        KioskLockController.releaseLockScreenActive(claimed);
+        assertEquals("解锁销毁后不得残留令牌，否则无障碍会永久拉回",
+                0, KioskLockController.activeLockScreenCount());
+        assertFalse(KioskLockController.isLockScreenActive());
+    }
+
+    @Test
     public void ownPackageEventDoesNotMarkBackgroundState() {
         FakeClock clock = new FakeClock(2_000_000L);
         AssistantLockController controller = new AssistantLockController(
@@ -296,9 +318,46 @@ public class AssistantLockControllerTest {
                 homeOnCreate.contains("getState() == DeviceLockState.LOCKED")
                         && homeOnCreate.contains("finish()"));
         String homeOnResume = methodBody(homeSrc, "protected void onResume()");
-        assertTrue("Home onResume 必须检测 LOCKED 态并 finish",
+        assertTrue("Home onResume 必须检测 LOCKED 态并隐藏/结束本页",
                 homeOnResume.contains("getState() == DeviceLockState.LOCKED")
+                        && homeOnResume.contains("concealAndFinishLocked()")
                         && homeOnResume.contains("finish()"));
+        String homeOnStart = methodBody(homeSrc, "protected void onStart()");
+        String conceal = methodBody(homeSrc, "private void concealAndFinishLocked()");
+        assertTrue("Home onStart/onResume 在 LOCKED 且控制器拉起锁屏页期间必须先隐藏私人内容再延迟 finish，"
+                        + "避免同步 finish 取消待启动的锁屏 Activity",
+                homeOnStart.contains("concealAndFinishLocked()")
+                        && homeOnResume.contains("concealAndFinishLocked()")
+                        && conceal.contains("setVisibility(View.GONE)")
+                        && conceal.contains("postDelayed(lockedFinishTask"));
+        int tickerStart = homeSrc.indexOf("private final Runnable ticker");
+        int tickerEnd = homeSrc.indexOf("private void onTickRender()");
+        assertTrue("Home ticker 字段与 onTickRender 定位失败", tickerStart >= 0 && tickerEnd > tickerStart);
+        String tickerField = homeSrc.substring(tickerStart, tickerEnd);
+        assertTrue("I-1：Home 每秒 ticker 在 LOCKED 态必须走 concealAndFinishLocked 不得同步 finish",
+                tickerField.contains("concealAndFinishLocked()")
+                        && !tickerField.contains("finish()"));
+        int lockedTaskStart = homeSrc.indexOf("private final Runnable lockedFinishTask");
+        assertTrue("I-2：lockedFinishTask 必须存在且仅延迟结束",
+                lockedTaskStart >= 0 && lockedTaskStart < tickerStart);
+        String lockedTaskField = homeSrc.substring(lockedTaskStart, tickerStart);
+        assertTrue("I-2：延迟任务在 Home 仍前台且 LOCKED 时必须有限重试而非同步 finish",
+                lockedTaskField.contains("inForeground")
+                        && lockedTaskField.contains("lockedFinishRetries < LOCKED_FINISH_MAX_RETRIES")
+                        && lockedTaskField.contains("postDelayed(this, LOCKED_FINISH_DELAY_MS)")
+                        && lockedTaskField.contains("finish()"));
+        assertTrue("延迟常量必须为正且重试上限有界",
+                homeSrc.contains("LOCKED_FINISH_DELAY_MS = 1500L")
+                        && homeSrc.contains("LOCKED_FINISH_MAX_RETRIES = 3"));
+        String homeOnPause = methodBody(homeSrc, "protected void onPause()");
+        String homeOnDestroy = methodBody(homeSrc, "protected void onDestroy()");
+        assertTrue("Home onPause 必须清除前台标记供延迟任务判断",
+                homeOnPause.contains("inForeground = false"));
+        assertTrue("Home onDestroy 必须移除延迟结束回调",
+                homeOnDestroy.contains("removeCallbacks(lockedFinishTask)")
+                        && homeOnDestroy.contains("inForeground = false"));
+        assertFalse("concealAndFinishLocked 不得同步立即 finish（会关闭任务取消锁屏拉起）",
+                conceal.contains("finish();"));
         String wireBottomBar = methodBody(homeSrc, "private void wireBottomBar()");
         assertTrue("Home 一键锁屏路径必须调用 controller.lockNow() 并 finish()",
                 wireBottomBar.contains("controller.lockNow()") && wireBottomBar.contains("finish()"));

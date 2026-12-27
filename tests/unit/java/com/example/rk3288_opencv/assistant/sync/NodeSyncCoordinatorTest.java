@@ -1337,6 +1337,21 @@ public class NodeSyncCoordinatorTest {
         laptopServer.stop();
     }
 
+    @Test
+    public void syncStateSummaryFormatsLinkAndPeerSafely() {
+        // W4-4 真机发现：界面不得直接格式化 SyncState 对象（否则显示 Object.toString 哈希）。
+        assertEquals("disconnected",
+                new NodeSyncCoordinator.SyncState("disconnected", "", "uncalibrated", 0L, -1L, 0).summary());
+        assertEquals("laptop",
+                new NodeSyncCoordinator.SyncState("laptop", "", "laptop", 0L, 10L, 0).summary());
+        assertEquals("peer:node_a",
+                new NodeSyncCoordinator.SyncState("peer", "node_a", "peer_estimated", 0L, -1L, 0).summary());
+        assertEquals("peer",
+                new NodeSyncCoordinator.SyncState("peer", "", "peer_estimated", 0L, -1L, 0).summary());
+        assertEquals("disconnected",
+                new NodeSyncCoordinator.SyncState("", null, "uncalibrated", 0L, -1L, 0).summary());
+    }
+
     private static AssistantFeedCard findCard(List<AssistantFeedCard> cards, String cardId) {
         if (cards == null) return null;
         for (AssistantFeedCard c : cards) {

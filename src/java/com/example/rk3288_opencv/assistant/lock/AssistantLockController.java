@@ -436,7 +436,7 @@ public final class AssistantLockController {
             return;
         }
         launching = true;
-        long token = KioskLockController.acquireLockScreenActive();
+        long token = KioskLockController.acquirePendingLockScreenActive();
         try {
             LockLaunchCallback cb = launchCallback;
             if (cb == null) {

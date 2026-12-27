@@ -70,16 +70,39 @@ public class AssistantHomeActivity extends AppCompatActivity {
     private NodeSyncCoordinator syncCoordinator;
     private boolean storeLoaded;
     private boolean resumed;
+    private boolean inForeground;
     private boolean renderedOnce;
     private String lastTodoSignature;
     private String lastAlmanacKey;
+    private static final long LOCKED_FINISH_DELAY_MS = 1500L;
+    private static final int LOCKED_FINISH_MAX_RETRIES = 3;
+    private int lockedFinishRetries;
+
+    private final Runnable lockedFinishTask = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (inForeground && controller != null
+                    && controller.getState() == DeviceLockState.LOCKED
+                    && lockedFinishRetries < LOCKED_FINISH_MAX_RETRIES) {
+                // I-2：延迟到点 Home 仍在前台（锁屏页慢启动或被拒），继续隐藏并延后，
+                // 绝不在锁屏页尚未覆盖前同步 finish 取消待启动的锁屏 Activity。
+                lockedFinishRetries++;
+                handler.postDelayed(this, LOCKED_FINISH_DELAY_MS);
+                return;
+            }
+            finish();
+        }
+    };
 
     // 仅负责本 Activity 的界面刷新；自动回锁与锁屏拉起统一由进程级控制器完成。
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
             if (controller != null && controller.getState() == DeviceLockState.LOCKED) {
-                finish();
+                concealAndFinishLocked();
                 return;
             }
             onTickRender();
@@ -442,7 +465,8 @@ public class AssistantHomeActivity extends AppCompatActivity {
         if (syncCoordinator == null) {
             return getString(R.string.assistant_sync_local_only);
         }
-        return getString(R.string.assistant_sync_state_format, syncCoordinator.getSyncState());
+        return getString(R.string.assistant_sync_state_format,
+                syncCoordinator.getSyncState().summary());
     }
 
     private String syncDetailText() {
@@ -450,7 +474,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
             return getString(R.string.assistant_sync_detail_local);
         }
         return getString(R.string.assistant_sync_detail_format,
-                syncCoordinator.getSyncState(), syncCoordinator.getLastSyncElapsedMs());
+                syncCoordinator.getSyncState().summary(), syncCoordinator.getLastSyncElapsedMs());
     }
 
     private void renderSyncStatus() {
@@ -780,11 +804,28 @@ public class AssistantHomeActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 锁定态且 Home 因控制器拉起锁屏页被任务前台化短暂恢复时：立即隐藏全部私人内容，并延迟
+     * finish。不能同步 finish：真机 API 25 实测同步结束唯一 Activity 会把任务整体关闭并取消
+     * 尚未启动的 AssistantLockActivity，导致 4 分 45 秒/5 分钟自动回锁无法显示锁屏页。
+     */
+    private void concealAndFinishLocked() {
+        View content = findViewById(android.R.id.content);
+        if (content != null) {
+            content.setVisibility(View.GONE);
+        }
+        resumed = false;
+        lockedFinishRetries = 0;
+        handler.removeCallbacks(ticker);
+        handler.removeCallbacks(lockedFinishTask);
+        handler.postDelayed(lockedFinishTask, LOCKED_FINISH_DELAY_MS);
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
         if (controller != null && controller.getState() == DeviceLockState.LOCKED) {
-            finish();
+            concealAndFinishLocked();
             return;
         }
         startControllerAndBindListener();
@@ -794,9 +835,14 @@ public class AssistantHomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        inForeground = true;
         if (presenter == null || controller == null
                 || controller.getState() == DeviceLockState.LOCKED) {
-            finish();
+            if (controller != null && controller.getState() == DeviceLockState.LOCKED) {
+                concealAndFinishLocked();
+            } else {
+                finish();
+            }
             return;
         }
         if (faceBridge != null) {
@@ -807,7 +853,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
         handler.removeCallbacks(ticker);
         startControllerAndBindListener();
         if (controller.getState() == DeviceLockState.LOCKED) {
-            finish();
+            concealAndFinishLocked();
             return;
         }
         startNodeSync();
@@ -830,6 +876,7 @@ public class AssistantHomeActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         // 只停本 Activity 的界面刷新；进程级锁控制器定时器不得随 Home 暂停/销毁而取消。
+        inForeground = false;
         resumed = false;
         handler.removeCallbacks(ticker);
         // W4-3：Home 退到后台时停止节点同步（按生命周期启停），onResume/onStart 再启动。
@@ -840,7 +887,9 @@ public class AssistantHomeActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         AssistantLockAccessibilityService.setForegroundListener(null);
+        inForeground = false;
         handler.removeCallbacks(ticker);
+        handler.removeCallbacks(lockedFinishTask);
         stopNodeSync();
         if (syncCoordinator != null) {
             syncCoordinator.setFeedCardListener(null);

@@ -511,6 +511,16 @@ public class AssistantUiPresenterTest {
         assertTrue("Home Activity 必须把同步状态写入可见徽标", homeSrc.contains("R.id.tv_sync_status"));
         String syncBody = methodBody(homeSrc, "private void showSyncStatus()");
         assertTrue("同步详情必须弹出对话框而非仅 Toast", syncBody.contains("AlertDialog"));
+        // W4-4 真机发现：同步徽标/详情必须格式化 SyncState 的可读摘要，不得把对象直接交给 getString
+        // （否则界面显示 SyncState@<hash>）。
+        String badgeBody = methodBody(homeSrc, "private String syncBadgeText()");
+        String detailBody = methodBody(homeSrc, "private String syncDetailText()");
+        assertTrue("同步徽标必须格式化 SyncState.summary()", badgeBody.contains(".summary()"));
+        assertTrue("同步详情必须格式化 SyncState.summary()", detailBody.contains(".summary()"));
+        assertFalse("同步徽标不得直接格式化 SyncState 对象",
+                badgeBody.contains("assistant_sync_state_format, syncCoordinator.getSyncState())"));
+        assertFalse("同步详情不得直接格式化 SyncState 对象",
+                detailBody.contains("syncCoordinator.getSyncState(),"));
 
         // 待办行必须有可见编辑/删除按钮（文案资源化）。
         assertTrue("待办行必须绑定编辑按钮", homeSrc.contains("R.string.assistant_todo_edit"));

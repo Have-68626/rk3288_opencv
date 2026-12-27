@@ -406,20 +406,30 @@ public class AssistantLockActivity extends AppCompatActivity {
     /**
      * 接管或登记锁屏令牌引用计数：控制器主动拉起会先递增计数并下发令牌；开机直启等无令牌
      * 路径在此自行登记。若本次 Intent 携带了另一个活跃 token，只释放本实例此前持有的旧
-     * token，避免 t1 泄漏；无活跃 token 的重复 Intent 保持现有令牌不变。
+     * token，避免 t1 泄漏；无活跃 token 的重复 Intent 保持现有令牌不变。并发拉起（如无障碍
+     * 拉回覆盖了控制器 Intent）导致 extra 丢失时，优先认领控制器预登记的 pending 令牌，
+     * 避免旧令牌悬空泄漏。
      */
     private void adoptOrAcquireLockToken(Intent intent) {
         long extraToken = intent == null ? 0L
                 : intent.getLongExtra(AssistantLockController.EXTRA_LOCK_SCREEN_TOKEN, 0L);
         if (KioskLockController.isLockScreenTokenActive(extraToken)) {
+            KioskLockController.confirmLockScreenActive(extraToken);
             if (lockScreenToken != 0L && lockScreenToken != extraToken) {
                 KioskLockController.releaseLockScreenActive(lockScreenToken);
             }
             lockScreenToken = extraToken;
             return;
         }
+        long pending = KioskLockController.claimPendingLockScreenActive();
         if (lockScreenToken == 0L) {
-            lockScreenToken = KioskLockController.acquireLockScreenActive();
+            lockScreenToken = pending != 0L
+                    ? pending : KioskLockController.acquireLockScreenActive();
+        } else if (pending != 0L && pending != lockScreenToken) {
+            // M-1：已有旧实例持令牌时若控制器又预登记了新的 pending（快速回锁），
+            // 认领新 pending 并释放本实例旧令牌，避免旧 pending 无人接管成为孤儿。
+            KioskLockController.releaseLockScreenActive(lockScreenToken);
+            lockScreenToken = pending;
         }
     }
 

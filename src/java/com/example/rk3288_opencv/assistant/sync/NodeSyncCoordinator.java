@@ -68,6 +68,14 @@ public final class NodeSyncCoordinator {
         public final long laptopHeartbeatAgeMs;  // 无笔记本连接时为 -1
         public final int securityAlertCount;
 
+        /** 面向界面的可读状态标签：laptop / peer:<nodeId> / disconnected。 */
+        public String summary() {
+            if ("peer".equals(link) && peerNodeId != null && !peerNodeId.isEmpty()) {
+                return "peer:" + peerNodeId;
+            }
+            return (link == null || link.isEmpty()) ? "disconnected" : link;
+        }
+
         SyncState(String link, String peerNodeId, String anchorSource, long displayUtcMs,
                   long laptopHeartbeatAgeMs, int securityAlertCount) {
             this.link = link;

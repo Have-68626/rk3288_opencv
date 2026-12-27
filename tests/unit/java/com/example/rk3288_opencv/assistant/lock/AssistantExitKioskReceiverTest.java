@@ -180,6 +180,9 @@ public class AssistantExitKioskReceiverTest {
                 adopt.contains("EXTRA_LOCK_SCREEN_TOKEN"));
         assertTrue("无有效令牌时必须自行登记锁屏引用计数",
                 adopt.contains("KioskLockController.acquireLockScreenActive()"));
+        assertTrue("extra 丢失的并发拉起必须先认领控制器 pending 令牌避免旧令牌泄漏",
+                adopt.contains("KioskLockController.claimPendingLockScreenActive()")
+                        && adopt.contains("KioskLockController.confirmLockScreenActive(extraToken)"));
         assertTrue("新活跃令牌必须替换旧令牌并释放本实例旧令牌",
                 adopt.contains("KioskLockController.isLockScreenTokenActive(extraToken)")
                         && adopt.contains("KioskLockController.releaseLockScreenActive(lockScreenToken)"));
