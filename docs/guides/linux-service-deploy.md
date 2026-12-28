@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-09
+as_of=2026-12-28
 -->
 
 # Linux 服务部署（初版）
@@ -87,6 +87,41 @@ curl -s http://127.0.0.1:8080/api/v1/health
 - 冒烟：`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/health` 期望 `200`；`systemctl stop rk-wcfr` 应在 `TimeoutStopSec` 内退出（SIGTERM → 退出码 0）。
 - 日志：`journalctl -u rk-wcfr -f`；文件日志位置见配置 `log.logDir`。
 - 回滚：保留上一版二进制与 `webroot/`；配置与密钥**不要**跨机器复制（Linux 密钥按文件权限保护，复制后属主与权限必须重建）。
+
+## 绿色便携包（Linux 1A 极简构建）
+
+便携包仅在本机打包、不进 CI；工具与门禁说明见 [scripts/README](../../scripts/README.md)。
+
+- 构建前提：Ubuntu 24.04（GCC 13）、CMake >= 3.21、Ninja、OpenSSL 与 libcurl 开发包，并导出 `OPENCV_ROOT`（源码根）与 `OPENCV_CONTRIB_ROOT`。Linux `--build` 会自动把子进程 `PATH` 净化为 `/usr/bin:/bin:/usr/sbin:/sbin`，并附加 1A 极简 OpenCV 参数：`WITH_FFMPEG/GTK/QT/TBB/VTK/GSTREAMER=OFF`、`BUILD_JPEG/PNG/ZLIB/WEBP=ON`，同时关闭 TIFF/OpenJPEG/OpenEXR/libdc1394/libgphoto2，避免把宿主 FFmpeg/GTK/TBB/OpenJPEG 带入包内。
+- 打包命令（在 WSL 或 Linux 仓库根执行）：
+
+```bash
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export OPENCV_ROOT=/path/to/opencv-4.10.0
+export OPENCV_CONTRIB_ROOT=/path/to/opencv_contrib-4.10.0
+# 重新配置并构建后打包，或复用已有构建树
+python3 scripts/package_portable.py --platform linux --build
+python3 scripts/package_portable.py --platform linux --from-build-dir cache/builds/linux-gcc13
+# 一键入口（等价于 --build）
+bash scripts/package-portable-linux.sh
+```
+
+需要 ncnn 时设置有效的 `NCNN_DIR`（含 `ncnnConfig.cmake`）并追加 `--with-ncnn`；`--dry-run` 只打印命令与包名。产物默认写入 `cache/dist/vf-service-linux-x64-<ver>-<gitShort>.tar.gz` 与同名 `.sha256`。
+
+- 包内布局：`linux_local_service`、`lib/`（由打包器从构建树复制实际依赖的 `libopencv_*.so*` 及 SONAME 软链，并用纯 Python 原地把复制后共享库的 `DT_RUNPATH`/`DT_RPATH` 改写为 `$ORIGIN` 零填充；若 `BUILD_SHARED_LIBS=OFF` 则合法跳过并打印 `OpenCV=static (0 bundled libs)`）、`vf-launcher.sh`、`README-PORTABLE.txt`、`webroot/`、`assets/`、`config/`、`tools/`、models 目录的 `README.txt`（源 `scripts/portable/models_readme.txt`）。
+- 门禁：禁止模型权重；禁止 `data/`、`storage/`、`*.key`、`*.dpapi`、`config.json`、`*.yml`、`*.jsonl`、`*.csv`、`*.log`；`readelf -d` 校验 `$ORIGIN/lib` 且清空 `LD_LIBRARY_PATH` 的 `ldd` 仅允许 staging `lib/` 内 `libopencv_*` 与系统基础库白名单（含 `libssl.so.3`、`libcurl.so.4`），严禁 `not found`、构建树泄漏与 `libav*`/`libgtk*`/`libtbb*`/`libopenjp2*`；默认随机端口冒烟校验 `/api/v1/health`、`/` 与 `data/config/config.json` 相对路径，优雅停止后删除临时 `data/` 并复跑门禁 1 与门禁 2。
+- 解压与启动：
+
+```bash
+tar -xzf vf-service-linux-x64-<ver>-<gitShort>.tar.gz
+cd vf-service-linux-x64-<ver>-<gitShort>
+bash vf-launcher.sh portable --port 8080
+bash vf-launcher.sh health 8080
+```
+
+- 模型外部导入：包内不随包分发任何权重；按包内 models 目录的 `README.txt` 将自行取得并确认许可的模型放入解压目录的 `models/`（该目录位于 `data/` 之外）。
+- 目标机前提：Ubuntu 24.04+ 或同等基础库（glibc、libstdc++、libgcc_s、`libssl3`、`libcurl4` 及其系统传递依赖）；不需要目标机安装 FFmpeg/GTK/Qt/TBB/OpenJPEG，也不使用系统 OpenCV。当前便携流程尚未跨干净目标机实测。
+- 分发警示：仅分发 `.tar.gz` 压缩包或确认无运行态残留的目录；**切勿分发包含 `data/`、密钥（`config.key`）、日志、人脸底库或助手数据的目录**。
 
 ## 未覆盖
 

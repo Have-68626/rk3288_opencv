@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-07
+as_of=2026-12-28
 -->
 
 # 构建与测试
@@ -114,6 +114,38 @@ kill -TERM %1
 ```
 
 缺模型资产时健康接口返回 `degraded` 属预期；密钥文件在 Linux 上以 0600 权限保存（无 DPAPI 等价物），密文格式与 Windows 逐字节互通——跨平台一致性由 `tests/cpp/test_crypto_vectors.cpp` 的固定 nonce 向量回归保证，该用例随 `core_gtest_tests` 在 `linux` job 的 CTest 过滤内运行；Windows 旧版本写入的密文（AAD 未计入 tag）在读取时按空 AAD 回退解密，下次保存自动以新语义重写。
+
+## 绿色便携包本地打包
+
+便携包打包器 `scripts/package_portable.py` 仅本地运行、不进 CI，工具参数与门禁细节见 [scripts/README](../../scripts/README.md)。打包器会安装 `COMPONENT vf_portable`、覆盖模板并执行四道阻断门禁（模型权重、运行态/密钥/日志、Windows PE32+ 或 Linux `readelf`/`ldd` 依赖、随机端口冒烟与临时 `data/` 清理复查），产物写入 `cache/dist`：Windows 为 `.zip`、Linux 为 `.tar.gz`，均附带 `.sha256`。`--dry-run` 只打印命令与包名；`--with-ncnn` 要求有效 `NCNN_DIR` 且不触发 FetchContent。
+
+Windows（PowerShell，可复用已有构建树）：
+
+```powershell
+python scripts/package_portable.py --platform windows --from-build-dir cache/builds/windows-tests
+python scripts/package_portable.py --platform windows --build
+.\scripts\package-portable-win.bat
+```
+
+Linux（WSL；`--build` 会自动净化 `PATH=/usr/bin:/bin:/usr/sbin:/sbin` 并附加 1A 极简 OpenCV 参数）：
+
+```bash
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export OPENCV_ROOT=/path/to/opencv-4.10.0
+export OPENCV_CONTRIB_ROOT=/path/to/opencv_contrib-4.10.0
+python3 scripts/package_portable.py --platform linux --from-build-dir cache/builds/linux-gcc13
+python3 scripts/package_portable.py --platform linux --build
+bash scripts/package-portable-linux.sh
+```
+
+解压后使用包内唯一入口启动并体检（Linux 用 `vf-launcher.sh`，Windows 用 `vf-launcher.bat`）：
+
+```bash
+./vf-launcher.sh portable --port 8080
+./vf-launcher.sh health 8080
+```
+
+便携模式数据只写入包内 `data/`；模型权重不随包分发，须按包内 models 目录的 `README.txt` 手工放入解压目录的 `models/`。仅分发压缩包或确认无运行态残留的目录，切勿分发包含 `data/`、密钥或日志的目录。当前便携流程尚未跨干净目标机实测。
 
 ## Android
 

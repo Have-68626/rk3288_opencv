@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-07
+as_of=2026-12-28
 -->
 
 ﻿# 部署与回滚指南（Windows 本地服务 + 浏览器 SPA）
@@ -125,4 +125,44 @@ as_of=2026-12-07
 ## 回滚策略
 旧版 Win32 UI（`win_camera_face_recognition`）已随 Task 4a-2 下线，不再提供构建或回滚入口。
 如需回退，只能回退到包含该 target 的历史提交；当前主线不保留任何旧 UI 开关。
+
+## 绿色便携包（本地打包与分发）
+
+便携包仅在本机打包，不进 CI；工具与门禁细节见 [scripts/README](../../../scripts/README.md)。
+
+### 打包
+
+```powershell
+# 重新配置并构建（使用 CMakePresets.json 的 windows 预设）
+python scripts/package_portable.py --platform windows --build
+
+# 复用已有构建树（例如 cache\builds\windows-tests，含 Release 产物）
+python scripts/package_portable.py --platform windows --from-build-dir cache\builds\windows-tests
+
+# 或使用一键入口（等价于 --build）
+scripts\package-portable-win.bat
+```
+
+产物默认写入 `cache/dist`（`--out-dir` 可覆盖）：`vf-service-win-x64-<ver>-<gitShort>.zip` 与同名 `.sha256`（可用 `certutil -hashfile` 或 `sha256sum` 核对）。需要 ncnn 时设置有效的 `NCNN_DIR`（含 `ncnnConfig.cmake` 与静态 CRT `/MT` 的 `ncnn.lib`，不得混链 MSVCRT `/MD`）并追加 `--with-ncnn`；`--dry-run` 只打印命令与包名。
+
+打包器会安装 `COMPONENT vf_portable`，覆盖包内 `vf-launcher.bat`、`README-PORTABLE.txt` 与 models 目录的 `README.txt`（源 `scripts/portable/models_readme.txt`），并依次执行四道阻断门禁：禁止模型权重、禁止 `data/`/密钥/日志、PE32+ 导入依赖检查（`win_local_service.exe`、`vf_service_guard.exe` 与全部 `.dll`）、默认随机端口冒烟（`/api/v1/health` 与 `/` 返回 200、便携配置为相对路径、guard 仅写 staging `data/guard/` 且不污染宿主 `%LOCALAPPDATA%`）。冒烟结束会删除临时 `data/` 并复跑门禁 1 与门禁 2；任一步失败都会清理 staging 与半成品归档。
+
+### 解压与启动
+
+解压后从包目录运行：
+
+```bat
+vf-launcher.bat portable --port 8080
+vf-launcher.bat health 8080
+```
+
+`portable` 模式把配置、密钥、加密人脸库、识别日志与助手数据全部写入包内 `data\`；`system` 使用 `%APPDATA%\vf_service\`（检测到旧 `%APPDATA%\rk_wcfr\` 配置时兼容沿用，不自动迁移）。桌面助手与 LAN 模式用法见包内 `README-PORTABLE.txt`。
+
+### 模型外部导入位置
+
+包内不随包分发任何模型权重。按 `models\README.txt` 将自行取得并确认许可的模型手工放入解压目录的 `models\`（例如 `arcface_w600k_r50.onnx`、`opencv_face_detector_uint8.pb`、`opencv_face_detector.pbtxt`）；`models\` 位于 `data\` 之外，清理 `data\` 不影响模型。
+
+### 分发警示
+
+仅分发 `.zip` 压缩包或确认无运行态残留的解压目录；**切勿分发包含 `data\`、密钥（`.key`/`.dpapi`）、日志、人脸底库或助手数据的目录**。便携模式密钥由 DPAPI 绑定当前机器与登录用户，跨机复制既无法解密也可能泄露个人数据。
 
