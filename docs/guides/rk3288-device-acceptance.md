@@ -80,8 +80,8 @@ as_of=2026-12-28
 
 - **步骤**：稳定运行 ≥ 60s（满档），读取应用进程内存峰值（`dumpsys meminfo <pkg>` 的 PSS，或 logcat 的 `MEM:` 字段）。
 - **判据**：**应用常态运行内存峰值 ≤ 512MB**（给系统与相机栈留余量）。
-- **⚠️ 无自动断言**：本项**当前没有任何自动断言**——`≤ 512MB` 仅在 `docs/RK3288_CONSTRAINTS.md` §1.2 作为建议值存在，**无对应验收脚本或 CI 检查在跑**；引用与留档时**不得假定它「已被验证」**，必须人工测量并记录原始值。
-- **出处**：`docs/RK3288_CONSTRAINTS.md` §1.2。
+- **⚠️ 无自动断言**：本项**当前没有任何自动断言**——`≤ 512MB` 仅在 `docs/rk3288-constraints.md` §1.2 作为建议值存在，**无对应验收脚本或 CI 检查在跑**；引用与留档时**不得假定它「已被验证」**，必须人工测量并记录原始值。
+- **出处**：`docs/rk3288-constraints.md` §1.2。
 
 ### A7. 前后台切换稳定性（50 次切换）
 
@@ -90,7 +90,7 @@ as_of=2026-12-28
 - **证据**：脚本输出 + logcat 关键词统计（`cameraserver` / `CameraService` / `restarting`）；应用须输出 `BENCH_CAMERA CAMERA_SERVICE_RESTART=<n>`。
 - **出处**：`docs/research/appendix-c.md` §5.6.2。
 
-> A5 / A6 / A7 的判据值集中口径与出处另见 [RK3288_OPTIMIZATION.md](../RK3288_OPTIMIZATION.md) §5「判据阈值表（唯一事实源）」；本清单保留可执行的步骤与数字。
+> A5 / A6 / A7 的判据值集中口径与出处另见 [rk3288-optimization.md](../rk3288-optimization.md) §5「判据阈值表（唯一事实源）」；本清单保留可执行的步骤与数字。
 
 ## 2. 检测与跟踪正确性
 
@@ -183,7 +183,7 @@ as_of=2026-12-28
 - A5 TTFF 采集：`scripts/bench_camera_adb.ps1` / `scripts/bench_camera_adb.sh`。
 - A7 前后台切换：`scripts/stability_switch_50_adb.ps1`。
 
-A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZATION.md](../RK3288_OPTIMIZATION.md) §5。
+A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [rk3288-optimization.md](../rk3288-optimization.md) §5。
 
 ## 7. 个人桌面助手终端 Phase 1 真机人工验收（分阶段实测，整体未全部通过）
 

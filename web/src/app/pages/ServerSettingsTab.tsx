@@ -52,7 +52,7 @@ import { ServiceNetworkSection } from './settings/ServiceNetworkSection'
 // camera 段的读方还有 HomePage（web/src/app/pages/HomePage.tsx）：它在摘要里只读展示
 //   width / height / fps，不写。
 //
-// 后端本来就把**每一段**都列为 settings 的对外字段（docs/windows-web-spa/openapi.yaml 与
+// 后端本来就把**每一段**都列为 settings 的对外字段（docs/api/openapi.yaml 与
 //   config.schema.json，以及与之一一对应的 src/service/src/JsonSchemaValidator.cpp 的
 //   buildSettingsDocSchema）。本表单只是前端**便利层**：PUT /api/v1/settings 从不因
 //   「某段没在本表单建模」而拒绝任何一段。
@@ -66,8 +66,8 @@ import { ServiceNetworkSection } from './settings/ServiceNetworkSection'
 //   对应控件一同改：
 //   ① **事实源** —— src/service/src/JsonSchemaValidator.cpp 的 buildSettingsDocSchema（PUT 时真正判 400 的
 //      运行时 schema；见 WinJsonConfig.cpp 的 updateFromJsonBody 里那句 JsonSchemaValidator::validate）；
-//   ② docs/windows-web-spa/config.schema.json；
-//   ③ docs/windows-web-spa/openapi.yaml（如 CameraSettings 的 width/height/fps）。
+//   ② docs/api/config.schema.json；
+//   ③ docs/api/openapi.yaml（如 CameraSettings 的 width/height/fps）。
 //   ✅ ①–③ **三者之间已有机械对拍**：tests/scripts/config-contract.test.js 的
 //   「值域：config.schema.json ↔ openapi.yaml ↔ JsonSchemaValidator 运行时 schema 逐键对拍
 //   minimum/maximum」用例把三处的带界键逐键比对（CI 的 repo-hygiene job 会跑它），任一处改 min/max、

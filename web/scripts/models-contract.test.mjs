@@ -8,7 +8,7 @@ describe('模型状态跨边界契约', () => {
     const type = read('../src/app/api/types.ts').match(/export interface ActiveModelInfo \{([\s\S]*?)\n\}/)[1]
     const typeLine = type.match(/status:([^\n]+)/)[1]
     const typeStates = [...typeLine.matchAll(/'([^']+)'/g)].map(m => m[1]).sort()
-    const endpoint = read('../../docs/windows-web-spa/openapi.yaml')
+    const endpoint = read('../../docs/api/openapi.yaml')
       .split('  /api/v1/models:\n')[1].split('  /api/v1/models/reload:')[0]
     const docStates = [...endpoint.match(/`status`（([^）]+)）/)[1].matchAll(/`([^`]+)`/g)].map(m => m[1]).sort()
     expect(typeStates).toEqual(['disabled', 'failed', 'loaded', 'missing'])

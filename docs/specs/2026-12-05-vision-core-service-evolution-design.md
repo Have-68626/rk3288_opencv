@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-05
+as_of=2026-12-28
 -->
 
 # 视觉识别核心与本地服务系统演进设计（去硬件绑定 · 组件解耦 · 性能与泛用拓展）
@@ -119,7 +119,7 @@ as_of=2026-12-05
 2. **本地配置与人脸库目录向后兼容（只读回退，绝不自动迁移）**：
    - 新默认路径：Windows `%APPDATA%/vf_service/config.json`，Linux `$XDG_CONFIG_HOME/vf_service/config.json`（回退 `~/.config/vf_service/config.json`）。
    - 解析顺序：若环境变量显式指定配置路径（主 `VF_SERVICE_CONFIG`，回退 `RK_WCFR_CONFIG`）则直接使用；否则优先检查新目录 `vf_service/config.json`；若不存在而旧目录 `rk_wcfr/config.json` 存在，**继续在旧目录原地读写**并输出一次 INFO 日志提示，**严禁在未获用户显式指令时自动搬迁/删除旧目录及 `.key` 与人脸模板数据库**。
-   - OpenAPI 标题与服务自述同步改为通用本地视觉服务描述，不再出现 `Windows Camera Face Recognition` 误导字样；路由路径（`/api/v1/*`、`/api/faces`）与 `docs/windows-web-spa/config.schema.json` 既有字段 100% 保持兼容。
+   - OpenAPI 标题与服务自述同步改为通用本地视觉服务描述，不再出现 `Windows Camera Face Recognition` 误导字样；路由路径（`/api/v1/*`、`/api/faces`）与 `docs/api/config.schema.json` 既有字段 100% 保持兼容。
 3. **环境变量与加速契约双向接受**：
    - 环境变量读取封装统一 helper（先读 `VF_*`，未设置时回退读 `RK_*` 并记一次去重警告）：覆盖 `VF_USE_OPENCL`/`RK_USE_OPENCL`、`VF_USE_LIBYUV`/`RK_USE_LIBYUV`、`VF_USE_MPP`/`RK_USE_MPP`、`VF_USE_QUALCOMM`/`RK_USE_QUALCOMM`，以及服务配置环境变量 `VF_SERVICE_CONFIG`/`HTTP_PORT`/`HTTP_AUTH_TOKEN`/`POST_URL` 对原 `RK_WCFR_*` 的回退支持。
    - `AccelerationContract.h` 的 `normalizeContractKey()` 同时接受 `vf_use_*` 与 `rk_use_*`，并归一化为标准契约键（`opencl` / `libyuv` / `mpp` / `qualcomm`），保证 `ACCEL_SELF_CHECK` 日志格式与现有测试向后兼容。

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-27
+as_of=2026-12-28
 -->
 
 # 机器视觉引擎
@@ -10,7 +10,7 @@ as_of=2026-12-27
 
 ## 项目简介
 
-项目起步于 RK3288（Cortex-A17 / ARMv7、2GB 内存、无 NPU）这类低算力 Android 设备，纯 CPU 推理就能完成人脸检测与识别。**后续开发不再绑定单一硬件**：推理后端、相机输入与加速能力通过平台抽象（`InferenceBackendRegistry`、`IFrameSource`、`ICameraEnumerator` 等）接入，硬件相关的限制收敛在各自的平台约束文档中（例如 [RK3288 约束](docs/RK3288_CONSTRAINTS.md) 只描述 RK3288）。主机侧提供同一套源码的 Windows/Linux 本地服务与 Web 管理端，形成「现场端 + 主控端 + 管理界面」的完整方案。
+项目起步于 RK3288（Cortex-A17 / ARMv7、2GB 内存、无 NPU）这类低算力 Android 设备，纯 CPU 推理就能完成人脸检测与识别。**后续开发不再绑定单一硬件**：推理后端、相机输入与加速能力通过平台抽象（`InferenceBackendRegistry`、`IFrameSource`、`ICameraEnumerator` 等）接入，硬件相关的限制收敛在各自的平台约束文档中（例如 [RK3288 约束](docs/rk3288-constraints.md) 只描述 RK3288）。主机侧提供同一套源码的 Windows/Linux 本地服务与 Web 管理端，形成「现场端 + 主控端 + 管理界面」的完整方案。
 
 ### 它能做什么
 
@@ -164,7 +164,7 @@ rk3288_opencv/
 | 了解各端能力与边界 | [能力矩阵](docs/capability-matrix.md)、[架构说明](docs/architecture/ARCHITECTURE.md) |
 | 准备与导入模型 | [模型存储与消费者](docs/guides/model-storage-and-consumers.md)、[INT8 量化](docs/guides/int8-quantization.md) |
 | 部署本地服务 | [Windows 配置](docs/guides/windows-service/config.md)、[部署与回滚](docs/guides/windows-service/deploy_and_rollback.md)、[Linux 部署](docs/guides/linux-service-deploy.md) |
-| 真机验收与 RK3288 约束 | [设备验收](docs/guides/rk3288-device-acceptance.md)、[RK3288 约束](docs/RK3288_CONSTRAINTS.md) |
+| 真机验收与 RK3288 约束 | [设备验收](docs/guides/rk3288-device-acceptance.md)、[RK3288 约束](docs/rk3288-constraints.md) |
 | 全部文档 | [文档索引](docs/index.md) |
 | 参与开发 / AI 协作 | [AGENTS.md](AGENTS.md)、[Claude Code 入口](CLAUDE.md) |
 

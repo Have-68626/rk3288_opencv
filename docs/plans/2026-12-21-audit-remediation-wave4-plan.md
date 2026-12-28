@@ -1,20 +1,20 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-21
+as_of=2026-12-28
 -->
 
 # 全链路审计修复 Wave 4 实施计划：既有缺口接线、真机验收与文档收口（面向弱执行模型 SOP 版）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**；开工前须先完整阅读 [项目 AI 助手协作指南](../../AGENTS.md)、[全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md) §5.4 与本卡 Allowlist 全部已存在文件。
 >
-> **Goal:** 在 Wave 1–3 基线上闭环个人桌面助手剩余既有缺口（2A 人脸解锁事件桥、锁前 15s 在座复核、双机 P2P `NodeSyncCoordinator` 启动与导入接线），在 RK3288 双机可用时执行完整真机验收（无设备则诚实记录阻塞），并一次性收口全部文档事实偏差、台账、OpenAPI 响应与生成物行尾空白，完成后交接给 [绿色便携包计划](2026-12-06-portable-bundle-plan.md) 与 [文档治理阶段二（Wave G4）](2026-12-06-docs-governance-consolidation-plan.md)。
+> **Goal:** 在 Wave 1–3 基线上闭环个人桌面助手剩余既有缺口（2A 人脸解锁事件桥、锁前 15s 在座复核、双机 P2P `NodeSyncCoordinator` 启动与导入接线），在 RK3288 双机可用时执行完整真机验收（无设备则诚实记录阻塞），并一次性收口全部文档事实偏差、台账、OpenAPI 响应与生成物行尾空白，完成后交接给 [绿色便携包计划](2026-12-06-portable-bundle-plan.md) 与 [文档治理阶段二（Wave G4）](archive/2026-12-06-docs-governance-consolidation-plan.md)。
 >
 > **Architecture:** 严格**不修改 `src/cpp/`**，在 Android 助手包内新增轻薄事件桥与节点导入管理器，复用 Wave 1 的 `AssistantLockController`、`FaceUnlockGate`、`NodeSyncCoordinator` 与 Wave 3 重做后的双态 UI；文档收口与 OpenAPI 同步沿用仓库既有门禁验证。
 >
 > **Tech Stack:** Java 11（Gradle Wrapper 9.0 `--no-daemon`，CI Java 21，JUnit 4.13.2）、Python 3 标准库（显式 UTF-8）、ADB（仅真机可用时）、OpenAPI/Node 文档门禁。
 >
-> **Spec:** [全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md)（前置：[Wave 3 Web 与 Android UI 重做](2026-12-21-audit-remediation-wave3-plan.md)；后续：[绿色便携包计划](2026-12-06-portable-bundle-plan.md) → [文档治理阶段二](2026-12-06-docs-governance-consolidation-plan.md)）。
+> **Spec:** [全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md)（前置：[Wave 3 Web 与 Android UI 重做](2026-12-21-audit-remediation-wave3-plan.md)；后续：[绿色便携包计划](2026-12-06-portable-bundle-plan.md) → [文档治理阶段二](archive/2026-12-06-docs-governance-consolidation-plan.md)）。
 
 ---
 
@@ -190,7 +190,7 @@ flowchart TD
 **Covers:** `D-01`、`D-02b`、`D-03`、`D-04`（复核）、`R-17`/`D-05`（设计 §8.1）、`R-18`、`W-08`、`W-09`、`W-10`（生成物行尾空白）
 
 **Files (Allowlist):**
-- Modify: `docs/guides/rk3288-device-acceptance.md`、`docs/specs/2026-12-06-assistant-terminal-phase1-design.md`、`docs/specs/2026-12-06-docs-governance-consolidation-design.md`（仅复核，已修正则无需改动）、`docs/capability-matrix.md`、`CREDITS.md`、`docs/windows-web-spa/openapi.yaml`、`web/src/App.tsx`（仅 L12 注释 `600KB` → `700KB`）、`docs/index.md`、`src/service/app/webroot/`（清理 `table-*.js` 等生成物行尾空白）
+- Modify: `docs/guides/rk3288-device-acceptance.md`、`docs/specs/2026-12-06-assistant-terminal-phase1-design.md`、`docs/specs/2026-12-06-docs-governance-consolidation-design.md`（仅复核，已修正则无需改动）、`docs/capability-matrix.md`、`CREDITS.md`、`docs/api/openapi.yaml`、`web/src/App.tsx`（仅 L12 注释 `600KB` → `700KB`）、`docs/index.md`、`src/service/app/webroot/`（清理 `table-*.js` 等生成物行尾空白）
 
 **Interfaces:**
 - Consumes: Wave 1 `Task W1-4` 的 `assistant_adb_ops.py` Manifest 交叉测试结果、Wave 2 `Task W2-3` 的 OpenAPI 端点更新
@@ -199,7 +199,7 @@ flowchart TD
 - [x] **Step 1: 逐项修正文档事实与 OpenAPI**
   - `docs/guides/rk3288-device-acceptance.md`：修正 §7 前导“未执行实机”与 §7.1–7.3 记录矛盾，统一真实 CLI 子命令名与 `provision` 无障碍证据（`D-01`、`D-02b`）；
   - `docs/specs/2026-12-06-assistant-terminal-phase1-design.md`：§4.3 明确标注未实现项（节假日表导入、天气城市配置、PIN 吊销、待办备注编辑）为延期（`D-03`）；§8.1 对齐真实 DPAPI/0600 实现口径（`R-17`/`D-05`）；
-  - `docs/capability-matrix.md` 补列既有 `PersonsPage`；`CREDITS.md` 登记 `tyme4j`（MIT 许可与来源）；`docs/windows-web-spa/openapi.yaml` 补全助手新端点的 `requestBody` 与错误码响应并校准 E2E 措辞（`R-18`、`W-09`）；
+  - `docs/capability-matrix.md` 补列既有 `PersonsPage`；`CREDITS.md` 登记 `tyme4j`（MIT 许可与来源）；`docs/api/openapi.yaml` 补全助手新端点的 `requestBody` 与错误码响应并校准 E2E 措辞（`R-18`、`W-09`）；
   - `web/src/App.tsx` L12 注释 `600KB` 改为 `700KB`（`W-08`）；清理 `src/service/app/webroot/` 生成物行尾空白（`W-10`）；复核 `docs/specs/2026-12-06-docs-governance-consolidation-design.md` 头部状态（`D-04`）。
 - [x] **Step 2: 跑全套文档与契约门禁（PASS）**
   - Run: `node --test tests/scripts/openapi-mirror.test.js tests/scripts/config-contract.test.js tests/scripts/docs-sync-audit*.test.js tests/scripts/security-policy-audit.test.js`
@@ -215,7 +215,7 @@ flowchart TD
 - [x] `Task W4-1`–`W4-3` 与 `W4-5` 全部完成，零触碰 `src/cpp/` 与 `CLAUDE.md`；
 - [x] `Task W4-4` 已按真实设备状态记录实测证据或诚实标注 `BLOCKED`；
 - [x] 全量跨端回归（Windows/Linux/Gradle/Web/Scripts/RAII/LayerDeps/OpenAPI/`docs-sync-audit`）按实测如实汇总；
-- [ ] 完成后依次启动 [绿色便携包计划](2026-12-06-portable-bundle-plan.md) → [文档治理阶段二（Wave G4）](2026-12-06-docs-governance-consolidation-plan.md)。
+- [ ] 完成后依次启动 [绿色便携包计划](2026-12-06-portable-bundle-plan.md) → [文档治理阶段二（Wave G4）](archive/2026-12-06-docs-governance-consolidation-plan.md)。
 
 > **2026-12-27 Wave 4 验收实测记录**：
 > - 范围核对：`aeebca8..5a58dc8` 的 8 个提交零触碰 `src/cpp/` 与 `CLAUDE.md`；W4-1–W4-3、W4-5 计划 Step 已全部勾选；W4-4 真机证据见 `docs/guides/rk3288-device-acceptance.md` §7.4–§7.5（验收时两台 RK3288 当前离线，未重复连接设备，沿用 2026-12-27 已记录的双机实测结果与未测边界）。

@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-21
+as_of=2026-12-28
 -->
 
 # 全链路审计修复 Wave 2 实施计划：Windows 守护进程与 Web 服务管理（面向弱执行模型 SOP 版）
@@ -135,7 +135,7 @@ flowchart TD
 
 **Files (Allowlist):**
 - Create: 在 `src/service/include/vf_service/` 下新建 `ServiceGuardClient.h`、`ServiceManageHandlers.h`，在 `src/service/src/` 下新建 `ServiceGuardClient.cpp`、`ServiceManageHandlers.cpp`
-- Modify: `src/service/include/vf_service/EndpointRegistry.h`、`src/service/include/vf_service/HttpFacesServer.h`、`src/service/src/HttpFacesServer.cpp`、`src/service/app/win_local_service_main.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`、`docs/windows-web-spa/openapi.yaml`、`docs/windows-web-spa/feature_parity.md`、`tests/win/test_http_faces_server.cpp`、`tests/scripts/linux_service_smoke.py`
+- Modify: `src/service/include/vf_service/EndpointRegistry.h`、`src/service/include/vf_service/HttpFacesServer.h`、`src/service/src/HttpFacesServer.cpp`、`src/service/app/win_local_service_main.cpp`、`cmake/windows.cmake`、`cmake/linux.cmake`、`docs/api/openapi.yaml`、`docs/designs/web-spa-feature-parity.md`、`tests/win/test_http_faces_server.cpp`、`tests/scripts/linux_service_smoke.py`
 
 **Interfaces:**
 - Consumes: `EndpointRegistry`、`Task W2-2` 守护控制 HTTP 契约
@@ -155,7 +155,7 @@ flowchart TD
   - Run（WSL 净化 PATH / Windows VS2022）：观察新用例 FAIL（404）。
 - [x] **Step 3: 实现 `ServiceGuardClient`、`ServiceManageHandlers` 并双端接线 + 同步 OpenAPI（GREEN）**
   - 两个新 `.cpp` 同步加入 `cmake/windows.cmake` 与 `cmake/linux.cmake`（Linux 侧 `ServiceGuardClient` 仅提供空桩/不可用返回，不链接 Win32 API）；
-  - 更新 `docs/windows-web-spa/openapi.yaml` 登记 4 个端点与 `503 service_guard_unavailable` 响应，更新 `docs/windows-web-spa/feature_parity.md` 服务启停行。
+  - 更新 `docs/api/openapi.yaml` 登记 4 个端点与 `503 service_guard_unavailable` 响应，更新 `docs/designs/web-spa-feature-parity.md` 服务启停行。
 - [x] **Step 4: 验证全绿与提交草案（PASS）**
   - Run（Windows VS2022 Release）：`cmake --build --preset windows --config Release --target win_local_service vf_service_guard win_unit_tests && ctest --preset windows -C Release -R "win_unit_tests" --output-on-failure`
   - Run（WSL，净化 PATH）：`export PATH=/usr/bin:/bin:/usr/sbin:/sbin && cmake --preset linux && cmake --build --preset linux -j "$(nproc)" --target linux_local_service && ctest --preset linux -R "linux_service_smoke" --output-on-failure`

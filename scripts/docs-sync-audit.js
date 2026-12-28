@@ -157,7 +157,7 @@ async function main() {
   const rootFiles = [
     path.join(repoRoot, "README.md"),
     path.join(repoRoot, "DEVELOP.md"),
-    path.join(repoRoot, "docs", "RK3288_CONSTRAINTS.md"),
+    path.join(repoRoot, "docs", "rk3288-constraints.md"),
   ];
   const files = allFiles.length > 0 ? allFiles : rootFiles;
 
@@ -299,7 +299,7 @@ async function main() {
 
   for (const m of r1.missing) report.defects.push({ type: "content", severity: "high", file: "README.md", message: `README 缺少章节：${m}` });
   for (const m of r2.missing) report.defects.push({ type: "content", severity: "medium", file: "DEVELOP.md", message: `DEVELOP 缺少内容段：${m}` });
-  for (const m of r3.missing) report.defects.push({ type: "content", severity: "high", file: "docs/RK3288_CONSTRAINTS.md", message: `约束文档缺少内容：${m}` });
+  for (const m of r3.missing) report.defects.push({ type: "content", severity: "high", file: "docs/rk3288-constraints.md", message: `约束文档缺少内容：${m}` });
 
   const readmeHasArm64 = /Platform-[^\n]*ARMv8|同时兼容[^\n]*ARMv8|兼容[^\n]*arm64-v8a/i.test(readme);
   const constraintsArmv7Only = /只支持\s*`armeabi-v7a`/i.test(constraints);
@@ -308,7 +308,7 @@ async function main() {
       type: "consistency",
       severity: "high",
       file: "README.md",
-      message: "README 声称支持 arm64/ARMv8，但 RK3288_CONSTRAINTS 约束为仅 armeabi-v7a（需要统一口径）",
+      message: "README 声称支持 arm64/ARMv8，但 rk3288-constraints.md 约束为仅 armeabi-v7a（需要统一口径）",
     });
   }
 
@@ -402,8 +402,8 @@ async function main() {
             report.defects.push({
               type: "bsp",
               severity: "high",
-              file: "docs/RK3288_CONSTRAINTS.md",
-              message: "RK3288_CONSTRAINTS.md 未列出任何 CONFIG_ 项，无法按要求与 defconfig 执行逐条 diff",
+              file: "docs/rk3288-constraints.md",
+              message: "rk3288-constraints.md 未列出任何 CONFIG_ 项，无法按要求与 defconfig 执行逐条 diff",
             });
           } else if (b.size === 0) {
             report.defects.push({ type: "bsp", severity: "high", file: defconfigPath, message: "defconfig 未解析到任何 CONFIG_ 项" });
@@ -417,7 +417,7 @@ async function main() {
               report.defects.push({
                 type: "bsp",
                 severity: "high",
-                file: "docs/RK3288_CONSTRAINTS.md",
+                file: "docs/rk3288-constraints.md",
                 message: `内核配置不同步：约束文档与 defconfig 差异 ${(diffPct * 100).toFixed(2)}%（阈值 3%）`,
               });
             }
@@ -432,7 +432,7 @@ async function main() {
     report.defects.push({
       type: "bsp",
       severity: "high",
-      file: "docs/RK3288_CONSTRAINTS.md",
+      file: "docs/rk3288-constraints.md",
       message: `缺少 BSP Release Note 文件，无法核对“内核配置/驱动补丁/已知缺陷”一致性：${toPosix(args.bspReleaseNotes)}`,
     });
   } else {
@@ -451,8 +451,8 @@ async function main() {
       report.defects.push({
         type: "bsp",
         severity: "high",
-        file: "docs/RK3288_CONSTRAINTS.md",
-        message: `RK3288_CONSTRAINTS.md 未声明当前同步的 BSP Release Note 版本/来源（建议增加 “BSP Release Note: ...” 且记录 sha256=${bspHash.slice(0, 12)}）`,
+        file: "docs/rk3288-constraints.md",
+        message: `rk3288-constraints.md 未声明当前同步的 BSP Release Note 版本/来源（建议增加 “BSP Release Note: ...” 且记录 sha256=${bspHash.slice(0, 12)}）`,
       });
     }
   }
@@ -489,7 +489,7 @@ async function main() {
           report.defects.push({
             type: "bsp",
             severity: "high",
-            file: "docs/RK3288_CONSTRAINTS.md",
+            file: "docs/rk3288-constraints.md",
             message: "缺少 DOCSYNC_KERNEL_CONFIG_POLICY 机器可读清单，无法执行 MUST/OPTIONAL/FORBIDDEN 量化检查",
           });
         } else {

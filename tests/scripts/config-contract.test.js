@@ -15,8 +15,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const SCHEMA_PATH = path.join(REPO_ROOT, "docs", "windows-web-spa", "config.schema.json");
-const OPENAPI_PATH = path.join(REPO_ROOT, "docs", "windows-web-spa", "openapi.yaml");
+const SCHEMA_PATH = path.join(REPO_ROOT, "docs", "api", "config.schema.json");
+const OPENAPI_PATH = path.join(REPO_ROOT, "docs", "api", "openapi.yaml");
 const TYPES_PATH = path.join(REPO_ROOT, "web", "src", "app", "api", "types.ts");
 // FACE-ARCWIN-004：recognition 段的两处 C++ 字段集拷贝（此前无机械看护）。
 const WIN_JSON_CONFIG_PATH = path.join(REPO_ROOT, "src", "service", "src", "WinJsonConfig.cpp");
@@ -262,8 +262,8 @@ test("types.ts ServerSettingsDoc ↔ config.schema.json 字段集", () => {
 //   ① src/service/src/WinJsonConfig.cpp  序列化处（r.o["..."] = ...）
 //   ① src/service/src/WinJsonConfig.cpp  解析处（getString/getNumber(*r, "...")）
 //   ② src/service/src/JsonSchemaValidator.cpp  buildSettingsDocSchema()（rp.o["..."]）
-//   ③ docs/windows-web-spa/config.schema.json
-//   ④ docs/windows-web-spa/openapi.yaml  RecognitionSettings
+//   ③ docs/api/config.schema.json
+//   ④ docs/api/openapi.yaml  RecognitionSettings
 //   ⑤ web/src/app/api/types.ts  ServerSettingsDoc.recognition
 //
 // 设计要点（见任务 FACE-ARCWIN-004）：
@@ -381,8 +381,8 @@ test("recognition 段字段集：WinJsonConfig 序列化/解析 ↔ 运行时 sc
 // 需要一致的 required 三处拷贝：
 //   ① src/service/src/JsonSchemaValidator.cpp  buildSettingsDocSchema()（**运行时**；形如
 //      req.a.push_back(JsonValue::makeString("k"))，是字面量，可静态可靠抽取）
-//   ② docs/windows-web-spa/config.schema.json  recognition.required
-//   ③ docs/windows-web-spa/openapi.yaml  RecognitionSettings.required
+//   ② docs/api/config.schema.json  recognition.required
+//   ③ docs/api/openapi.yaml  RecognitionSettings.required
 const RECOGNITION_OPTIONAL_KEYS = ["arcFaceInputName", "arcFaceOutputName"];
 
 test("recognition 段 required 集：JsonSchemaValidator 运行时 ↔ schema.json ↔ openapi", () => {
@@ -1109,7 +1109,7 @@ test("值域：poster.postUrl 加密分支的 v 三处对拍（[1, 1]）；alg �
 //
 // 四端：① JsonSchemaValidator.cpp buildSettingsDocSchema() 运行时 schema
 //       ② config.schema.json（权威）
-//       ③ docs/windows-web-spa/openapi.yaml 各 *Settings 组件
+//       ③ docs/api/openapi.yaml 各 *Settings 组件
 //       ④ web/src/app/api/types.ts ServerSettingsDoc
 //
 // 提取手法（与既有 extractRuntimeBounds 同源）：先按 4 空格注释标记 `    // <section>` 切段，

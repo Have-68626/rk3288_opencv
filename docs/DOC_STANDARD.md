@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-12-08
+as_of=2026-12-28
 -->
 
 # 文档规范
@@ -101,7 +101,7 @@ as_of=2026-09-15
 | `docs/research/` | 调研与分析附录 |
 | `docs/security/` | 安全模型、加密、供应链 |
 | `docs/bsp/` | 板级支持包相关 |
-| `docs/windows-web-spa/` | Windows 服务 + Web SPA 子系统的设计与接口产物 |
+| `docs/api/` | 机器可读契约（仅 `.yaml`/`.json`，如 OpenAPI 规范与 Windows 配置 JSON Schema）；不受 `.md` 元数据与索引规则约束 |
 
 **命名**：除 `docs/plans/`、`docs/specs/`、`docs/audits/` 用 `YYYY-MM-DD-slug.md`（时点性文档，日期前缀让排序即时间线）外，其余用 kebab-case，不加日期前缀。
 
@@ -171,7 +171,7 @@ as_of=2026-09-15
 | `doc-meta` | 每份文档的 `DOCSYNC_DOC` 块存在且取值合法 |
 | `doc-index` | 每份文档已登记进 `docs/index.md` |
 | `xref` | `.md` 交叉引用的目标与锚点存在 |
-| `content` | `README.md` / `DEVELOP.md` / `docs/RK3288_CONSTRAINTS.md` 的必需章节齐全 |
+| `content` | `README.md` / `DEVELOP.md` / `docs/rk3288-constraints.md` 的必需章节齐全 |
 | `consistency` | 特定口径不冲突 |
 | `bsp` | 内核配置与策略一致性 |
 

@@ -46,7 +46,7 @@ interface AppStore {
   // ★ 2026-09-28 新增（外部审查 [P2]「Web 后端断线后仍可能显示『已连接』」+ 独立复核）：
   //   顶栏徽标原先**只**由 `serverSettings.status` 驱动，而该状态只在「挂载时一次 + 用户手动刷新」
   //   时更新；`GET /api/v1/health` 的 15s 周期检查结果只活在 `DegradedBanner` 的**局部** state 里
-  //   ⇒ 后端断线后徽标会**无限期**保持「已连接」（而 `docs/windows-web-spa/feature_parity.md`
+  //   ⇒ 后端断线后徽标会**无限期**保持「已连接」（而 `docs/designs/web-spa-feature-parity.md`
   //   明写顶栏状态区就是健康检查的入口 ⇒ 这是**承诺与实现的错配**，不只是口味问题）。
   //   这里让横幅把「最近一次健康检查的判定」回报进来，顶栏据此降级。
   //   取值：`undefined` = 尚无判定（**不干涉**既有行为）；`true` = 最近一次健康检查成功；

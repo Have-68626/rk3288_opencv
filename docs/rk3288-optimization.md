@@ -1,14 +1,14 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-07
+as_of=2026-12-28
 -->
 
 # RK3288 基准口径与优化方向
 
 本文是 RK3288 目标设备**基准口径与优化方向**的唯一事实源。默认基线的定位不是「最慢」，
 而是「最可控、最易定位、最易回滚」。设备画像（外设、节点、BSP）的细节**不在本文重述**，
-统一引用 `research/rk3288-device-capability-survey-2026-09-17.md` 与 `RK3288_CONSTRAINTS.md`。
+统一引用 `research/rk3288-device-capability-survey-2026-09-17.md` 与 `rk3288-constraints.md`。
 
 ## 1. 适用范围与证据边界
 
@@ -22,7 +22,7 @@ as_of=2026-12-07
 
 - 本文是**基准口径与优化方向**的权威处；`research/appendix-*.md` 等 snapshot 只作**历史出处引用**
   （它们记录的是研究期的设想，不是当前口径），引用时注明「详见 `<路径>`」。
-- 设备事实以 **2026-09-18 一轮只读取证**为准，落地结论写在 `RK3288_CONSTRAINTS.md` §0.4 与
+- 设备事实以 **2026-09-18 一轮只读取证**为准，落地结论写在 `rk3288-constraints.md` §0.4 与
   `research/rk3288-device-capability-survey-2026-09-17.md`；不引入该范围之外的设备数字，也不自行推算。
   该范围之外的设备侧数字若被引用，必须注明其仓库出处。（本轮取证的事实集为本机临时件、不入库。）
 - 时间窗口一律用**主机时钟**测量（见 §2）。设备时钟不可信。
@@ -51,7 +51,7 @@ echo performance > /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor
 - ⚠️ **未受控（governor 非 `performance`）下测得的值必须显式标注「未受控」，不得与受控值混列。**
 - ⚠️ **当前状态（实测）**：两台设备四个核**全部是 `interactive`**。
   → **本文启用之时，任何既有/新增性能数字都属于「未受控」**，直到 governor 被授权改为 `performance` 并复测。
-  （`device_id_hash`：机 A `69d83c2ce659`、机 B `f09acaca146d`；实测口径见 `research/rk3288-device-capability-survey-2026-09-17.md` §7.4 与 `RK3288_CONSTRAINTS.md` §0.4。）
+  （`device_id_hash`：机 A `69d83c2ce659`、机 B `f09acaca146d`；实测口径见 `research/rk3288-device-capability-survey-2026-09-17.md` §7.4 与 `rk3288-constraints.md` §0.4。）
 
 ### 2.2 供电、温度与负载
 
@@ -63,7 +63,7 @@ echo performance > /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor
 
 - 面板 **`1920×1080 @ 60.000004 fps` 为唯一支持模式**（两台一致，`density 160`，触摸 `INTERNAL`）。
   60fps 是**显示上限**的前提，任何「≥60 FPS」的吞吐目标都无意义。
-- 机 B 的 app 可用尺寸为 `1920×1024`（`real` 仍 `1920×1080`），高度被状态栏/导航栏占去 56px（出自 `RK3288_CONSTRAINTS.md` §0.4，非冻结事实集）。
+- 机 B 的 app 可用尺寸为 `1920×1024`（`real` 仍 `1920×1080`），高度被状态栏/导航栏占去 56px（出自 `rk3288-constraints.md` §0.4，非冻结事实集）。
 
 ### 2.4 时钟前提
 
@@ -117,14 +117,14 @@ echo performance > /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor
 | TTFF | `P50 < 600ms` / `P95 < 900ms` | `research/appendix-c.md:483` |
 | 连拍 | `30/30 成功`，内存峰值 `≤ 基线 + 120MB` | `research/appendix-c.md:484` |
 | 前后台切换 | 50 次后仍可恢复；`CameraService 重启次数 = 0` | `research/appendix-c.md:485` |
-| 内存预算 | `≤ 512MB` | `RK3288_CONSTRAINTS.md` §1.2 |
+| 内存预算 | `≤ 512MB` | `rk3288-constraints.md` §1.2 |
 
 - **A3 的机制**：常量 `RealtimeBenchmarkConfig.p95BudgetMs=250.0`。`enforceBudget` 的**平台默认值
   由 `RealtimeFacePipeline.cpp` 的 `kDefaultEnforceBudget` 在构造时决定**（未注入构建期显式选项
   `RK_BENCH_ENFORCE_BUDGET` 时回落 `__aarch64__`）；头文件里的字段默认值**恒为 `false`**，以保
   ODR 安全（不在头文件按架构分支）。故 ARM64 默认强判、非 ARM64 只测量不强判。超预算时管线
   **必须拒绝激活**并给出 `基准超预算: p95_ms=…` 或等价 reason，**不得静默启用**该 profile。
-- ⚠️ **`≤ 512MB` 内存预算当前没有任何自动断言**——它只在 `RK3288_CONSTRAINTS.md` §1.2 作为建议值存在，
+- ⚠️ **`≤ 512MB` 内存预算当前没有任何自动断言**——它只在 `rk3288-constraints.md` §1.2 作为建议值存在，
   没有对应的验收脚本或 CI 检查在跑。引用时不得假定它「已被验证」。
 
 ### 5.1 P95 降幅门槛的冲突（待统一）
@@ -147,7 +147,7 @@ Qualcomm 变体（≥ 20 %），来源分散在 snapshot，本条并列呈现并
 
 ## 6. 降级阶梯的触发条件与验证
 
-`RK3288_CONSTRAINTS.md` §1.6 现有 6 级降级顺序（降检测输入尺寸 416→320→256 / 降检测频率
+`rk3288-constraints.md` §1.6 现有 6 级降级顺序（降检测输入尺寸 416→320→256 / 降检测频率
 每 3 帧→每 5 帧→每 10 帧 / 只识别最大或中心人脸 / 关闭关键点与对齐高成本路径 / 关闭识别只留
 检测+抓拍 / 进入不可用模式）。**当前它无默认档位、无触发阈值、且没有任何验收项验证它。**
 本节补齐这三项。
@@ -193,7 +193,7 @@ Qualcomm 变体（≥ 20 %），来源分散在 snapshot，本条并列呈现并
 - **GPU**：驱动自报名 `Mali-T760`；芯片实际型号 `Mali-T764 MP4`；`OpenGL ES 3.2`（两台逐字一致）。
 - **VPU 硬解通路存在且可用**：`/dev/vpu-service`、`/dev/hevc-service` 均 `crw-rw-rw-`（**免 root**）；
   `1080p ≈ 31fps / 720p ≈ 55fps`，解码时 `media.codec` 仅约 1% CPU（这两个速率与 CPU 值出自
-  `RK3288_CONSTRAINTS.md` §0.4，非冻结事实集）。
+  `rk3288-constraints.md` §0.4，非冻结事实集）。
 - **RAM ≈ 1.95GiB**（`MemTotal` 2045240 kB / 2045216 kB）。
 - **面板 1080p60 唯一模式**（§2.3）。
 
@@ -207,7 +207,7 @@ Qualcomm 变体（≥ 20 %），来源分散在 snapshot，本条并列呈现并
   **Go/No-Go = 解码 CPU 是否真降且 P95 不退化**。⚠️ **本机能编过 ≠ 设备上能跑**。
 - **P2 GPU/OpenCL** —— OpenCL 在目标设备上**是否存在未验证**，只能作可选、`AUTO`、可回滚；
   对应 `appendix-e.md` 阶段 3。
-- **No-Go：NPU** —— 项目约束严禁（`RK3288_CONSTRAINTS.md` §1.5），设备亦无节点。
+- **No-Go：NPU** —— 项目约束严禁（`rk3288-constraints.md` §1.5），设备亦无节点。
 
 ### 7.1 一处必须指出的范围冲突（Qualcomm）
 

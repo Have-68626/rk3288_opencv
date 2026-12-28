@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
-type=design
+type=architecture
 status=living
-as_of=2026-12-03
+as_of=2026-12-28
 -->
 
 ﻿# 架构迁移说明（Win32 UI → 本地服务 + Web SPA）

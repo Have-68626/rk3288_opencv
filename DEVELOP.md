@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=guide
 status=living
-as_of=2026-12-08
+as_of=2026-12-28
 -->
 
 ﻿# RK3288 AI Engine - 开发指南 (Development Guide)
@@ -14,9 +14,9 @@ as_of=2026-12-08
 
 ### 1.1 背景与目标 (Background & Objectives)
 本项目旨在为 **Rockchip RK3288** 平台（ARM Cortex-A17 四核、Mali-T764 GPU；目标设备不含 NPU，仅 CPU+GPU）提供一套高性能、低资源的机器视觉解决方案。
-核心工程目标是**在有限的算力下（目标值：< 60% CPU、< 512MB RAM）实现实时的视频监控（720p@30fps）与生物识别（目标值：< 100ms 延迟）**。上述 CPU 占用与延迟数字均为**工程目标值（非验收判据）**；**验收判据的权威阈值口径与出处**见 [RK3288_OPTIMIZATION.md](docs/RK3288_OPTIMIZATION.md) 的 §5「判据阈值表（唯一事实源）」。
+核心工程目标是**在有限的算力下（目标值：< 60% CPU、< 512MB RAM）实现实时的视频监控（720p@30fps）与生物识别（目标值：< 100ms 延迟）**。上述 CPU 占用与延迟数字均为**工程目标值（非验收判据）**；**验收判据的权威阈值口径与出处**见 [rk3288-optimization.md](docs/rk3288-optimization.md) 的 §5「判据阈值表（唯一事实源）」。
 
-目标设备画像与硬约束入口：[RK3288_CONSTRAINTS.md](docs/RK3288_CONSTRAINTS.md)。
+目标设备画像与硬约束入口：[rk3288-constraints.md](docs/rk3288-constraints.md)。
 
 ---
 

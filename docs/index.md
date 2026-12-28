@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-21
+as_of=2026-12-28
 -->
 
 # 文档索引
@@ -15,7 +15,7 @@ as_of=2026-12-21
 ## 高频 5 分钟直达
 
 - 构建与测试：[guides/build-and-test.md](guides/build-and-test.md)、[构建约束](../AGENTS.md#essential-build-quirks)
-- 活跃演进路线：[M1–M4 计划](plans/2026-12-05-vision-core-service-evolution-plan.md)、[审计修复总纲](specs/2026-12-21-audit-remediation-design.md)、[绿色便携包](plans/2026-12-06-portable-bundle-plan.md)、[文档治理](plans/2026-12-06-docs-governance-consolidation-plan.md)
+- 活跃演进路线：[M1–M4 计划](plans/2026-12-05-vision-core-service-evolution-plan.md)、[审计修复总纲](specs/2026-12-21-audit-remediation-design.md)、[绿色便携包](plans/2026-12-06-portable-bundle-plan.md)、[文档治理（已归档）](plans/archive/2026-12-06-docs-governance-consolidation-plan.md)
 - 架构与安全事实源：[ARCHITECTURE.md](architecture/ARCHITECTURE.md)、[auth-model.md](security/auth-model.md)、[safety.md](safety.md)
 - 设备与便携验收：[rk3288-device-acceptance.md](guides/rk3288-device-acceptance.md)、[repository-storage-layout.md](guides/repository-storage-layout.md)
 
@@ -39,8 +39,8 @@ as_of=2026-12-21
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `RK3288_CONSTRAINTS.md` | living | RK3288 目标设备画像与工程硬约束清单 |
-| `RK3288_OPTIMIZATION.md` | living | RK3288 基准口径与优化方向（受控前提、判据阈值、降级阶梯、坑清单） |
+| `rk3288-constraints.md` | living | RK3288 目标设备画像与工程硬约束清单 |
+| `rk3288-optimization.md` | living | RK3288 基准口径与优化方向（受控前提、判据阈值、降级阶梯、坑清单） |
 | `capability-matrix.md` | living | 终端能力矩阵（产物、能力、限制） |
 
 ## architecture/
@@ -50,6 +50,7 @@ as_of=2026-12-21
 | `architecture/ARCHITECTURE.md` | living | 5 条跨子系统架构契约（含合规总表——#1 的 4 类词法符号族已由 `check-raii-violations.py` 覆盖且 0 违规；`allocate/free`、`begin/end` 等族与 #2–#5 仍待推进） |
 | `architecture/android-layer.md` | living | Android 层架构说明 |
 | `architecture/cpp-engine.md` | living | C++ 核心引擎架构说明 |
+| `architecture/web-spa-architecture.md` | living | 架构迁移说明（Win32 UI → 本地服务 + Web SPA） |
 
 ## designs/
 
@@ -62,6 +63,14 @@ as_of=2026-12-21
 | `designs/rk3288-fingerprint-integration-design.md` | living | RK3288 指纹/读卡外设接入设计（**未落地设计稿**，含未定论项） |
 | `designs/assistant-terminal-vision.md` | living | 桌面助手终端产品愿景与关键决策（**未落地**：三节点拓扑、时间与顺序、设备锁、信息源离线分级、B站与微信桥） |
 | `designs/linux-runtime-service.md` | living | Linux 运行时服务设计：范围、现状证据、9 项已定决策（0600+OpenSSL / XDG+UTF-8+libcurl / V4L2+SIGTERM）与 4a–4e 切分（**初版已落地**，真实摄像头／ARM 运行／systemd 实机未验收） |
+| `designs/web-spa-feature-parity.md` | living | Win32 旧 UI → Web SPA 功能对照清单 |
+
+## api/
+
+| 文件 | 状态 | 说明 |
+|---|---|---|
+| `api/openapi.yaml` | — | REST API OpenAPI 规范（非 md，不在元数据/索引规则内） |
+| `api/config.schema.json` | — | Windows 配置 JSON Schema（非 md） |
 
 ## guides/
 
@@ -84,15 +93,6 @@ as_of=2026-12-21
 | `guides/windows-service/deploy_and_rollback.md` | living | Windows 服务部署与回滚指南 |
 | `guides/windows-service/uat.md` | living | 用户验收测试场景清单 |
 | `guides/windows-service/performance.md` | living | 性能验收口径与测量方法 |
-
-## windows-web-spa/
-
-| 文件 | 状态 | 说明 |
-|---|---|---|
-| `windows-web-spa/architecture.md` | living | 架构迁移说明（Win32 UI → 本地服务 + Web SPA） |
-| `windows-web-spa/feature_parity.md` | living | Win32 旧 UI → Web SPA 功能对照清单 |
-| `windows-web-spa/openapi.yaml` | — | REST API OpenAPI 规范（非 md，不在元数据要求内） |
-| `windows-web-spa/config.schema.json` | — | Windows 配置 JSON Schema（非 md） |
 
 ## security/
 
@@ -134,7 +134,6 @@ as_of=2026-12-21
 | `plans/2026-12-21-audit-remediation-wave3-plan.md` | living | 全链路审计修复 Wave 3 实施计划（4 张原子卡：Web 启动页明暗对比度与侧栏受控折叠、助手表单严格校验与 API 单测、Cypress 计算样式断言、Android `Theme.VfAssistant` 与 1920x1080 双态重做，面向弱执行模型 SOP 版） |
 | `plans/2026-12-21-audit-remediation-wave4-plan.md` | living | 全链路审计修复 Wave 4 实施计划（5 张原子卡：Android 2A 人脸解锁事件桥、锁前 15s 在座复核、双机 P2P 导入与同步接线、RK3288 真机验收回填、文档事实/OpenAPI/台账与生成物空白收口，面向弱执行模型 SOP 版） |
 | `plans/2026-12-06-portable-bundle-plan.md` | living | Windows / Linux 绿色便携包本地构建与分发实施计划（接续助手 Phase 1 与审计修复 Wave 1–2，不进 CI：3 波 6 张原子卡，覆盖便携双根路径、双端 COMPONENT vf_portable 与 2A ncnn、统一单入口启动器、四道硬门禁打包器、交互式体检引导向导 dev-wizard 与验收文档，面向弱执行模型 SOP 版） |
-| `plans/2026-12-06-docs-governance-consolidation-plan.md` | living | 全仓文档治理收口与架构标准化实施计划（两阶段 6 张原子卡：M2-3b 后先做 G1 Loop 方案 A + G2 归档/version-freshness 治本/导航 + G3 语义收口；全演进线落地后做 G4 命名与契约目录标准化，面向弱执行模型 SOP 版） |
 
 ### 历史计划
 
@@ -170,6 +169,7 @@ as_of=2026-12-21
 | `plans/archive/2026-12-01-tech-debt-and-architecture-remediation-plan.md` | snapshot | 全仓技术债治理与架构重构实施计划（Stage 1–6：核心引擎、Android、Web SPA、Win/Linux 服务、工具链/CI 与文档治理专项 + 长期架构演进） |
 | `plans/archive/2026-12-04-pr501-closure-and-post-stage6-evolution-plan.md` | snapshot | PR #501 合并前收口修复（Web E2E 回归 + 6 Important / 6 Minor）与 Post-Stage 6 后续演进任务执行手册（面向弱执行模型并行/串行编排） |
 | `plans/archive/2026-12-06-assistant-terminal-phase1-plan.md` | snapshot | 个人桌面助手终端 Phase 1 实施计划（15 张任务卡实施记录；验收缺陷与遗留缺口转入 2026-12-21 审计修复总纲） |
+| `plans/archive/2026-12-06-docs-governance-consolidation-plan.md` | snapshot | 全仓文档治理收口与架构标准化实施计划（两阶段 6 张原子卡：阶段一 G1–G3 与阶段二 G4 已完成归档） |
 | `plans/archive/2026-12-21-assistant-lock-unlock-escape-plan.md` | snapshot | 桌面助手锁屏 A 组修复实施计划（A-Fix-1/2/3 已提交，A-Fix-4 真机复测转入总纲 Wave 4） |
 | `plans/archive/int8-quantization-plan.md` | snapshot | INT8 量化实现计划（任务级） |
 

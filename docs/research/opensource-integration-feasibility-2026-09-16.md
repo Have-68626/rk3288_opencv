@@ -45,7 +45,7 @@ as_of=2026-09-16
 
 **本项目要同时兼容 `armeabi-v7a` 与 `arm64-v8a`**，因此"候选只支持 arm64"**不算淘汰**，降级为 L2 的一项待补成本。但**实测这条规则适用范围比预期窄得多**——见 §7，多数候选早已交付 armv7，真正需要"自己补"的只有 faiss 与 MiniFASNet 的源码路线。
 
-**硬性判据**（来自 [RK3288_CONSTRAINTS.md](../RK3288_CONSTRAINTS.md)）：
+**硬性判据**（来自 [rk3288-constraints.md](../rk3288-constraints.md)）：
 
 - ABI 需同时覆盖 `armeabi-v7a`（32 位）与 `arm64-v8a`
 - Android 7.1.2 = API 25；**禁止 NPU**（不得引入 rknn/rknpu）、**禁止把 Vulkan 当前提**
@@ -395,4 +395,4 @@ DeepCamera 在这批里**唯一特殊之处是"曾经专门尝试支持 RK3288"*
 - onnxruntime A64 → armv7 指令改写范式 — PR #25955 / #26161
 - Android NDK 对 armeabi-v7a 默认启用 NEON — <https://developer.android.com/ndk/guides/cpu-arm-neon>
 
-**相关文档**：模型许可证台账见 `CREDITS.md`；约束出处见 [RK3288_CONSTRAINTS.md](../RK3288_CONSTRAINTS.md)；上一轮三分类结论见 [opensource-benchmark-2026-09-16.md](opensource-benchmark-2026-09-16.md)。
+**相关文档**：模型许可证台账见 `CREDITS.md`；约束出处见 [rk3288-constraints.md](../rk3288-constraints.md)；上一轮三分类结论见 [opensource-benchmark-2026-09-16.md](opensource-benchmark-2026-09-16.md)。

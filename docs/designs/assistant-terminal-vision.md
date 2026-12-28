@@ -1,14 +1,14 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-07
+as_of=2026-12-28
 -->
 
 # 桌面助手终端 —— 产品愿景与关键设计决策
 
 本文是**愿景与关键决策**文档，**不是实现记录**。除明确标注"已存在"的既存组件外，文中所述功能**全部未实现**。不得据此宣称任何能力"已落地""已实现""已验证"。
 
-**本文的职责边界**（遵循 `docs/DOC_STANDARD.md` §3 单一事实源）：设备能力事实引用 `docs/RK3288_CONSTRAINTS.md`、`docs/capability-matrix.md`、`docs/research/rk3288-device-capability-survey-2026-09-17.md`；指纹与读卡外设的接入设计引用 `docs/designs/rk3288-fingerprint-integration-design.md`。本文只写"这套东西是什么、为什么这样设计、哪些还没定"，不重述上述文档的结论。
+**本文的职责边界**（遵循 `docs/DOC_STANDARD.md` §3 单一事实源）：设备能力事实引用 `docs/rk3288-constraints.md`、`docs/capability-matrix.md`、`docs/research/rk3288-device-capability-survey-2026-09-17.md`；指纹与读卡外设的接入设计引用 `docs/designs/rk3288-fingerprint-integration-design.md`。本文只写"这套东西是什么、为什么这样设计、哪些还没定"，不重述上述文档的结论。
 
 ## 1. 定位扩张声明
 
@@ -31,7 +31,7 @@ as_of=2026-12-07
 
 | 形态 | 内容 | 说明 |
 |---|---|---|
-| **投屏态** | 把笔记本桌面延伸到设备，**含触控** | 由用户手动开启（沿用现有 spacedesk 路径）。成本已知：实测该路径占 **51–55% 单核、整机 Idle 仅剩 13%**，且**完全不使用 VPU**（出处 `docs/research/rk3288-device-capability-survey-2026-09-17.md` §4 spacedesk 路径诊断；不是 `RK3288_OPTIMIZATION.md`） |
+| **投屏态** | 把笔记本桌面延伸到设备，**含触控** | 由用户手动开启（沿用现有 spacedesk 路径）。成本已知：实测该路径占 **51–55% 单核、整机 Idle 仅剩 13%**，且**完全不使用 VPU**（出处 `docs/research/rk3288-device-capability-survey-2026-09-17.md` §4 spacedesk 路径诊断；不是 `rk3288-optimization.md`） |
 | **信息流态** | 设备**自己渲染**信息流卡片 | 不依赖投屏，资源开销可忽略；支持简单交互 |
 
 物理实况：笔记本支架会挡住其中一台设备。因此常态是"一台投屏态兼额外操控 + 一台信息流态"。
@@ -59,7 +59,7 @@ as_of=2026-12-07
 
 ### 4.1 已实测事实
 
-两台设备**系统时钟未校准，且彼此相差约 13 天**——分别停在 `2017-01-15 22:40:48 CST` 与 `2017-01-02 00:23:47 CST`（出处：`docs/RK3288_OPTIMIZATION.md` §2.4）。
+两台设备**系统时钟未校准，且彼此相差约 13 天**——分别停在 `2017-01-15 22:40:48 CST` 与 `2017-01-02 00:23:47 CST`（出处：`docs/rk3288-optimization.md` §2.4）。
 
 > **后果：任何"按时间戳判胜负"的合并策略在这套设备上是错的。** 两台离线各改同一条待办，时钟落后 13 天的那台**永远输**——表现为"我明明在这台上改了，一联网就被回滚"。这是一个从表面看毫无线索、只能靠实测数据推出的失效模式。
 
@@ -107,7 +107,7 @@ as_of=2026-12-07
 | 刷卡 | ❌ 对主机**零流量**，**当前不可用** | `docs/capability-matrix.md` §2.5 |
 | NFC | ❌ **无 Android NFC 协议栈**，`NfcAdapter` 不可用 | `docs/capability-matrix.md` §2.5 |
 | 声纹 | ❌ 未实现（麦克风硬件存在） | — |
-| 蓝牙 | 硬件与协议栈存在、**当前未启用** | `docs/RK3288_CONSTRAINTS.md` §0.4 |
+| 蓝牙 | 硬件与协议栈存在、**当前未启用** | `docs/rk3288-constraints.md` §0.4 |
 
 > **结论：设备锁的第一版只能建立在人脸之上。** 指纹与刷卡要等各自接入完成后才能作为认证手段并入。这是需求描述与设备实测之间的**真实落差**，必须先讲明再设计。
 

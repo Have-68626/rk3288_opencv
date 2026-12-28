@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=reference
 status=living
-as_of=2026-12-27
+as_of=2026-12-28
 -->
 
 # 终端能力矩阵（Android / Windows / Linux / Web / CLI）
@@ -41,7 +41,7 @@ as_of=2026-12-27
 - **能力**：相机预览、人脸检测/识别、八样本注册会话与加密模板仓库、外部/模拟输入（`nativeConfigureExternalInput`）、运行时加速能力文本（`buildRuntimeCapabilityText`）、可选 RTMP 推流（仅当 `app/libs/ffmpeg-kit.aar` 存在）。
 - **后台与隐藏预览（M4-5，2026-12-09）**：开启「后台持续运行」后以 `camera|dataSync` 前台服务保活，Activity 退后台/熄屏不停止采集、Engine 与 RTMP；「隐藏预览」隐藏 SurfaceView/ImageView 两条预览路径、清空并遮蔽识别文字（仅保留「后台隐身运行中」），可选 `FLAG_SECURE`；RTMP 推流活跃时仍持续消费带框叠加帧。
 - **限制**：目标机 RK3288 为 32 位 `armeabi-v7a`、Cortex-A17、2GB RAM、Android 7.1.2，**无 NPU/NNAPI**；内存峰值预算 ≤512MB；Gradle 显式传 `-DRK_ENABLE_LIBYUV=OFF`，故不启用 libyuv；**APK 默认不内置模型**（`checkApkFaceModels` 会在 APK 中出现 `assets/face_models/` 时让构建失败）；`ncnn_precision_test` 不在 Android 构建；Java source/target 11。**M4-9 真机复验（2026-12-20，部分通过）**：真实 OpenCV+ncnn APK 在两机验证隐藏预览设置 `FLAG_SECURE` 且 `screencap -p` 返回 0 字节、后台运行 305s 后 `CameraForegroundService` 保持前台存活且无崩溃/无 `CAMERA_INPUT_FAILED`、回前台存活、强杀后无残留通知/服务；RTMP 帧数增长、关闭隐藏预览后的前台预览恢复与隐藏态 UI 层级取证尚未完成，记录见 `docs/guides/rk3288-device-acceptance.md` §7.2。服务端 `--headless` 已于 M4-10 实现（见 §2.2 / §2.5）。
-- **"CPU-only" 的口径（2026-09-18 实测）**：**无 NPU/NNAPI，CPU-only 仅指推理路径**。设备另有两类可用通路（结论，不重述实测细节，见 `docs/RK3288_CONSTRAINTS.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`）：
+- **"CPU-only" 的口径（2026-09-18 实测）**：**无 NPU/NNAPI，CPU-only 仅指推理路径**。设备另有两类可用通路（结论，不重述实测细节，见 `docs/rk3288-constraints.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`）：
   - **VPU 硬解码**：设备节点 `/dev/vpu-service`、`/dev/hevc-service` 均存在且权限 `crw-rw-rw-`（**免 root**，设备节点路径）；实测 1080p 约 31fps / 720p 约 55fps，解码时 `media.codec` 仅约 1% CPU。
   - **Mali GPU**：驱动自报名 `Mali-T760`（芯片实际型号 `Mali-T764 MP4`），报告 `OpenGL ES 3.2`；**OpenCL 是否存在未验证**，不得作强依赖。
 - **模型策略**：模型由使用者自行获取并经 ZIP 导入，详见 `docs/designs/model-acquisition-import.md`。
@@ -51,7 +51,7 @@ as_of=2026-12-27
 
 - **产物 / 构建**：`build_win\Release\win_local_service.exe`（target `win_local_service`，入口 `src/service/app/win_local_service_main.cpp`）；由 `RK_BUILD_WINDOWS_LOCAL_WEB_SERVICE`（默认 ON）门控。
 - **能力**：自有 Winsock 的 `HttpFacesServer` 提供 `/api/v1/*` REST 与 `src/service/app/webroot/` 静态托管、MJPEG/SSE 预览、相机采集与人脸识别管线（`FramePipeline`）、结果推送（`HttpFacesPoster`）、JSON 配置热重载与回滚（`WinJsonConfigStore`，按变更分类 Camera/Model/Preview/FullRestart）。M4-10 起支持 `--headless` 预览禁用闭环：跳过预览叠加绘制与 JPEG 编码缓存，`/api/v1/preview.jpg` 与 `/api/v1/preview.mjpeg`（在流式头之前）返回 `503 headless_no_preview`，`/api/v1/faces` 与 SSE 识别结果流不受影响。
-- **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/windows-web-spa/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
+- **配置**：`%APPDATA%\rk_wcfr\config.json` 为唯一事实来源（Schema：`docs/api/config.schema.json`）；旧 INI 仅用于迁移；敏感字段 `poster.postUrl` 以 AES-256-GCM + DPAPI 落盘；`FaceDatabase` 已按 `docs/security/face-db-encryption.md` 做 DPAPI 密钥 + AES-256-GCM 版本化迁移。
 - **限制**：默认仅监听 `127.0.0.1`（不暴露局域网/公网）；M4-2b 起 `--host` 可显式绑定非回环地址，但**必须**同时配置 `VF_SERVICE_HTTP_AUTH_TOKEN`，否则拒绝启动。需要 OpenCV **源码树** 与 contrib；MSVC x64 / VS2022；OpenCL、ncnn、MPP、Qualcomm SNPE 均为可选，缺失时回退 CPU 并在加速契约中给出 reason。
 - **变体**：`win_unit_tests`（+ `win_face_database_perf`）、`win_face_eval_cli`、`win_face_bench_cli`。
 - **桌面助手服务端（Phase 1）**：`/ws/assistant` 无墙钟双向 PSK-HMAC 握手 + HKDF/AES-256-GCM 帧加密 WS 枢纽（`AssistantWsHub`，单帧 1 MiB、严格单调序号反重放）；`AssistantStore` 持久化待办冲突副本、通用卡片信封、双级 PIN 信封（拒绝降级、PBKDF2 ≥210,000 轮）与锁屏策略；天气 Open-Meteo 适配器与年度节假日表加载器（`WeatherFetcher`/`HolidayTableLoader`）；REST `/api/v1/assistant/*`：Admin 管理 Token/策略/PIN/节点快照，L0 只读帧与视觉事件/公开信息流/待办，L1 推通用卡片与单向远程上锁，L2（远程解锁、PIN/模板/PSK 导出与逃生机制）协议层零暴露；`/ws/assistant` 不使用全局 Admin Token。同进程 C++ 集成测试（真实 `HttpFacesServer`/`AssistantWsHub` 与模拟节点客户端，不覆盖 Android/Web 真实客户端）见 `tests/win/test_assistant_e2e_sync.cpp`。
@@ -66,14 +66,14 @@ as_of=2026-12-27
 
 ### 2.4 目标设备外设能力（Android 现场端，2026-09-18 实测）
 
-以下只写"是否可用"的结论；外设表、命令与阴性对照不在此重述，统一引用 `docs/RK3288_CONSTRAINTS.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`。
+以下只写"是否可用"的结论；外设表、命令与阴性对照不在此重述，统一引用 `docs/rk3288-constraints.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`。
 
 - **指纹 / 外设模块**：`WINUIM WMR06`，走设备节点 `/dev/sg0`（SCSI-over-USB）；`/dev/sg0` 权限为 `crw------- root root`，**应用须经 root 通道**。接入设计（**未落地**）见 `docs/designs/rk3288-fingerprint-integration-design.md`。**身份为指纹仪**（端到端采到带脊线的指纹图像；厂商 SDK 为 Futronic 系）；**是否兼具读卡功能未验证**。⚠️ **读卡区与指纹是两处独立的物理位置**（读卡在底部最左、指纹在底部最右），**不是同一设备**。
 - **读卡器**：硬件存在（能独立读卡并蜂鸣），但对 Android 主机**零流量**——机 B（`device_id_hash` = `f09acaca146d`）内核计数 `iorequest_cnt=0x1`（自开机只收到枚举时的 1 条 INQUIRY）；**无任何进程持有** `/dev/sg0`；两台厂商 APK 与 rc/init 中**零读卡关键字**。→ **当前不可用**。
 - **NFC**：**无 Android NFC 协议栈**（无 feature / 服务 / HAL）→ **不能用 `NfcAdapter`**。
 - **蓝牙**：**硬件与协议栈存在、当前未启用**（用户通常关闭）——板级声明见 `rfkill` 的 DT
   `bluetooth-platdata` 与 `ro.rk.bt_enable=true`；芯片确切型号未定论。**不得写成"无蓝牙/无可用控制器"**。
-  见 `docs/RK3288_CONSTRAINTS.md` §0.4。
+  见 `docs/rk3288-constraints.md` §0.4。
 
 ### 2.5 Linux 本地服务（初版，2026-11-05 落地）
 
@@ -131,4 +131,4 @@ as_of=2026-12-27
 - **加速契约的设备侧警告（2026-09-18 实测）**：目标机是旧 `vpu_service` 驱动、**不是 MPP 框架**（无 `/dev/mpp*`、无 `/proc/mpp_service`），`mpp-1.0.11` 与设备驱动的匹配性**从未真机验证**——**"本机能编过" ≠ "设备上能跑"**。
 - **平台目标**：RK3288 目标 ABI 为 `armeabi-v7a`、NEON 必需、无 NPU；任何终端不得引入 rknn/rknpu 依赖。
 - **测试框架**：`core_unit_tests`/`core_gtest_tests` 用 GoogleTest；`face_infer_unit_tests`/`win_unit_tests`/`ncnn_precision_test` 用自定义 `bool` 测试；新增测试沿用所在 target 框架。
-- **相关文档**：`docs/RK3288_CONSTRAINTS.md`、`docs/windows-web-spa/architecture.md`、`docs/windows-web-spa/feature_parity.md`、`docs/guides/windows-service/performance.md`、`DEVELOP.md`、`CREDITS.md`。
+- **相关文档**：`docs/rk3288-constraints.md`、`docs/architecture/web-spa-architecture.md`、`docs/designs/web-spa-feature-parity.md`、`docs/guides/windows-service/performance.md`、`DEVELOP.md`、`CREDITS.md`。

@@ -175,14 +175,16 @@ test("resolveCrossRefPath 按引用源目录解析 Markdown 路径", () => {
   assert.equal(resolveCrossRefPath("docs/research/appendix-b.md", "../../DEVELOP.md"), "DEVELOP.md");
   assert.equal(resolveCrossRefPath("docs/research/appendix-e.md", "appendix-c.md"), "docs/research/appendix-c.md");
   // docs/ 前缀链接按 GitHub 语义相对解析：docs/research/appendix-e.md 内的
-  // docs/RK3288_CONSTRAINTS.md 实际指向 docs/research/docs/RK3288_CONSTRAINTS.md
-  // （若不存在即为失效链接，不再一律回落到仓库根 docs/RK3288_CONSTRAINTS.md）
-  assert.equal(resolveCrossRefPath("docs/research/appendix-e.md", "docs/RK3288_CONSTRAINTS.md"), "docs/research/docs/RK3288_CONSTRAINTS.md");
+  // docs/rk3288-constraints.md 实际指向 docs/research/docs/rk3288-constraints.md
+  // （若不存在即为失效链接，不再一律回落到仓库根 docs/rk3288-constraints.md）
+  assert.equal(resolveCrossRefPath("docs/research/appendix-e.md", "docs/rk3288-constraints.md"), "docs/research/docs/rk3288-constraints.md");
 });
 
 test("resolveCrossRefPath 对 docs/ 前缀链接按引用源目录相对解析且根级文件兼容", () => {
   // 根级引用文件（dirname 为 "."）链接 docs/ 前缀等价于仓库根解析，兼容旧行为
-  assert.equal(resolveCrossRefPath("README.md", "docs/RK3288_CONSTRAINTS.md"), "docs/RK3288_CONSTRAINTS.md");
+  assert.equal(resolveCrossRefPath("README.md", "docs/rk3288-constraints.md"), "docs/rk3288-constraints.md");
+  // docs/ 根级参考文档的裸名链接解析到 docs/ 根
+  assert.equal(resolveCrossRefPath("docs/guides/rk3288-device-acceptance.md", "rk3288-constraints.md"), "docs/rk3288-constraints.md");
   // 非根级引用文件链接 docs/ 前缀按 GitHub 语义相对解析（此前错误地回落到仓库根）
   assert.equal(resolveCrossRefPath("docs/foo/bar.md", "docs/other.md"), "docs/foo/docs/other.md");
 });

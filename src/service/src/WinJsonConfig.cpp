@@ -927,7 +927,7 @@ bool WinJsonConfigStore::initialize(std::string& warnOut) {
                 //   它不把 cfg（含被钳后的值）回写 config.json，磁盘上的越界原值 / 含 `..` 的路径**原封
                 //   不动** ⇒ 同一份「功能完全正常」的配置在**每次启动都复现同一条**告警：重启不收敛，
                 //   只有一次 PUT 或手工编辑磁盘值才会消失。health 的 configStatus 也随之**长期**停在
-                //   degraded（成因清单见 docs/windows-web-spa/openapi.yaml 的 `/api/v1/health`
+                //   degraded（成因清单见 docs/api/openapi.yaml 的 `/api/v1/health`
                 //   → `configStatus` 说明，其「越界值钳制 / 不安全路径」两小节正对应本条）。
                 //   与之对照：上方级联路径迁移分支在**写盘失败**时告警，那条告警带自愈路径（下次启动
                 //   重试写盘），两者的「持续性」不同类。

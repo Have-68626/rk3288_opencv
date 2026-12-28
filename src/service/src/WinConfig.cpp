@@ -246,7 +246,7 @@ bool checkConfigPath(const std::filesystem::path& p, PathPolicy pol, std::string
     //      **不含 `..` 段** ⇒ 本函数在 **Strict 与 Warn 两档都放行**（判据只有 ① 的 `..` 段 ⇒ 网络
     //      路径连**告警**都不会产生，warnUnsafeConfigPaths 只在返回 false 时才记警告）。
     //      `resolvePathFromExeDir` 对绝对路径原样返回（**不判是否本地卷**），运行时 schema 对
-    //      `log.logDir` 只要求 `type: string`（**无 `pattern`**，与 docs/windows-web-spa/config.schema.json
+    //      `log.logDir` 只要求 `type: string`（**无 `pattern`**，与 docs/api/config.schema.json
     //      同形）⇒ 没有第二道闸门。
     //      后果类别（写型字段，以 `log.logDir` 为例；S4-SEC 独立推演）：
     //      · 越界**写**面不限于本机：`StructuredLogger` / `EventLogger` 的 open 都会对该目录调

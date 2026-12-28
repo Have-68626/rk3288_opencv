@@ -13,7 +13,7 @@ model: inherit
 
 ## 构建与测试
 - 统一配置、构建与CTest选择见 `docs/guides/build-and-test.md` 的Windows节，不在只构建单个可执行文件后运行全体CTest。
-- 配置事实源：`%APPDATA%\rk_wcfr\config.json`（Schema在 `docs/windows-web-spa/config.schema.json`）。
+- 配置事实源：`%APPDATA%\rk_wcfr\config.json`（Schema在 `docs/api/config.schema.json`）。
 - 日志默认 `storage/win_logs/`，由log.logDir覆盖。
 
 ## 规矩

@@ -41,7 +41,7 @@ export function MainLayout() {
 
   // ★ 2026-09-28 修（外部审查 [P2]）：徽标此前**只**由 `serverSettings.status` 派生，而该状态
   //   只在「挂载时一次 + 用户手动刷新」时更新 ⇒ 后端断线后徽标会**无限期**保持「已连接」，
-  //   与 `docs/windows-web-spa/feature_parity.md` 声明的「顶栏状态区 = 健康检查入口」不符。
+  //   与 `docs/designs/web-spa-feature-parity.md` 声明的「顶栏状态区 = 健康检查入口」不符。
   //   判据已抽到 `badgeFor()`（见其注释，含单测）。
   const badge = badgeFor(serverSettings.status, healthProbe, t)
 

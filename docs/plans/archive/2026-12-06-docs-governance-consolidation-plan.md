@@ -1,30 +1,30 @@
 <!-- DOCSYNC_DOC
 type=plan
-status=living
-as_of=2026-12-21
+status=snapshot
+as_of=2026-12-28
 -->
 
 # 全仓文档治理收口与架构标准化实施计划（两阶段 · 面向弱执行模型 SOP 版）
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（运行于 Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../AGENTS.md)、上游设计文档及本卡 Allowlist 全部文件。
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended, 每卡独立子代理实施 + 独立审校) or `superpowers:executing-plans` 按复选框（`- [ ]` → `- [x]`）逐卡推进。本手册兼容较弱执行模型 **`deepseekv4.1flash1017`**（运行于 Claude Code Desktop / ccswitch / opencode go）按原子任务安全交付；开工前须先完整阅读 [项目 AI 助手协作指南](../../../AGENTS.md)、上游设计文档及本卡 Allowlist 全部文件。
 >
-> **Goal:** 按已批准的 [全仓文档治理收口与架构标准化设计](../specs/2026-12-06-docs-governance-consolidation-design.md) 执行两阶段零干扰收口：在 `M2-3b` 合入后先执行**阶段一（Waves G1–G3）**——移除 9 个 Loop 脚手架文件并保留改写 `docs/safety.md`（方案 A + `1A` 归档机械脱链）、升级 `scripts/lib/docs-audit/version-freshness.js` 识别 `DOCSYNC_DOC` `as_of=`（`3A` 治本 7 天复发）、归档 12 份历史计划与 4 份十月审计报告并补充 `docs/index.md` 快捷导航、固化 `designs/` vs `specs/` 边界并建立 `docs/specs/archive/` 与 `docs/tooling/`；待 **`M4` + 两份 `2026-12-06` 计划 + `2026-12-21` 全链路审计修复总纲（Wave 1–4）全部合入后**再执行**阶段二（Wave G4）**——将全大写硬件参考文档 kebab-case 化并拆解 `docs/windows-web-spa/` 至 `docs/api/`、`docs/architecture/` 与 `docs/designs/`，同步更新全部契约单测、Web 单测、已批准的 `auth-model.md` 路径引用及源码注释，**全过程不打乱两份 `1206` 计划与 `2026-12-21` 审计修复总纲的任务与顺序**。
+> **Goal:** 按已批准的 [全仓文档治理收口与架构标准化设计](../../specs/2026-12-06-docs-governance-consolidation-design.md) 执行两阶段零干扰收口：在 `M2-3b` 合入后先执行**阶段一（Waves G1–G3）**——移除 9 个 Loop 脚手架文件并保留改写 `docs/safety.md`（方案 A + `1A` 归档机械脱链）、升级 `scripts/lib/docs-audit/version-freshness.js` 识别 `DOCSYNC_DOC` `as_of=`（`3A` 治本 7 天复发）、归档 12 份历史计划与 4 份十月审计报告并补充 `docs/index.md` 快捷导航、固化 `designs/` vs `specs/` 边界并建立 `docs/specs/archive/` 与 `docs/tooling/`；待 **`M4` + 两份 `2026-12-06` 计划 + `2026-12-21` 全链路审计修复总纲（Wave 1–4）全部合入后**再执行**阶段二（Wave G4）**——将全大写硬件参考文档 kebab-case 化并拆解 `docs/windows-web-spa/` 至 `docs/api/`、`docs/architecture/` 与 `docs/designs/`，同步更新全部契约单测、Web 单测、已批准的 `auth-model.md` 路径引用及源码注释，**全过程不打乱两份 `1206` 计划与 `2026-12-21` 审计修复总纲的任务与顺序**。
 >
 > **Architecture:** 严格将“纯文档与审计器规则整理（阶段一 G1–G3）”与“触发代码/Web/契约/已锁定文档路径变更（阶段二 G4）”剥离为两批。阶段一零业务代码修改、零触碰 `M4` Allowlist 与两份 `1206` 计划；阶段二在全量演进合入后一次性原子联动 7 处脚本/测试、源码注释及全仓链接。
 >
 > **Tech Stack:** Node.js 22（`docs-sync-audit` 审计器与 `node:test`）、Git（`git mv` / `git grep` / `git diff --check`）、Graphify（`graphify update .`）、Windows PowerShell `pnpm 10.33.0`（仅阶段二 `Task G4-2` 运行 `pnpm -C web test` 验 `web/scripts/models-contract.test.mjs`）。
 >
-> **Spec:** [全仓文档治理收口与架构标准化设计](../specs/2026-12-06-docs-governance-consolidation-design.md)。
+> **Spec:** [全仓文档治理收口与架构标准化设计](../../specs/2026-12-06-docs-governance-consolidation-design.md)。
 
 ---
 
 ## 0. 两阶段执行门禁与弱模型硬护栏
 
 1. **阶段一前置硬门禁（Waves G1–G3，缺一禁止开工）**：
-   - 必须等待 [M1–M4 演进手册](2026-12-05-vision-core-service-evolution-plan.md) 的 **`Task M2-3b`**（`src/win/` 迁至通用服务目录 `src/service/`、内部命名去 `rk` 化与文档图谱同步）已合入 `master` 后，才可启动 `Task G1-1`；
-   - **阶段一绝对禁止触碰**：`2026-12-05` 手册 `M4` 6 张 Allowlist、[2026-12-06 桌面助手 Phase 1 计划](archive/2026-12-06-assistant-terminal-phase1-plan.md)、[2026-12-06 绿色便携包计划](2026-12-06-portable-bundle-plan.md)、`docs/security/auth-model.md` 及任何产品与 Web 源码。
+   - 必须等待 [M1–M4 演进手册](../2026-12-05-vision-core-service-evolution-plan.md) 的 **`Task M2-3b`**（`src/win/` 迁至通用服务目录 `src/service/`、内部命名去 `rk` 化与文档图谱同步）已合入 `master` 后，才可启动 `Task G1-1`；
+   - **阶段一绝对禁止触碰**：`2026-12-05` 手册 `M4` 6 张 Allowlist、[2026-12-06 桌面助手 Phase 1 计划](2026-12-06-assistant-terminal-phase1-plan.md)、[2026-12-06 绿色便携包计划](../2026-12-06-portable-bundle-plan.md)、`docs/security/auth-model.md` 及任何产品与 Web 源码。
 2. **阶段二前置硬门禁（Wave G4，缺一禁止开工）**：
-   - **严禁在 `M4`、`2026-12-06` 桌面助手 Phase 1、[2026-12-21 全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md)（Wave 1–4）与 `2026-12-06` 绿色便携包全部落地合入 `master` 前启动 `Task G4-1` / `Task G4-2`！**
+   - **严禁在 `M4`、`2026-12-06` 桌面助手 Phase 1、[2026-12-21 全链路审计修复总纲](../../specs/2026-12-21-audit-remediation-design.md)（Wave 1–4）与 `2026-12-06` 绿色便携包全部落地合入 `master` 前启动 `Task G4-1` / `Task G4-2`！**
    - 启动 `Task G4-1` 前须 `git log` 核实上述四线均已完结或本治理批次已获明确授权进入阶段二。
 3. **单卡 Allowlist 死锁 + RED → GREEN + 两击熔断**：每次只接 1 张卡；先读完 Allowlist 文件；先运行检查或失败单测记录红灯基线（RED）再最小修改并复验全绿（GREEN）；同错连续 2 次未过立即停止并原样上报。
 4. **Git、宿主与敏感文件铁律**：
@@ -180,28 +180,28 @@ flowchart TD
 
 ## 5. 阶段二任务卡（全演进线 `M4` + `1206` + `2026-12-21` 审计修复落地后执行，Wave G4）
 
-> **阶段二隔离警告**：阶段一完成后立即停手，把主线交还给 `M3`/`M4` → `2026-12-06` 桌面助手 Phase 1 → [2026-12-21 全链路审计修复总纲](../specs/2026-12-21-audit-remediation-design.md)（Wave 1–4） → `2026-12-06` 绿色便携包实施计划。**仅当上述全部计划合入 `master` 后，才允许启动下方 `Task G4-1` 与 `Task G4-2`。**
+> **阶段二隔离警告**：阶段一完成后立即停手，把主线交还给 `M3`/`M4` → `2026-12-06` 桌面助手 Phase 1 → [2026-12-21 全链路审计修复总纲](../../specs/2026-12-21-audit-remediation-design.md)（Wave 1–4） → `2026-12-06` 绿色便携包实施计划。**仅当上述全部计划合入 `master` 后，才允许启动下方 `Task G4-1` 与 `Task G4-2`。**
 
 ### Task G4-1: 硬件参考文档 kebab-case 化（`RK3288_*` + 审计器、单测与注释原子同步）
 
 **Files (Allowlist):**
-- Move (`git mv`): `docs/RK3288_CONSTRAINTS.md` → `docs/` 下 `rk3288-constraints.md`；`docs/RK3288_OPTIMIZATION.md` → `docs/` 下 `rk3288-optimization.md`
+- Move (`git mv`): `docs/` 下 `RK3288_CONSTRAINTS.md` → `docs/` 下 `rk3288-constraints.md`；`docs/` 下 `RK3288_OPTIMIZATION.md` → `docs/` 下 `rk3288-optimization.md`
 - Modify: `scripts/docs-sync-audit.js`、`scripts/lib/docs-audit/markdown-links.js`、`tests/scripts/docs-sync-audit.test.js`、`tests/scripts/docs-sync-audit-gate.test.js`、`docs/security/auth-model.md`（L236 **仅纯路径同步，严禁改动任何安全条款**）、服务源码头注释（迁移后服务目录 `StreamSessionRunner.h` 等命中行）、`docs/DOC_STANDARD.md`、`docs/index.md`、`AGENTS.md`、`README.md`、`DEVELOP.md` 及全仓 `.md` 命中文件
 
 **Interfaces:**
 - Consumes: 阶段一已收口的目录树 + 全部已落地 `M4` / `1206` 代码与文档
 - Produces: 全仓硬件参考文件统一使用 kebab-case 命名（`rk3288-constraints.md` / `rk3288-optimization.md`），且 `docs-sync-audit` 与单测全量对齐新文件名。
 
-- [ ] **Step 1: 阶段二前置核验与全仓引用盘点（RED）**
+- [x] **Step 1: 阶段二前置核验与全仓引用盘点（RED）**
   - 核实 `M4`、两份 `1206` 计划与 `2026-12-21` 全链路审计修复总纲（Wave 1–4）已完结；
   - Run: `git grep -n -E "RK3288_CONSTRAINTS|RK3288_OPTIMIZATION" -- .`
   - Expected: 生成精确命中清单（含脚本、单测、C++ 注释、`auth-model.md` 与文档）。
-- [ ] **Step 2: 更新单测预期并观察未改名/未改脚本前变红（RED）**
+- [x] **Step 2: 更新单测预期并观察未改名/未改脚本前变红（RED）**
   - 先更新 `tests/scripts/docs-sync-audit-gate.test.js` 与 `tests/scripts/docs-sync-audit.test.js` 中的新文件名断言，运行 `node --test tests/scripts/docs-sync-audit.test.js tests/scripts/docs-sync-audit-gate.test.js` 观察 FAIL。
-- [ ] **Step 3: 原子重命名与全消费方同步（GREEN）**
+- [x] **Step 3: 原子重命名与全消费方同步（GREEN）**
   - 执行 `git mv` 将两份全大写参考文件改名为 `rk3288-constraints.md` 与 `rk3288-optimization.md`；
   - 同步改写 `scripts/docs-sync-audit.js`（约束文件检测与内容告警）、`scripts/lib/docs-audit/markdown-links.js`（L250 裸名解析映射为 `rk3288-constraints.md`）、`docs/security/auth-model.md`（仅改路径引用）、源码注释及全仓 `.md` 引用，更新两份文档 `as_of`。
-- [ ] **Step 4: 验证全绿、刷新图谱与提交草案（PASS）**
+- [x] **Step 4: 验证全绿、刷新图谱与提交草案（PASS）**
   - Run:
     - `git grep -n -E "RK3288_CONSTRAINTS|RK3288_OPTIMIZATION" -- .`（除历史 `CHANGELOG.md`、`tests/reports/` 与历史审计原文外，活树与 `scripts/`/`tests/`/`src/`/`docs/` **0 命中**）；
     - `node --test tests/scripts/docs-sync-audit.test.js tests/scripts/docs-sync-audit-gate.test.js tests/scripts/docs-sync-audit-selfcheck.test.js`；
@@ -225,14 +225,14 @@ flowchart TD
 - Consumes: `Task G4-1` 完成状态
 - Produces: 彻底消除 `docs/windows-web-spa/` 子系统特例目录；全部契约与 Web 单测指向 `docs/api/` 真实契约文件且全绿。
 
-- [ ] **Step 1: 全仓引用盘点并先行观察旧路径失效（RED）**
+- [x] **Step 1: 全仓引用盘点并先行观察旧路径失效（RED）**
   - Run: `git grep -n "windows-web-spa" -- .`
   - Expected: 确认完整命中列表（对照 Allowlist 核查是否有演进期间新增引用）。
-- [ ] **Step 2: 原子拆迁 `docs/windows-web-spa/` 与同步全部消费方（GREEN）**
+- [x] **Step 2: 原子拆迁 `docs/windows-web-spa/` 与同步全部消费方（GREEN）**
   - 新建 `docs/api/` 并 `git mv` 上述 4 份文件（清空并删除 `docs/windows-web-spa/` 目录）；
   - 同步更新 `tests/scripts/config-contract.test.js`、`tests/scripts/openapi-mirror.test.js`、`scripts/testing/web-contract.cjs`、`web/scripts/models-contract.test.mjs`、`docs/security/auth-model.md`（仅改 L37 路径，核查 `git diff docs/security/auth-model.md`）、`.claude/agents/win.md`、`web/src/` 4 处注释、服务端 C++ 注释、`docs/DOC_STANDARD.md`、`docs/index.md` 与其余 `.md` 相对路径；
   - 将本治理计划自身改标 `status=snapshot` 并 `git mv` 入 `docs/plans/archive/`，同步更新 `docs/index.md` 的计划位置。
-- [ ] **Step 3: 跨端门禁总验收、刷新图谱与提交草案（PASS）**
+- [x] **Step 3: 跨端门禁总验收、刷新图谱与提交草案（PASS）**
   - Run（WSL/Linux）:
     - `git grep -n "windows-web-spa" -- .`（除 `CHANGELOG.md` 历史记录、`tests/reports/` 与历史审计原文外，活树与源码/脚本/测试 **0 命中**）；
     - `node --test tests/scripts/config-contract.test.js tests/scripts/openapi-mirror.test.js tests/scripts/docs-sync-audit*.test.js tests/scripts/security-policy-audit.test.js`；
@@ -250,6 +250,13 @@ flowchart TD
   - [x] 阶段一零业务源码、`M4` Allowlist、两份 `1206` 计划与 `auth-model.md` 修改；
   - [x] `version-freshness.js` 已支持 `DOCSYNC_DOC` `as_of=` 且单测全绿，`docs-sync-audit` 达到 `high=0, medium=0, refpath=0`。
 - **阶段二（全演进线落地后）收口**：
-  - [ ] `Task G4-1` 与 `G4-2` 完成，活树 `RK3288_CONSTRAINTS` / `RK3288_OPTIMIZATION` / `windows-web-spa` **0 命中**；
-  - [ ] Node 全套契约/审计单测 + Windows PowerShell `pnpm -C web test` + `docs-sync-audit` + `graphify update .` 全绿；
-  - [ ] 本治理计划自身已标 `snapshot` 并归入 `docs/plans/archive/`。
+  - [x] `Task G4-1` 与 `G4-2` 完成，活树 `RK3288_CONSTRAINTS` / `RK3288_OPTIMIZATION` / `windows-web-spa` **0 命中**；
+  - [x] Node 全套契约/审计单测 + Windows PowerShell `pnpm -C web test` + `docs-sync-audit` + `graphify update .` 全绿；
+  - [x] 本治理计划自身已标 `snapshot` 并归入 `docs/plans/archive/`。
+
+> **2026-12-28 Wave G4 验收实测记录**：
+> - 活树源码、脚本、测试与契约路径中旧名 0 命中；旧名仅保留在 `CHANGELOG.md` 历史条目、历史审计原文、归档快照及治理设计/计划的迁移对照叙述中（非活链接）。
+> - Node 契约与文档审计 6 个测试文件 113/113 通过；Windows PowerShell `pnpm -C web test` 20 个测试文件 / 220 tests 通过。
+> - 全量 `node scripts/docs-sync-audit.js`：退出码 0，`high=0, medium=0, refpath=0`；最终 `low=45` 为既有 `version` 36 条、`asof` 2 条（含保留 `as_of=2026-12-21` 的 `docs/security/auth-model.md` 仅路径同步 1 条）与受限网络导致的外部链接不可验证 7 条（另一次运行外部链接不可验证 65 条，随网络波动）。
+> - `graphify update .` 退出码 0（18665 nodes / 44235 edges / 1216 communities）；`git diff --check` 无错误。
+> - `docs/security/auth-model.md` 累计 diff 仅含两处路径字符串（`docs/api/config.schema.json` 与 `docs/rk3288-constraints.md`），未改动任何安全条款。

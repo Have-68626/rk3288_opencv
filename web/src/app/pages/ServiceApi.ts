@@ -3,7 +3,7 @@ import type { ApiEnvelope } from '../api/types'
 import type { LocalPrefs } from '../state/prefs'
 
 // Task W2-4（W-04）：服务管理页 REST 封装（对应 Task W2-3 的 /api/v1/service/* Admin 端点）。
-// 字段名与 ServiceGuardHttp.cpp statusJson() 及 docs/windows-web-spa/openapi.yaml 逐字一致，
+// 字段名与 ServiceGuardHttp.cpp statusJson() 及 docs/api/openapi.yaml 逐字一致，
 // 故意不做驼峰重命名，避免与后端 JSON 契约发生静默漂移。
 // 鉴权（Bearer Admin Token）与错误归一（ApiError，含 503 service_guard_unavailable）由 fetchJson 统一处理。
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) || ''

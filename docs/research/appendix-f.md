@@ -42,7 +42,7 @@ as_of=2026-09-15
 **但**设备侧是**旧 `vpu_service` 驱动，不是 MPP 框架**（无 `/dev/mpp*`、无 `/proc/mpp_service`），
 与本项目 `RK_HAVE_MPP` 路径的匹配性**从未真机验证**。
 设备画像细节引用 [rk3288-device-capability-survey-2026-09-17.md](rk3288-device-capability-survey-2026-09-17.md)
-与 [RK3288_CONSTRAINTS.md](../RK3288_CONSTRAINTS.md)，本文件不复述整张外设表。
+与 [rk3288-constraints.md](../rk3288-constraints.md)，本文件不复述整张外设表。
 
 ---
 

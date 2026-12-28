@@ -247,7 +247,7 @@ function resolveCrossRefPath(fromFile, rawPath) {
   // 写 [CHANGELOG.md] 时 GitHub 按当前目录相对解析为 docs/research/CHANGELOG.md（可能 404），
   // 短路会绕过相对解析导致漏报——故仅 dirname 为根时短路。
   if (rootFiles.has(raw) && path.posix.dirname(fromFile) === ".") return raw;
-  if (raw === "RK3288_CONSTRAINTS.md") return "docs/RK3288_CONSTRAINTS.md";
+  if (raw === "rk3288-constraints.md") return "docs/rk3288-constraints.md";
   // P3-5 修复：docs/ 前缀链接此前一律按仓库根归一化，导致 docs/foo/bar.md 写 docs/other.md 时
   // 门禁查根级 docs/other.md 放行，但 GitHub 按当前文件目录相对解析为 docs/foo/docs/other.md（404），
   // 造成 xref 缺失漏报。现统一按引用文件所在目录相对解析（GitHub 语义）：

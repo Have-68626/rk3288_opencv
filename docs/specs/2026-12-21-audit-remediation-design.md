@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-21
+as_of=2026-12-28
 -->
 
 # 全链路审计修复总纲设计（Win 服务运行时/服务管理 · Web/Android UI · 安全与数据 · 文档验收）
@@ -12,7 +12,7 @@ as_of=2026-12-21
 
 2026-12-21 对 `origin/master..HEAD`（`f0ba686..0d07087`，19 个提交）执行了四路只读审计：C++ 服务端/API/安全/脚本、Android、Web/文档事实核验、跨端安全与测试有效性；另用真实浏览器（Vite + 实际页面）复现了启动页对比度与侧栏折叠问题，并核查了 Windows 端服务管理/引擎启动能力的仓库现状。审计结论一致：核心密码学原语（HMAC/HKDF/PBKDF2/AEAD 会话与单调序号）、PSK 握手、RFC 6455 编解码、Token 摘要存储与作用域矩阵、Android 离线 PIN 慢哈希与锁屏组件本身质量较好；主要问题集中在**生产入口未装配、流式/WS 安全旁路、Store 复合写与并发竞态、Android 后台状态机失效与数据正确性、Web/Android 真实界面未被视觉验证、服务管理能力缺失以及文档/验收口径失真**。
 
-同时确认：当前仓库**没有**可用的“服务管理/页面启动本地引擎”实现；`docs/plans/2026-12-06-portable-bundle-plan.md` 设计过的 `vf-launcher` 尚未开工（全部步骤未勾选），旧 Win32 窗口已按 `docs/windows-web-spa/feature_parity.md` 下线。生产 Web SPA 由 `win_local_service` 自身托管，服务未启动时浏览器无法打开生产页面；开发模式 Vite 仅代理 `/api`，会显示 502。浏览器页面也不能直接拉起本机 exe，必须有一个独立的本地守护/启动器或系统服务。另经源码确认，`win_local_service_main.cpp` 从未注入助手运行时依赖，真实服务下 `/api/v1/assistant/*` 与 `/ws/assistant` 恒为 503。
+同时确认：当前仓库**没有**可用的“服务管理/页面启动本地引擎”实现；`docs/plans/2026-12-06-portable-bundle-plan.md` 设计过的 `vf-launcher` 尚未开工（全部步骤未勾选），旧 Win32 窗口已按 `docs/designs/web-spa-feature-parity.md` 下线。生产 Web SPA 由 `win_local_service` 自身托管，服务未启动时浏览器无法打开生产页面；开发模式 Vite 仅代理 `/api`，会显示 502。浏览器页面也不能直接拉起本机 exe，必须有一个独立的本地守护/启动器或系统服务。另经源码确认，`win_local_service_main.cpp` 从未注入助手运行时依赖，真实服务下 `/api/v1/assistant/*` 与 `/ws/assistant` 恒为 503。
 
 ## 2. 目标、非目标与总原则
 
@@ -42,7 +42,7 @@ as_of=2026-12-21
 - 基线架构：[2026-12-06-assistant-terminal-phase1-design.md](../specs/2026-12-06-assistant-terminal-phase1-design.md)（活跃 living；Phase 1 主设计，本总纲修复其实现与验收缺陷并补注引用）。
 - 上游演进：[2026-12-05-vision-core-service-evolution-design.md](../specs/2026-12-05-vision-core-service-evolution-design.md) 与 [2026-12-05-vision-core-service-evolution-plan.md](../plans/2026-12-05-vision-core-service-evolution-plan.md)（保持活跃，M4-6 暂停、M4-7 硬件阻塞、M4-9 部分真机项仍在其中）。
 - 服务管理/启动器衔接：[2026-12-06-portable-bundle-design.md](../specs/2026-12-06-portable-bundle-design.md) 与 [2026-12-06-portable-bundle-plan.md](../plans/2026-12-06-portable-bundle-plan.md)（保持活跃，**选项 A**：`vf_service_guard` 仅面向 Windows 且支持 `--portable`/`--data-dir`；`2026-12-06-portable-bundle-plan.md` 排在 Wave 2 之后，Windows 便携包内置 `vf_service_guard.exe` 并由 `vf-launcher.bat` 统一调用，Linux 便携包保持 `vf-launcher.sh` 直接管理 `linux_local_service`，`/api/v1/service/*` 在 Linux 返回 `503 service_guard_unavailable`）。
-- 文档治理衔接：[2026-12-06-docs-governance-consolidation-design.md](../specs/2026-12-06-docs-governance-consolidation-design.md) 与 [2026-12-06-docs-governance-consolidation-plan.md](../plans/2026-12-06-docs-governance-consolidation-plan.md)（保持活跃；阶段一已完成，**阶段二 Wave G4 必须排在本总纲 Wave 1–4 与 `2026-12-06-portable-bundle-plan.md` 全部落地之后**再执行，防止提前拆迁 `docs/windows-web-spa/` 打碎 Wave 2/4 Allowlist；本总纲归档动作与其 `status=snapshot` + 修链规则一致）。
+- 文档治理衔接：[2026-12-06-docs-governance-consolidation-design.md](../specs/2026-12-06-docs-governance-consolidation-design.md) 与 [2026-12-06-docs-governance-consolidation-plan.md](../plans/archive/2026-12-06-docs-governance-consolidation-plan.md)（保持活跃；阶段一已完成，**阶段二 Wave G4 必须排在本总纲 Wave 1–4 与 `2026-12-06-portable-bundle-plan.md` 全部落地之后**再执行，防止提前拆迁 `docs/windows-web-spa/` 打碎 Wave 2/4 Allowlist；本总纲归档动作与其 `status=snapshot` + 修链规则一致）。
 
 ### 3.2 归档清单（本次执行）
 
@@ -171,7 +171,7 @@ as_of=2026-12-21
   - 仅绑定 `127.0.0.1` 的控制 HTTP：`GET /api/guard/status`、`POST /api/guard/engine/start|stop|restart`、`GET /api/guard/logs?tail=N`。首次启动生成 32 字节随机持久主 token，按模式写入 `%LOCALAPPDATA%` 私有目录（收紧 ACL）或 `<dataDir>/guard/`；全部控制 API 常量时间校验 `X-VF-Guard-Token`；写操作校验 `Host`/`Origin`/`Sec-Fetch-Site`（回环白名单），拒绝非 loopback 绑定；不执行 shell 拼接、子进程 exe 固定为同目录。
   - 守护内嵌极简常驻管理页（同源，禁止跨源读取）：引擎停止时仍可在 `http://127.0.0.1:<guard_port>/` 查看状态、启动引擎、跳转主控制台；**`GET /` 绝不回显磁盘持久 `X-VF-Guard-Token`**，改用进程内存短期会话 token（或启动时控制台打印一次性回环会话链接换取），响应强制带 `Cache-Control: no-store`、`X-Frame-Options: DENY` 与 `Content-Security-Policy: frame-ancestors 'none'`。
   - **RAII 词法门禁**：若守护源码置于 `src/service/`，须复用 `SocketGuard` 并对 `HANDLE`/Job Object 做 RAII 包装，确保阻断门禁 `scripts/check-raii-violations.py` 维持 0 违规。
-- 共享服务路由新增 Admin 作用域 `/api/v1/service/status|start|stop|restart`，通过 `ServiceGuardClient` 用守护 token 访问本地控制 API；非 Windows 平台（Linux `linux_local_service`）经平台编译隔离/空守护配置优雅返回 `503 service_guard_unavailable`，守护不可用时亦返回 `503 service_guard_unavailable`；同步更新 OpenAPI 与 `docs/windows-web-spa/feature_parity.md`。
+- 共享服务路由新增 Admin 作用域 `/api/v1/service/status|start|stop|restart`，通过 `ServiceGuardClient` 用守护 token 访问本地控制 API；非 Windows 平台（Linux `linux_local_service`）经平台编译隔离/空守护配置优雅返回 `503 service_guard_unavailable`，守护不可用时亦返回 `503 service_guard_unavailable`；同步更新 OpenAPI 与 `docs/designs/web-spa-feature-parity.md`。
 - Web SPA 新增懒加载 `#/service`「服务管理」页：侧栏独立入口（使用与概览/助手不同的图标）、中英双语、懒加载 chunk 保持首屏 eager ≤700KB；展示守护/引擎状态（PID、端口、版本、运行时长、最近退出原因、健康状态），提供重启/停止（二次确认）/启动操作（经 Admin API 或跳转守护内嵌页），错误与禁用态清晰。
 - 便携包衔接（**选项 A**）：`2026-12-06-portable-bundle-plan.md` 排在 Wave 2 之后；Windows 便携包将 `vf_service_guard.exe` 纳入 `COMPONENT vf_portable`，由 `vf-launcher.bat` 统一调用并透传 `--portable`/`--data-dir`（不写宿主机 `%LOCALAPPDATA%`）；Linux 便携包保持 `vf-launcher.sh` 直接管理 `linux_local_service`（不依赖 `.exe` 守护）。
 

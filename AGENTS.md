@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=process
 status=living
-as_of=2026-12-07
+as_of=2026-12-28
 -->
 
 # 项目 AI 助手协作指南
@@ -77,8 +77,8 @@ merge_strategy=squash_and_merge
 
 ## 配置、模型与存储
 
-- Windows 配置事实源为 `%APPDATA%/rk_wcfr/config.json`，契约见 [JSON Schema](docs/windows-web-spa/config.schema.json)；旧 INI 仅用于迁移。样例 `post_url` 为空，需要上报时显式配置接收端。
-- Windows REST API 以 [OpenAPI](docs/windows-web-spa/openapi.yaml)为规范入口，实际 HTTP 服务为自研 Winsock `HttpFacesServer`；CivetWeb 目录是未编入目标的第三方源码与许可快照。
+- Windows 配置事实源为 `%APPDATA%/rk_wcfr/config.json`，契约见 [JSON Schema](docs/api/config.schema.json)；旧 INI 仅用于迁移。样例 `post_url` 为空，需要上报时显式配置接收端。
+- Windows REST API 以 [OpenAPI](docs/api/openapi.yaml)为规范入口，实际 HTTP 服务为自研 Winsock `HttpFacesServer`；CivetWeb 目录是未编入目标的第三方源码与许可快照。
 - 新独立构建、模型转换、依赖源与报告按[存储规范](docs/guides/repository-storage-layout.md)分类。工具固定的 `app/build`、`app/.cxx`、`web/node_modules` 留在默认位置；已有 CMake 树不直接搬移。
 - `cache/` 和 ignore 规则不等于可删除。先查消费者、冻结目标与摘要、核对回滚能力，再按获批范围清理；历史专批删除授权不适用于新文件。
 - 源码、规则、公共夹具、许可和脱敏结论入库；模型权重、AAR、私有媒体、依赖包与原始日志按各自忽略规则保留本地，不执行笼统的 `git add -A`。

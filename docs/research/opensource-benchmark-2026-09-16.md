@@ -70,7 +70,7 @@ opencv-mobile **只保留 5 个**（`core` / `imgproc` / 定制 `highgui` / `fea
 
 ### 1.4 另一条建议方向正确但缺具体参照
 
-原报告建议"把 Windows 本地服务降级为本地 REST/WebSocket 适配层"。方向对，但未给出可核对的参照。补充：本类项目的 REST 设计已高度趋同（详见 §3.3），可直接对照本项目 `docs/windows-web-spa/openapi.yaml` 做端点命名与语义对齐。
+原报告建议"把 Windows 本地服务降级为本地 REST/WebSocket 适配层"。方向对，但未给出可核对的参照。补充：本类项目的 REST 设计已高度趋同（详见 §3.3），可直接对照本项目 `docs/api/openapi.yaml` 做端点命名与语义对齐。
 
 ---
 
@@ -183,7 +183,7 @@ kailash-py 给出了同一动机的清晰表述：**"静默回退是'我的训�
 ### 4.1 原报告 8 条中需要修正的
 
 - **原第 2 条（迁移 opencv-mobile）** —— 见 §1.3，改为"借配方不借包"，或先收敛适配器再评估
-- **原第 3 条（本地服务降级为 REST 适配层）** —— 方向对；补具体参照：用 Raray Vision / IRIS 的端点设计对照 `docs/windows-web-spa/openapi.yaml`（见 §4.2 参照表）
+- **原第 3 条（本地服务降级为 REST 适配层）** —— 方向对；补具体参照：用 Raray Vision / IRIS 的端点设计对照 `docs/api/openapi.yaml`（见 §4.2 参照表）
 
 其余 6 条（复用 ncnn-android 模板、标准媒体服务器、NVR 分层解耦、INT8 可重复实验、加密威胁模型先行、百度基线）成立。
 

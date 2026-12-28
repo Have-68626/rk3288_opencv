@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-07
+as_of=2026-12-28
 -->
 
 # RK3288 指纹 / 读卡外设接入设计（未落地）
@@ -23,13 +23,13 @@ as_of=2026-12-07
 
 本文的定位是**补齐这份设计**：说明"是什么 / 为什么这样设计"，并**逐项标注未核实项**。设备画像的
 细节不在本文重述，统一引用单一事实源：`docs/research/rk3288-device-capability-survey-2026-09-17.md`
-与 `../RK3288_CONSTRAINTS.md`。本文只描述与该外设接入直接相关的那一小部分设备事实。
+与 `../rk3288-constraints.md`。本文只描述与该外设接入直接相关的那一小部分设备事实。
 
 ## 2. 设备事实基线
 
 本节事实以 **2026-09-18 一轮只读取证** 为准。该轮取证的事实集是**本机临时件、不入库**，故本节
 **不再以任何小节号引用它**（以下简称「**本轮取证**」）；每条事实**就地写全**，或改引**仓库内**出处——
-落地结论另见 `docs/RK3288_CONSTRAINTS.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`。
+落地结论另见 `docs/rk3288-constraints.md` §0.4 与 `docs/research/rk3288-device-capability-survey-2026-09-17.md`。
 **不自行推算设备行为**；取证范围之外的数字一律视为未取证。
 
 ### 2.1 设备节点与权限
@@ -192,7 +192,7 @@ as_of=2026-12-07
    未取证。
 3. **enforcing SELinux 下 `/dev/sg0` 可访问**——未取证（当前为 permissive，§2.1）。
 4. **该设备确为指纹仪**——**已认定**（§3.1：端到端指纹图像 + Futronic 系 SDK + 指位与读卡区物理分开）。**尚未验证的是它是否兼具读卡功能**；若兼具，§5 须补低熵标识的存储路径。
-5. **机 B 的 `/data` 余量足以承载落盘**——机 B 仅余 624M（见 `docs/research/rk3288-device-capability-survey-2026-09-17.md` §7.1 与 `docs/RK3288_CONSTRAINTS.md` §3.3），**是现实约束**（§7）。
+5. **机 B 的 `/data` 余量足以承载落盘**——机 B 仅余 624M（见 `docs/research/rk3288-device-capability-survey-2026-09-17.md` §7.1 与 `docs/rk3288-constraints.md` §3.3），**是现实约束**（§7）。
 
 ## 5. 模板与数据的存储设计
 
@@ -285,7 +285,7 @@ as_of=2026-12-07
 4. **`/dev/sg0` 的 SELinux 上下文未取证**（§2.1）：当前为 permissive，**enforcing 下可访问性未知**。
    （任务交接写作 `/data/sg0`，实际设备节点为 `/dev/sg0`。）
 5. **机 B 的 `/data` 仅余 624M**（见 `docs/research/rk3288-device-capability-survey-2026-09-17.md` §7.1，87% 已用）：**对模板 / 日志落盘空间是现实约束**。
-   任何"按 1.7G 规划落盘"的假设在机 B 上会直接踩坑；`RK3288_CONSTRAINTS.md` 的"/data 空间不足导致
+   任何"按 1.7G 规划落盘"的假设在机 B 上会直接踩坑；`rk3288-constraints.md` 的"/data 空间不足导致
    落盘失败"在机 B 上是现实约束而非假想。
 6. **`WINUIM` 是否为两台上都可用**：两台的 `sg0` INQUIRY **相同**（本轮取证）；端到端采集
    （设备打开 → 读 SN → 采原始图 → 转 BMP → 生成模板）**记录在
@@ -308,5 +308,5 @@ as_of=2026-12-07
   `/sys/class/scsi_device/…/{inquiry,vpd_pg80,vpd_pg83}` 的读取（读取即下发命令）。
 - **不动读写卡器**：不刷卡、不假设其为读卡器、不为读卡器设计交互。
 - **不改任何配置**：不改 `scaling_governor`、不 `setprop`、不 `adb root` / `remount`、不 push / install。
-- **不改其它文档**：`docs/index.md`、`docs/RK3288_CONSTRAINTS.md`、`docs/capability-matrix.md`、
+- **不改其它文档**：`docs/index.md`、`docs/rk3288-constraints.md`、`docs/capability-matrix.md`、
   `AGENTS.md`、`CLAUDE.md` 等由其它代理负责，本文只引用其结论（单一事实源见 §1）。

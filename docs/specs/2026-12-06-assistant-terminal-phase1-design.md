@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-27
+as_of=2026-12-28
 -->
 
 # 个人桌面助手终端 Phase 1 设计（三节点同步 · 传统黄历信息流 · 高控自研设备锁 · 大模型能力接缝）
@@ -348,7 +348,7 @@ as_of=2026-12-27
 
 1. **Device Owner 激活前提**：Android 7.1.2 执行 `dpm set-device-owner` 要求设备上无已登录系统账号且未预先配置其他 Device Owner；需在机 A（`69d83c2ce659`）与机 B（`f09acaca146d`）实机分别核验，并验证无障碍兜底回退链路。
 2. **标牌 ROM 与 Lock Task / 投屏协同**：需实机核验 `com.ys.hidebar` / 沉浸模式与 `startLockTask()` / `stopLockTask()` 切换原桌面及 `spacedesk` 时是否存在状态栏残留、黑屏或输入焦点丢失。
-3. **2GB RAM 与存储压力**：机 B `/data` 仅余 624MB，需实测启用助手模块 + `CameraForegroundService` + 嵌入式 WebSocket + 历法库后的常驻内存峰值（须控制在 `RK3288_CONSTRAINTS.md` 512MB 预算内）与本地缓存磁盘上限。
+3. **2GB RAM 与存储压力**：机 B `/data` 仅余 624MB，需实测启用助手模块 + `CameraForegroundService` + 嵌入式 WebSocket + 历法库后的常驻内存峰值（须控制在 `rk3288-constraints.md` 512MB 预算内）与本地缓存磁盘上限。
 4. **死电池重启断网双机实测**：需真机模拟“拔电/重启导致时钟回退 + 断开笔记本 + 双机改同一条待办 + 笔记本回归”端到端验证：无断连、不锁死、产生 `[冲突副本]`、锚点正确恢复。
 
 ### 10.2 Phase 2+ 独立后续项目路由

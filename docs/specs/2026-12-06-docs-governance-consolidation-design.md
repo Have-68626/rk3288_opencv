@@ -1,12 +1,12 @@
 <!-- DOCSYNC_DOC
 type=design
 status=living
-as_of=2026-12-21
+as_of=2026-12-28
 -->
 
 # 全仓文档治理收口与架构标准化设计（两阶段零干扰 · Loop 方案 A · 归档清噪 · 语义收口 · 契约迁移）
 
-> **实现状态声明**：本文是全仓文档治理收口的**上游设计事实源**。实施计划见 [2026-12-06-docs-governance-consolidation-plan.md](../plans/2026-12-06-docs-governance-consolidation-plan.md)；**阶段一（Waves G1–G3）已完成**，阶段二（Wave G4）待后续演进线、`2026-12-21` 全链路审计修复总纲（Wave 1–4）与绿色便携包全部收口后执行。
+> **实现状态声明**：本文是全仓文档治理收口的**上游设计事实源**。实施计划见 [2026-12-06-docs-governance-consolidation-plan.md](../plans/archive/2026-12-06-docs-governance-consolidation-plan.md)（已归档快照）；**阶段一（Waves G1–G3）与阶段二（Wave G4）均已完成（2026-12-28）**。
 
 ## 1. 意图、定位与两阶段零干扰排期（已拍板 `2A`）
 
@@ -32,7 +32,7 @@ as_of=2026-12-21
 1. **彻底清退零运行 Loop 脚手架（已拍板方案 A）**：安全删除 9 个 Loop 脚手架受跟踪文件，同时**保留并改写** `docs/safety.md` 的通用高风险路径拒绝清单与 MCP 权限边界，断绝 `docs/tooling/claude-code-permission-approval.md` 权威引用断链。
 2. **活跃工作区瘦身与 7 天滞后复发治本（第 1 档 + `3A`）**：将 `docs/plans/` 根目录 12 份非活跃计划与 `docs/audits/` 根目录 4 份十月报告规范归档；在 `M2-3b` 收口或 Wave G2 起始清零全部 6 条旧服务路径 `refpath`；**升级 `scripts/lib/docs-audit/version-freshness.js` 识别 `DOCSYNC_DOC` 头部 `as_of=`**，将 `docs-sync-audit` 压至 `high=0, medium=0, low≈0` 且不再每 7 天被动全库复发；为 `docs/index.md` 顶部补充 ≤12 行高频直达导航。
 3. **固化目录职责语义（第 2 档）**：新建 `docs/specs/archive/` 与 `docs/tooling/`，固化 `docs/designs/`（无日期长期活子系统设计）与 `docs/specs/`（带日期项目立项规格）的唯一边界；将两份随 PR #498 合并的 `2026-10-21-build-*` 设计规范归入 `docs/specs/archive/`；在索引中将历史调研附录分组收敛。
-4. **深度命名与子系统目录标准化（第 3 档 · 阶段二）**：在全部演进计划落地后，原子化将 `docs/RK3288_CONSTRAINTS.md` / `docs/RK3288_OPTIMIZATION.md` 规范为 kebab-case，并将 `docs/windows-web-spa/` 拆解并入 `docs/api/`（`openapi.yaml`、`config.schema.json`）、`docs/architecture/` 与 `docs/designs/`，同步更新全量消费者。
+4. **深度命名与子系统目录标准化（第 3 档 · 阶段二）**：在全部演进计划落地后，原子化将 `docs/` 根下 `RK3288_CONSTRAINTS.md` / `RK3288_OPTIMIZATION.md` 规范为 kebab-case，并将 `docs/windows-web-spa/` 拆解并入 `docs/api/`（`openapi.yaml`、`config.schema.json`）、`docs/architecture/` 与 `docs/designs/`，同步更新全量消费者。
 
 ### 2.2 非目标（Non-Goals）
 
@@ -46,7 +46,7 @@ as_of=2026-12-21
 
 - **严禁使用 `git revert e062b4b` 移除 Loop**：后续 PR 已修改相关文档，`revert` 会制造合并冲突并复活过期内容，必须采用独立正向删除/改写提交。
 - **严禁阶段一破坏任何演进计划 Allowlist**：阶段一（G1–G3）严禁修改 `docs/plans/2026-12-05-vision-core-service-evolution-plan.md` `M4` Allowlist 路径、`docs/plans/archive/2026-12-06-assistant-terminal-phase1-plan.md` 任务路径、`docs/plans/2026-12-06-portable-bundle-plan.md`、`docs/security/auth-model.md` 或 Web 单测。
-- **严禁孤立搬移 Wave G4 强消费路径文档**：未同步更新全部脚本、Web 单测、`auth-model.md`（在阶段二显式授权修订）与注释时，绝不提前 `git mv` `docs/RK3288_CONSTRAINTS.md` 或 `docs/windows-web-spa/` 内文件。
+- **严禁孤立搬移 Wave G4 强消费路径文档**：未同步更新全部脚本、Web 单测、`auth-model.md`（在阶段二显式授权修订）与注释时，绝不提前 `git mv` `docs/` 根下 `RK3288_CONSTRAINTS.md` 或 `docs/windows-web-spa/` 内文件。
 - **严禁触碰既有工作区 `M CLAUDE.md` 或漏更 `graphify update .`**。
 
 ---
@@ -87,8 +87,8 @@ as_of=2026-12-21
 本阶段严格排在 **`M4` + `2026-12-06` 桌面助手 Phase 1 + `2026-12-21` 全链路审计修复总纲（Wave 1–4） + `2026-12-06` 绿色便携包全部合入之后**，一次性原子完成以下两项：
 
 1. **全大写硬件参考件 kebab-case 化**：
-   - `docs/RK3288_CONSTRAINTS.md` → 迁为同目录 `rk3288-constraints.md`；
-   - `docs/RK3288_OPTIMIZATION.md` → 迁为同目录 `rk3288-optimization.md`；
+   - `docs/` 根下 `RK3288_CONSTRAINTS.md` → 迁为同目录 `rk3288-constraints.md`；
+   - `docs/` 根下 `RK3288_OPTIMIZATION.md` → 迁为同目录 `rk3288-optimization.md`；
    - **原子联动全部消费方**：`scripts/docs-sync-audit.js`（路径、内容规则与告警前缀）、`scripts/lib/docs-audit/markdown-links.js`（L250 裸名短路规则同步更新）、`tests/scripts/docs-sync-audit-gate.test.js`、`tests/scripts/docs-sync-audit.test.js`、`docs/security/auth-model.md`（L236，经本阶段批准做纯路径同步）、服务源码头注释（`StreamSessionRunner.h` 等），以及全仓所有 `.md` 引用。
 2. **`docs/windows-web-spa/` 拆解归位（回归按职责分目录）**：
    - 新建 `docs/api/`（仅存 `.yaml`/`.json` 机器契约，不受 `.md` 元数据/索引约束）：迁入 `openapi.yaml` 与 `config.schema.json`；

@@ -536,7 +536,7 @@ HttpResp handleGetAcceleration(const HttpReq&, EndpointContext& ctx) {
 HttpResp handleGetOpenApi(const HttpReq&, EndpointContext&) {
     // OpenAPI 3.0.3 规范 JSON（B08-005 治理项）：修复前为占位响应（仅含 note 字段，
     // 无 openapi/info/paths 结构）。此处返回真实规范文档。
-    // 注意同步关系：运行时以本内嵌 JSON 为事实源；docs/windows-web-spa/openapi.yaml
+    // 注意同步关系：运行时以本内嵌 JSON 为事实源；docs/api/openapi.yaml
     // 为文档镜像。两者的 `METHOD path` 集合与逐条 summary 由 tests/scripts/openapi-mirror.test.js
     // 机械比对（本注释此前声称「S3 三方校验要求两者 paths 集合一致」，而仓内**并无**该实现——
     // 该措辞已由上述测试取代）。新增/变更端点时须同时更新本字符串与 openapi.yaml。

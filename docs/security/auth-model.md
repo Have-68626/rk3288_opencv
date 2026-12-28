@@ -34,7 +34,7 @@ Windows 本地服务（`win_local_service`，HttpFacesServer，Winsock）提供�
   遵循 RFC 6750 的 Bearer 用法。
 - **Token 来源**：环境变量 **`RK_WCFR_HTTP_AUTH_TOKEN`**，在
   `HttpFacesServer::start()` 时读取一次并缓存。
-  - **配置字段 `http.authToken` 本项不实现**，理由：`docs/windows-web-spa/config.schema.json`
+  - **配置字段 `http.authToken` 本项不实现**，理由：`docs/api/config.schema.json`
     的 `http` 段为 `additionalProperties:false` 且仅含 `enable`/`port`，新增字段须同步
     schema + 序列化 + 脱敏回写 + 相关测试，超出本项允许路径（config.schema 不在
     `docs/security/` 安全规格路径内）。**此扩展登记为待办，交由 CONFIG 任务承接**。
@@ -289,7 +289,7 @@ Bearer Token 与助手 PIN 信封等敏感字段经明文 HTTP 传输时存在�
 - SSE/MJPEG 会话可被**无限期持有**（线程占用，且与全局配额争夺全部 64 个连接槽位）。
 
 **预算依据（产品）**：
-- **MJPEG FPS 预算 = 20fps**（帧间最小间隔 50ms）。依据 `docs/RK3288_CONSTRAINTS.md`
+- **MJPEG FPS 预算 = 20fps**（帧间最小间隔 50ms）。依据 `docs/rk3288-constraints.md`
   §1.3/§1.6：相机输入 720p@15-30fps；预览通道人眼 ≥15fps 已平滑，20fps 把每流
   JPEG 编码 CPU 封顶（720p q80 ≈ 20ms/帧 → 20fps ≈ 单核 40%），恶意客户端无法
   迫使服务端按源帧率编码。

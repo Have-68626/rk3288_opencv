@@ -95,7 +95,7 @@ function createCleanFixture() {
     "",
   ].join("\n"));
 
-  write(root, "docs/RK3288_CONSTRAINTS.md", docMeta("reference", "living") + [
+  write(root, "docs/rk3288-constraints.md", docMeta("reference", "living") + [
     "# RK3288 约束文档",
     "",
     "## 硬件限制",
@@ -131,7 +131,7 @@ function createCleanFixture() {
     "| 文件 | 说明 |",
     "|---|---|",
     "| `index.md` | 本文件 |",
-    "| `RK3288_CONSTRAINTS.md` | 约束 |",
+    "| `rk3288-constraints.md` | 约束 |",
     "| `bsp/BSP_EVIDENCE_STATUS.md` | BSP 证据 |",
     "| `../README.md` | 项目简介 |",
     "| `../DEVELOP.md` | 开发指南 |",
@@ -213,7 +213,7 @@ test("Q-CQ-B08-007：markdownlint-cli2 非零退出时门禁必须失败（退�
 // 按指定的 MUST 清单重写 BSP 三件套：约束文档策略块、defconfig、运行态内核快照。
 // defconfigIds 少于 mustIds 即人为制造 MUST 缺失，用于验证 3% 容差边界。
 function writeBspPolicy(root, mustIds, defconfigIds, kernelIds) {
-  write(root, "docs/RK3288_CONSTRAINTS.md", docMeta("reference", "living") + [
+  write(root, "docs/rk3288-constraints.md", docMeta("reference", "living") + [
     "# RK3288 约束文档",
     "",
     "## 硬件限制",

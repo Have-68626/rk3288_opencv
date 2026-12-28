@@ -228,8 +228,8 @@ JsonValue JsonSchemaValidator::buildSettingsDocSchema() {
             // 上界 64 的推导：LbphEmbedder 每 cell 归一化（Σ=1，共 gridX*gridY = 64 个 cell），
             //   chiSquareDistance = 0.5·Σ(a−b)²/(a+b)；由 (a−b)² ≤ (a+b)² 得单 cell 项 ≤ 2 ⇒ 全局上界 64。
             //   取 > 64 时 `distance <= thr` 恒真、阈值形同虚设（此前 max=100000 正是该形态）。
-            // 与 docs/windows-web-spa/config.schema.json 的 `recognition.identifyThreshold`、
-            //   docs/windows-web-spa/openapi.yaml 的 `RecognitionSettings.identifyThreshold` **三方同值**
+            // 与 docs/api/config.schema.json 的 `recognition.identifyThreshold`、
+            //   docs/api/openapi.yaml 的 `RecognitionSettings.identifyThreshold` **三方同值**
             //   （1 / 64；逐处核对过），改这里必须同步改那两处。
             //   ★ 三处一律按**键名 / 组件名**引用（本仓规则：行号易漂移、应以符号为锚点）——旧版本注释
             //     用的是行号，且其中 openapi 那处已漂到别的键（写 `:655`，实际那是 `arcFaceInputName`），

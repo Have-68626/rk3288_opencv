@@ -1,7 +1,7 @@
 <!-- DOCSYNC_DOC
 type=plan
 status=living
-as_of=2026-12-17
+as_of=2026-12-28
 -->
 
 # 视觉识别核心与本地服务系统演进执行手册（M1–M4 · 面向弱执行模型 SOP 版）
@@ -667,7 +667,7 @@ flowchart TD
 - **前置依赖**：`M4-1a` 已合入。
 - **Files / Allowlist:**
   - Create: 在服务公共头目录新建 `RtspStreamSource.h`、服务源码目录新建 `RtspStreamSource.cpp`
-  - Modify: 服务层 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`web/src/app/pages/settings/CameraUploadSection.tsx`、`src/service/app/webroot/`（M2 后新 webroot 位置）、`tests/scripts/config-contract.test.js`、`tests/scripts/openapi-mirror.test.js`
+  - Modify: 服务层 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.cpp`、`docs/api/config.schema.json`、`docs/api/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`web/src/app/pages/settings/CameraUploadSection.tsx`、`src/service/app/webroot/`（M2 后新 webroot 位置）、`tests/scripts/config-contract.test.js`、`tests/scripts/openapi-mirror.test.js`
   - Test: `test_frame_sources.cpp`、`tests/win/test_win_json_config_validate.cpp`、Web Vitest 与 `tests/scripts/config-contract.test.js`
 - **Interfaces:**
   - Produces:
@@ -699,7 +699,7 @@ flowchart TD
 - **前置依赖**：`M4-1b` 已合入。
 - **Files / Allowlist:**
   - Create: 在服务公共头目录新建 `ServiceCliArgs.h`、服务源码目录新建 `ServiceCliArgs.cpp`；在服务测试目录下新建 `test_service_cli_args.cpp`
-  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/windows-web-spa/feature_parity.md`、`cmake/linux.cmake`、`cmake/windows.cmake`、`CMakeLists.txt`、`docs/capability-matrix.md`、`tests/win/win_unit_tests_main.cpp`
+  - Modify: 服务入口 `win_local_service_main.cpp`、服务 `WinConfig.h`、`WinConfig.cpp`、`WinJsonConfig.h`、`WinJsonConfig.cpp`、`JsonSchemaValidator.cpp`、`JsonEndpointHandlers.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`docs/api/config.schema.json`、`docs/api/openapi.yaml`、`web/src/app/api/types.ts`、`web/src/app/pages/PreviewPage.tsx`、`docs/designs/web-spa-feature-parity.md`、`cmake/linux.cmake`、`cmake/windows.cmake`、`CMakeLists.txt`、`docs/capability-matrix.md`、`tests/win/win_unit_tests_main.cpp`
   - Test: `test_service_cli_args.cpp`、`tests/win/test_win_json_config.cpp`、`tests/win/test_frame_sources.cpp`、`tests/scripts/config-contract.test.js`
 - **Interfaces:**
   - Consumes: `WinJsonConfigStore`（`FACE-CONFIG-017` `envFreeCfg_` 机制）、M4-1b 的 `SourceConfig` / `IFrameSource` 工厂。
@@ -728,7 +728,7 @@ flowchart TD
   - 扩展 `WinJsonConfigStore` 持有不可变 `CliOverrides` 叠加层，并按上述规则实现 `--source` 的类型推断与锁定；
   - `FramePipeline` 新增 `switchFrameSource(const SourceConfig&)`（复用 M4-1b 的工厂与关停顺序），`classifyChange` 增加 `ChangeKind::Source` 分支，`ensureCameraRunning` 对非相机源跳过；
   - 同步四端 Schema 添加 `camera.flipX`/`camera.flipY`（默认 `false`）、更新 `handleFlipCamera` 落盘与 `classifyChange`；
-  - 更新 `docs/windows-web-spa/feature_parity.md` 备注与 `cmake/linux.cmake` 交叉编译探测逻辑（需验证 `linux-arm-cross` 环境缺失时不破坏默认交叉 job）。
+  - 更新 `docs/designs/web-spa-feature-parity.md` 备注与 `cmake/linux.cmake` 交叉编译探测逻辑（需验证 `linux-arm-cross` 环境缺失时不破坏默认交叉 job）。
 - [x] **Step 4: 验证通过（GREEN）**
   - Run: Windows `win_unit_tests`；WSL `linux_local_service` + `linux_service_smoke`；Windows PowerShell Web 构建与契约测试 `config-contract.test.js`、`openapi-mirror.test.js`、`web-contract.test.js`。
   - Expected: 全部 PASS。
@@ -744,7 +744,7 @@ flowchart TD
 
 - **前置依赖**：`M4-2a` 已合入。**红线：必须先更新锁定的 `docs/security/auth-model.md`，再改服务端代码！**
 - **Files / Allowlist:**
-  - Modify: `docs/security/auth-model.md`、`SECURITY.md`、`docs/security/enablement-plan.md`、`docs/capability-matrix.md`、服务层 `HttpFacesServer.h`、`HttpFacesServer.cpp`、`win_local_service_main.cpp`、`tests/win/test_http_faces_server.cpp`、`docs/windows-web-spa/openapi.yaml`、`docs/guides/linux-service-deploy.md`
+  - Modify: `docs/security/auth-model.md`、`SECURITY.md`、`docs/security/enablement-plan.md`、`docs/capability-matrix.md`、服务层 `HttpFacesServer.h`、`HttpFacesServer.cpp`、`win_local_service_main.cpp`、`tests/win/test_http_faces_server.cpp`、`docs/api/openapi.yaml`、`docs/guides/linux-service-deploy.md`
   - Test: `tests/win/test_http_faces_server.cpp`
 - **Interfaces:**
   - Consumes: `ServiceCliArgs::host`、`HttpFacesServer::start(..., const std::string& bindHost = "127.0.0.1")`、`VF_SERVICE_HTTP_AUTH_TOKEN` / `RK_WCFR_HTTP_AUTH_TOKEN`。
@@ -780,7 +780,7 @@ flowchart TD
 
 - **前置依赖**：`M4-2b` 已合入。
 - **Files / Allowlist:**
-  - Modify: 服务层 `FaceDatabase.h`、`FaceDatabase.cpp`、`IRecognizer.h`、`ProfileWinRecognizer.h`、`ProfileWinRecognizer.cpp`、`ArcFaceWinRecognizer.h`、`ArcFaceWinRecognizer.cpp`、`FaceRecognizer.h`、`FaceRecognizer.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`EndpointRegistry.h`、`EndpointRegistry.cpp`、`JsonEndpointHandlers.cpp`、`HttpFacesServer.cpp`（将 `PATCH` 纳入 `csrfCheckPasses`）、`docs/windows-web-spa/openapi.yaml`、`docs/security/auth-model.md`（补充 `/api/v1/persons*` 至需认证清单）
+  - Modify: 服务层 `FaceDatabase.h`、`FaceDatabase.cpp`、`IRecognizer.h`、`ProfileWinRecognizer.h`、`ProfileWinRecognizer.cpp`、`ArcFaceWinRecognizer.h`、`ArcFaceWinRecognizer.cpp`、`FaceRecognizer.h`、`FaceRecognizer.cpp`、`FramePipeline.h`、`FramePipeline.cpp`、`EndpointRegistry.h`、`EndpointRegistry.cpp`、`JsonEndpointHandlers.cpp`、`HttpFacesServer.cpp`（将 `PATCH` 纳入 `csrfCheckPasses`）、`docs/api/openapi.yaml`、`docs/security/auth-model.md`（补充 `/api/v1/persons*` 至需认证清单）
   - Test: `tests/win/test_face_database_encryption.cpp`、`tests/win/test_profile_runtime.cpp`、`tests/win/test_endpoint_registry.cpp`、`tests/win/test_http_faces_server.cpp`、`tests/scripts/openapi-mirror.test.js`
 - **Interfaces:**
   - Produces:
@@ -856,7 +856,7 @@ flowchart TD
 - **前置依赖**：`M4-3a` 已合入。**Web 全部构建/测试命令必须在 Windows PowerShell 执行**。
 - **Files / Allowlist:**
   - Create: 在 `web/src/app/api/` 下新建 `persons.ts`；在 `web/src/app/pages/` 下新建 `PersonsPage.tsx` 及 `web/src/app/pages/__tests__/` 下的 `PersonsPage.test.tsx`；在 `web/cypress/e2e/` 下新建 `persons.cy.ts`
-  - Modify: `web/src/App.tsx`（添加 `React.lazy` `/persons` 路由）、`web/src/app/ui/MainLayout.tsx`（侧栏新增「人员库」菜单项，保持「人脸结果」对应 `/faces`）、`web/src/app/api/paths.ts`、`web/src/app/api/types.ts`、`src/service/app/webroot/`（M2 后新静态产物目录）、`docs/windows-web-spa/feature_parity.md`
+  - Modify: `web/src/App.tsx`（添加 `React.lazy` `/persons` 路由）、`web/src/app/ui/MainLayout.tsx`（侧栏新增「人员库」菜单项，保持「人脸结果」对应 `/faces`）、`web/src/app/api/paths.ts`、`web/src/app/api/types.ts`、`src/service/app/webroot/`（M2 后新静态产物目录）、`docs/designs/web-spa-feature-parity.md`
   - Test: `PersonsPage.test.tsx`、`web/src/__tests__/App.routes.test.tsx`、`persons.cy.ts`、`tests/scripts/web-contract.test.js`
 - **Interfaces:**
   - Consumes: `GET /api/v1/persons`、`DELETE /api/v1/persons/{id}`、`PATCH /api/v1/persons/{id}`（使用 `encodeURIComponent(personId)` 编码路径参数）。
@@ -887,7 +887,7 @@ flowchart TD
 - **前置依赖**：`M4-3c` 已合入。
 - **Files / Allowlist:**
   - Create: 在 `web/src/app/i18n/` 下新建 `index.ts`、`zh-CN.ts`、`en-US.ts`（按语言动态加载，避免把双份完整词典同时打入首屏主包）及 `web/src/app/i18n/__tests__/` 下的 `i18n.test.ts`
-  - Modify: `web/src/App.tsx`、`web/src/app/ui/MainLayout.tsx`、`web/src/app/pages/*.tsx`（`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、`PersonsPage`、`SettingsPage`、`LocalSettingsTab`、`ServerSettingsTab`、`settings/*.tsx`）、`web/src/app/ui/DegradedBanner.tsx`、`web/src/app/ui/badge.ts`、`src/service/app/webroot/`、`docs/windows-web-spa/feature_parity.md`
+  - Modify: `web/src/App.tsx`、`web/src/app/ui/MainLayout.tsx`、`web/src/app/pages/*.tsx`（`HomePage`、`SplashPage`、`PreviewPage`、`FacesPage`、`PersonsPage`、`SettingsPage`、`LocalSettingsTab`、`ServerSettingsTab`、`settings/*.tsx`）、`web/src/app/ui/DegradedBanner.tsx`、`web/src/app/ui/badge.ts`、`src/service/app/webroot/`、`docs/designs/web-spa-feature-parity.md`
   - Test: `i18n.test.ts`、全部 `web/src/app/**/__tests__/*.test.ts(x)`、Cypress E2E 语言切换回归
 - **Interfaces:**
   - Produces: 类型安全词典键对齐检查（编译期约束 `en-US` 与 `zh-CN` 键集合完全相同，缺键报 TS 错误）+ `useI18n()` Hook；移除 `LocalSettingsTab` 原“仅限组件库双语”限制提示，同步更新 `feature_parity.md`。
@@ -899,7 +899,7 @@ flowchart TD
   - Run（Windows PowerShell）: `pnpm -C web test`
   - Expected: FAIL，目前页面正文硬编码中文。
 - [x] **Step 3: 最小实现按需词典与全页替换（GREEN）**
-  - 创建按 `prefs.language` 动态 `import` 的轻量词典，替换全部页面与状态组件硬编码文案，更新 `LocalSettingsTab.tsx` 说明与 `docs/windows-web-spa/feature_parity.md`，重建 `webroot`。
+  - 创建按 `prefs.language` 动态 `import` 的轻量词典，替换全部页面与状态组件硬编码文案，更新 `LocalSettingsTab.tsx` 说明与 `docs/designs/web-spa-feature-parity.md`，重建 `webroot`。
 - [x] **Step 4: 验证通过（GREEN）**
   - Run（Windows PowerShell）: `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check && pwsh -NoProfile -File scripts/run-web-e2e.ps1`
   - Expected: 全部 PASS（特别确认中英双词典未击穿 `700 KB` 预算且全部既有 E2E 选择器兼容或同步通过）。
@@ -1056,7 +1056,7 @@ flowchart TD
 - **前置依赖**：`M4-2a`、`M4-5`、`M3-2`、`M3-3` 已合入。**范围限定**：仅服务端预览像素路径；Android 与 Web 侧不在本卡。
 - **Background**：`M4-2a` 只解析 `--headless` 并在启动事件标注，`M4-5` 因当时前置未合入未实现其接口要求的「禁用静态预览合成与 JPEG 编码缓存写入」，`M4-9` 范围也不含此项（2026-12-10 核对登记，同日开卡）。当前 `getPreviewJpeg` 只要被请求就会刷新活跃窗口并调用 `EncodedPreviewCache::getOrEncode`，headless 进程仍可能被 HTTP 预览请求触发叠加绘制与 JPEG 编码。
 - **Files / Allowlist:**
-  - Modify: 服务入口 `win_local_service_main.cpp`、服务层 `FramePipeline.h`、`FramePipeline.cpp`、`JsonEndpointHandlers.cpp`（`handlePreviewJpg` 与内嵌 OpenAPI 镜像）、`StreamSessionRunner.h`、`StreamSessionRunner.cpp`（MJPEG 入口门控）、`docs/windows-web-spa/openapi.yaml`、`docs/windows-web-spa/feature_parity.md`、`docs/capability-matrix.md`
+  - Modify: 服务入口 `win_local_service_main.cpp`、服务层 `FramePipeline.h`、`FramePipeline.cpp`、`JsonEndpointHandlers.cpp`（`handlePreviewJpg` 与内嵌 OpenAPI 镜像）、`StreamSessionRunner.h`、`StreamSessionRunner.cpp`（MJPEG 入口门控）、`docs/api/openapi.yaml`、`docs/designs/web-spa-feature-parity.md`、`docs/capability-matrix.md`
   - Test: `tests/win/test_frame_pipeline_reload.cpp`、`tests/win/test_http_faces_server.cpp`、`tests/scripts/openapi-mirror.test.js`
 - **Interfaces:**
   - Consumes: `ServiceCliOptions::headless`（`M4-2a`）、`EncodedPreviewCache`（`M3-2`）、`hasActivePreviewConsumer()` 与 `SideEffectSink::publish(drawOverlay)`（`M3-3`）。

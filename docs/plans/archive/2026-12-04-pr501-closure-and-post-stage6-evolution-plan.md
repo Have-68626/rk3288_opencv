@@ -412,10 +412,10 @@ flowchart TD
 - **关键避坑**：不得破坏已有用户本地 `config.json` 与旧 INI 迁移的向后兼容性（服务端读取旧文件中含 `enableLibyuv: true/false` **不得报错拒绝**）。
 
 - [x] **Task E1-1：将 `acceleration.enableLibyuv` 从“假开关”显式降级为只读说明/弃用兼容字段**
-  - **Allowlist**：`web/src/app/pages/settings/CameraUploadSection.tsx`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`、`src/service/app/webroot/`、`docs/windows-web-spa/config.schema.json`、`docs/windows-web-spa/openapi.yaml`。
+  - **Allowlist**：`web/src/app/pages/settings/CameraUploadSection.tsx`、`web/src/app/utils/serverFormModel.ts`、`web/src/app/utils/__tests__/serverFormModel.test.ts`、`src/service/app/webroot/`、`docs/api/config.schema.json`、`docs/api/openapi.yaml`。
   - **关键改动**：
     1. 在 `CameraUploadSection.tsx:115-121` 禁止继续让用户误以为拨动开关能启用运行时 libyuv：将 `enableLibyuv` 控件设为 `disabled`（或替换为带“仅兼容保留；运行期请看构建宏 `RK_ENABLE_LIBYUV` 与环境变量 `RK_USE_LIBYUV`”说明的只读状态展示），确保表单 `diffPatch` 提交不产生伪开关误导；
-    2. 同步更新 `docs/windows-web-spa/config.schema.json:210-213` 与 `docs/windows-web-spa/openapi.yaml:1120-1131` 字段描述标注 `deprecated / read-only compat`；保持 `WinJsonConfig.cpp`/`JsonSchemaValidator.cpp` 允许接收布尔值以维持 `additionalProperties: false` 向后兼容；
+    2. 同步更新 `docs/api/config.schema.json:210-213` 与 `docs/api/openapi.yaml:1120-1131` 字段描述标注 `deprecated / read-only compat`；保持 `WinJsonConfig.cpp`/`JsonSchemaValidator.cpp` 允许接收布尔值以维持 `additionalProperties: false` 向后兼容；
     3. Windows PowerShell 重新执行 `pnpm -C web lint && pnpm -C web test && pnpm -C web build && pnpm -C web bundle:check`（刷新 `webroot/`）及 `pwsh -NoProfile -File scripts/run-web-e2e.ps1`。
 - [x] **Task E1-2：扩展 `tests/scripts/config-contract.test.js` 实现四端自动化全字段校验**
   - **Allowlist**：`tests/scripts/config-contract.test.js`、`tests/scripts/openapi-mirror.test.js`（只读核查是否已有重叠后决定是否动）。

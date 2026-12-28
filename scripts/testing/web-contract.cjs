@@ -48,7 +48,7 @@ async function live(root,web,exe,out){
     optimizeDeps:{noDiscovery:true,include:[]},
     define:{'import.meta.env.VITE_API_BASE':JSON.stringify('')}});
   try {
-  const schema=JSON.parse(fs.readFileSync(path.join(root,'docs/windows-web-spa/config.schema.json'),'utf8'));
+  const schema=JSON.parse(fs.readFileSync(path.join(root,'docs/api/config.schema.json'),'utf8'));
   function example(s){
     if(s.oneOf)return example(s.oneOf[0]);
     if(s.enum)return s.enum[0];
