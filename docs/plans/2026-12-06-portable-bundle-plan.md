@@ -227,7 +227,7 @@ flowchart TD
 - Consumes: `package_portable.py`（`Task P3-2`）、`scripts/run-builds.py`、`scripts/verify_face_models.py`、`scripts/quantize_ncnn_int8.py`、`scripts/ffmpegkit/README.md` 与 `CMakeLists.txt` 锁定 `ncnn` tag
 - Produces: 统一向导脚本 `dev-wizard.py`（支持无参数交互菜单与 `doctor` / `build-ncnn` / `import-models` / `optional-tools` 子命令，全流程支持 `--dry-run`）与双端快捷入口 `dev-wizard.bat` / `dev-wizard.sh`
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_dev_wizard.py` 写入 6 条确定性测试：
     - `test_doctor_reports_ready_and_missing_items_without_network`（注入模拟环境变量与工具探测桩，校验准确识别 CMake/OpenCV/NCNN/Node/pnpm/Java/NDK/模型状态与缺项指引）；
     - `test_doctor_detects_msvcrt_mismatch_in_windows_ncnn`（构造含 `DEFAULTLIB:MSVCRT` 的模拟库特征，校验明确标红提示禁止混链）；
@@ -235,11 +235,11 @@ flowchart TD
     - `test_import_models_never_downloads_and_invokes_verify_script`（提供临时本地模型文件校验复制至目标 `models/` 后调用校验逻辑，绝不触发网络请求）；
     - `test_optional_tools_requires_explicit_gpl_confirmation_before_ffmpegkit`（非 `--yes-gpl` 或交互拒绝时绝不触发 `ffmpegkit` 重建链）；
     - `test_wizard_utf8_output_under_ascii_locale`（强制 `LC_ALL=C PYTHONUTF8=0` 通过）与 `.bat` CRLF / `.sh` `bash -n` 校验。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - `python3 -m unittest discover -s tests/scripts -p "test_dev_wizard*"`
-- [ ] **Step 3: 最小实现 `dev-wizard.py`、`dev-wizard.bat`/`dev-wizard.sh` 并更新 `scripts/README.md` 与 `docs/guides/build-and-test.md`**
+- [x] **Step 3: 最小实现 `dev-wizard.py`、`dev-wizard.bat`/`dev-wizard.sh` 并更新 `scripts/README.md` 与 `docs/guides/build-and-test.md`**
   - 复用 `package_portable.py` 的 `/MT` 检查与 `scripts/verify_face_models.py` 逻辑，不重复造轮子；所有写/编译动作默认打印命令、等待用户确认后再执行。
-- [ ] **Step 4: 验证全绿（PASS）与提交草案**
+- [x] **Step 4: 验证全绿（PASS）与提交草案**
   - Run: `python3 -m unittest discover -s tests/scripts -p "test_dev_wizard*"` + `node scripts/docs-sync-audit.js --skip-links`；
   - 输出提交草案 `feat(scripts): 新增本地交互式环境体检与可选依赖引导向导`。
 
@@ -247,8 +247,10 @@ flowchart TD
 
 ## 7. 交付自检 Checklist
 
-- [ ] 前置 `M1–M4`、助手 Phase 1 与审计修复 Wave 1–2（含 `vf_service_guard.exe`）全部就位，`.github/workflows/ci.yml` 零改动；
-- [ ] 6 张原子卡（`P1-1`、`P2-1`、`P2-2`、`P3-1`、`P3-2`、`P3-3`）按 RED → GREEN 全部完成并勾选；
-- [ ] 5 条 Review Focus 边界均已由对应单测钉死通过；
+- [x] 前置 `M1–M4`、助手 Phase 1 与审计修复 Wave 1–2（含 `vf_service_guard.exe`）全部就位，`.github/workflows/ci.yml` 零改动；
+- [x] 6 张原子卡（`P1-1`、`P2-1`、`P2-2`、`P3-1`、`P3-2`、`P3-3`）按 RED → GREEN 全部完成并勾选；
+- [x] 5 条 Review Focus 边界均已由对应单测钉死通过；
 - [ ] Windows 与 Linux 各自从真实构建目录产出至少 1 份通过全部四道门禁与 `SHA256SUMS.txt` 校验的 `.zip` / `.tar.gz` 便携包并在干净临时解压目录启动冒烟通过，`dev-wizard.py doctor` 与向导回归全绿；
-- [ ] `docs-sync-audit` 保持 `high=0, medium=0` 与零新增 `refpath`，真实边界（仅本地不进 CI、Linux 1A 不含宿主 FFmpeg、尚未跨干净他机实测）如实记录。
+- [x] `docs-sync-audit` 保持 `high=0, medium=0` 与零新增 `refpath`，真实边界（仅本地不进 CI、Linux 1A 不含宿主 FFmpeg、尚未跨干净他机实测）如实记录。
+
+> **2026-12-28 P3-3 收尾记录**：Windows/Linux 双端真包与干净临时解压冒烟已通过，向导回归 24/24 全绿；本机 `dev-wizard.py doctor` 如实检出 Node 26、Java 25、pnpm 缺失及 NCNN_DIR 指向 /MD 预编译安装（项目固定前提为 Node 22、Java 21、pnpm 10.33.0、/MT ncnn），故第 4 项保持未勾选，不以环境差异伪造“doctor 全绿”；其余 1–3、5 项已勾选。
