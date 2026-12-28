@@ -147,6 +147,40 @@ bash scripts/package-portable-linux.sh
 
 便携模式数据只写入包内 `data/`；模型权重不随包分发，须按包内 models 目录的 `README.txt` 手工放入解压目录的 `models/`。仅分发压缩包或确认无运行态残留的目录，切勿分发包含 `data/`、密钥或日志的目录。当前便携流程尚未跨干净目标机实测。
 
+## 本地开发向导（dev-wizard）
+
+新环境搭建可用 `scripts/dev-wizard.py`（纯 Python 3 标准库、显式 UTF-8）统一体检与引导；它只在本机运行、不进 CI，不访问网络、不自动下载源码或受限模型权重、不修改宿主机全局环境变量或系统设置。双端快捷入口为 `scripts/dev-wizard.bat`（UTF-8/CRLF）与 `scripts/dev-wizard.sh`（UTF-8/LF），均转发全部参数与原退出码。详细参数与边界见 [scripts/README](../../scripts/README.md)。
+
+无参数运行打印中文菜单：
+
+```powershell
+python scripts/dev-wizard.py
+# [1] 环境体检  [2] 编译静态 ncnn  [3] 模型导入与校验  [4] 可选工具  [0] 退出
+```
+
+等价子命令（全部支持 `--dry-run`，只打印计划/命令、不写文件、不编译、不执行副作用）：
+
+```powershell
+# 环境体检：不联网、不改环境；全部就绪退出 0，有缺项/FAIL 退出 1
+python scripts/dev-wizard.py doctor --dry-run
+
+# 静态 ncnn 编译引导：动态读取 CMakeLists.txt 的 RK_NCNN_GIT_TAG / RK_NCNN_GIT_REPOSITORY
+python scripts/dev-wizard.py build-ncnn --platform windows --dry-run
+
+# 本地模型导入与校验（拒绝 URL；仅本地目录或压缩包）
+python scripts/dev-wizard.py import-models --source <本地模型目录或压缩包> --target models --dry-run
+
+# 可选工具：FFmpegKit 需显式 GPL 确认；便携打包参数引导不绕过四道门禁
+python scripts/dev-wizard.py optional-tools --ffmpegkit --yes-gpl --dry-run
+python scripts/dev-wizard.py optional-tools --package normal --dry-run
+python scripts/dev-wizard.py optional-tools --package ncnn --dry-run
+```
+
+- `doctor`：检查 CMake（>= 3.21）、Windows VS2022（`VSINSTALLDIR` 需具 VS2022 基本结构，否则回落 `vswhere`）或 Linux GCC 13、`OPENCV_ROOT`/`OPENCV_CONTRIB_ROOT`、`NCNN_DIR`（含 `ncnnConfig.cmake`；Windows 额外扫描 `ncnn.lib` 的 COFF `.drectve`，检测到 MSVCRT 或 `/MD` 时标红 FAIL 并提示禁止混链）、Node 22、pnpm 10.33.0、Java 21、Gradle wrapper 9.0、Android SDK（`platforms/android-34`）/NDK（显示版本，与 ffmpegkit 固定 25.2.9519653 不同时给出 WARN 提示但不阻断常规构建）、`app/libs/ffmpeg-kit.aar` 与本地模型状态（仅部分 profile 就绪时在汇总提示）；缺项给出可复制准备命令或指南位置。
+- `build-ncnn`：默认源码 `cache/deps/ncnn-src`、安装前缀 `cache/deps/ncnn`、构建目录 `cache/deps/ncnn/build`；Windows 强制传递 `-DNCNN_BUILD_WITH_STATIC_CRT=ON -DNCNN_SHARED_LIB=OFF -DNCNN_INT8=ON`；缺失本地源码时只打印 clone/checkout 锁定提交指引，不触发 FetchContent；源码存在时只读核对 HEAD 是否等于锁定提交（不一致时 dry-run WARN、真实执行拒绝继续，绝不自动 checkout；非 git 仓库 WARN）；真实编译须打印完整命令并显式确认（或 `--yes`），完成后仅打印 `NCNN_DIR` 设置命令。
+- `import-models`：仅消费用户自行获取并确认许可的本地目录或压缩包，拒绝 URL、路径穿越/符号链接/设备/硬链接成员、Windows 保留名、大小写冲突、单文件/总量超限与 zip 异常压缩比、LFS pointer 与空模型文件；来源 `manifest.json` 跳过并 WARN，不覆盖目标引脚，校验仅以目标导入前已有 manifest 为基准（目标无 manifest 时明确 WARN 仅做完整性校验）；写入失败或校验 FAIL 自动回滚并列出清单；复制前打印文件清单并需显式确认（或 `--yes`）；复制后复用 `scripts/verify_face_models.py` 校验完整性、LFS 状态与 manifest SHA-256 引脚，并只打印 `scripts/quantize_ncnn_int8.py` 量化引导命令，不自动量化。
+- `optional-tools`：FFmpegKit 链路按 [FFmpegKit 离线重建工具](../../scripts/ffmpegkit/README.md) 固定步骤执行，先展示 GPL/许可摘要与完整命令，必须 `--yes-gpl` 或交互确认 GPL 才继续；便携打包引导对应 `scripts/package_portable.py --platform <host> --build` 或追加 `--with-ncnn`，确认前打印许可摘要（OpenCV Apache-2.0 / ncnn BSD-3-Clause，详见 `CREDITS.md`）并保持四道阻断门禁不变；保留宿主 FFmpeg 版仅作本机自测说明，不进入便携包。
+
 ## Android
 
 PowerShell：
