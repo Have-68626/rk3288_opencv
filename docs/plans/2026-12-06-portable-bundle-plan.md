@@ -193,7 +193,7 @@ flowchart TD
       3. Windows 纯 Python 解析 `win_local_service.exe`、**`vf_service_guard.exe`** 及包内全部 `.dll` 的 PE32+ 导入表校验非内置系统 DLL 全在包根；Linux 跑 `readelf -d`（确认 `$ORIGIN/lib`）与清空 `LD_LIBRARY_PATH` 跑 `ldd`（仅放行 `<staging>/lib/` 及基础系统库白名单+`libssl.so.3`/`libcurl.so.4`，严禁 `not found`、`cache/builds/`、`libav*`、`libgtk*`、`libtbb*`、`libopenjp2*`）；
       4. 默认通过 `vf-launcher` `portable` 在随机空闲端口拉起无头服务，校验 `/api/v1/health` 200 与 `/` 200 及 `data/config/config.json` 落入 staging `data/`（含相对路径；Windows 另校验 `vf_service_guard.exe` 仅将 token/日志落入 staging `data/guard/`，不污染宿主机 `%LOCALAPPDATA%`），优雅停止后**彻底删除临时 `data/` 并复跑门禁 2** → 写入 `SHA256SUMS.txt` → 打包为 `.zip` / `.tar.gz` + `.sha256`（任一步失败删除半成品包非零退出）。
 
-- [ ] **Step 1: 写失败测试（RED）**
+- [x] **Step 1: 写失败测试（RED）**
   - 在 `test_package_portable.py` 写入确定性单测（零耗时、不重编译 OpenCV）：
     - `test_gate1_blocks_model_weights_and_allows_cascade_xml`；
     - `test_gate2_blocks_data_dir_dpapi_key_and_runtime_logs`；
@@ -202,13 +202,13 @@ flowchart TD
     - `test_with_ncnn_fails_fast_when_dir_missing_or_msvcrt_detected`；
     - `test_smoke_cleanup_removes_temp_data_before_archive`（模拟服务生成 `data/config/config.json` 后验证最终归档零 `data/` 残留与 `SHA256SUMS.txt` 校验匹配）；
     - `test_utf8_output_under_ascii_locale`（强制 `LC_ALL=C PYTHONUTF8=0` 无异常）。
-- [ ] **Step 2: 运行测试确认变红（FAIL）**
+- [x] **Step 2: 运行测试确认变红（FAIL）**
   - `python3 -m unittest discover -s tests/scripts -p "test_package_portable*"`
-- [ ] **Step 3: 实现 `package_portable.py`、双端一键脚本并更新操作指南文档**
+- [x] **Step 3: 实现 `package_portable.py`、双端一键脚本并更新操作指南文档**
   - 实现纯 Python 3 打包与门禁引擎（UTF-8 读写）；
   - 编写 `package-portable-win.bat`（UTF-8/CRLF）与 `package-portable-linux.sh`（UTF-8/LF）；
   - 在 `scripts/README.md`、`docs/guides/windows-service/deploy_and_rollback.md`、`docs/guides/linux-service-deploy.md`、`docs/guides/build-and-test.md` 补充本地绿色便携包构建、启动器使用、模型外部导入位置与跨机不含 `data/` 分发警示。
-- [ ] **Step 4: 本机全链路验证与提交草案（PASS）**
+- [x] **Step 4: 本机全链路验证与提交草案（PASS）**
   - 跑脚本单测：`python3 -m unittest discover -s tests/scripts -p "test_package_portable*"` + `python3 -m unittest discover -s tests/scripts -p "test_portable_launcher*"`；
   - 在 WSL（净化 PATH）使用 `--from-build-dir cache/builds/linux-gcc13` 实测打出一份真 `linux` 便携包（带 4 道门禁全过 + 冒烟通过），再在干净临时目录解压跑 `bash vf-launcher.sh health` / `portable` 实测冒烟；
   - 在 Windows PowerShell 使用 `--from-build-dir cache/builds/windows-vs2022-x64` 实测打出一份真 `windows` 便携包（含 `win_local_service.exe` 与 `vf_service_guard.exe`），再在干净临时目录解压跑无头启动校验并确认未向 `%LOCALAPPDATA%` 写入 guard 文件；
