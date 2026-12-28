@@ -317,8 +317,123 @@ def find_msvcrt_linkage(data: bytes) -> list[str]:
     return sorted(hits)
 
 
+_NCNN_TARGET_ADD_RE = re.compile(
+    r"\badd_library\s*\(\s*ncnn(?:\s*::\s*ncnn)?(?=\s|\))", re.IGNORECASE
+)
+_NCNN_TARGET_NAMESPACE_RE = re.compile(r"\bncnn\s*::\s*ncnn\b", re.IGNORECASE)
+_IMPORTED_LOCATION_RELEASE_RE = re.compile(
+    r"\bIMPORTED_LOCATION_RELEASE\s+(?:\"([^\"]+)\"|([^\s\)]+))", re.IGNORECASE
+)
+_IMPORTED_LOCATION_RE = re.compile(
+    r"\bIMPORTED_LOCATION\s+(?:\"([^\"]+)\"|([^\s\)]+))", re.IGNORECASE
+)
+_IMPORT_PREFIX_COMPONENT_RE = re.compile(
+    r"get_filename_component\s*\(\s*_IMPORT_PREFIX\b[^)]*\bPATH\s*\)", re.IGNORECASE
+)
+
+
+def _read_ncnn_cmake_files(config_path: Path) -> list[tuple[Path, str]]:
+    config_dir = config_path.parent
+    files: list[tuple[Path, str]] = []
+    try:
+        candidates = sorted(config_dir.rglob("*.cmake"), key=lambda item: str(item))
+        for path in candidates:
+            if not path.is_file():
+                continue
+            files.append((path, path.read_text(encoding="utf-8", errors="replace")))
+    except OSError as exc:
+        raise PackageError(f"读取 ncnn CMake 配置失败: {config_dir}: {exc}") from exc
+    return files
+
+
+def _cmake_defines_ncnn_target(text: str) -> bool:
+    return bool(_NCNN_TARGET_ADD_RE.search(text) or _NCNN_TARGET_NAMESPACE_RE.search(text))
+
+
+def _resolve_cmake_import_path(
+    raw: str,
+    source_file: Path,
+    config_dir: Path,
+    base: Path,
+    cmake_files: list[tuple[Path, str]],
+) -> Optional[Path]:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        value = value[1:-1]
+    value = value.replace("\\", "/")
+    file_dir = Path(source_file).resolve().parent
+    config_dir = Path(config_dir).resolve()
+    base = Path(base).resolve()
+    for variable, replacement in (
+        ("${CMAKE_CURRENT_LIST_DIR}", str(file_dir)),
+        ("${CMAKE_CURRENT_SOURCE_DIR}", str(file_dir)),
+    ):
+        value = value.replace(variable, replacement)
+
+    prefix_candidates: list[Path] = []
+    component_count = 0
+    for _path, text in cmake_files:
+        component_count += len(_IMPORT_PREFIX_COMPONENT_RE.findall(text))
+    if component_count > 0:
+        prefix = file_dir
+        for _ in range(component_count):
+            prefix = prefix.parent
+        prefix_candidates.append(prefix)
+    prefix_candidates.extend([base, config_dir, *config_dir.parents])
+    unique_prefixes: list[Path] = []
+    seen: set[str] = set()
+    for prefix in prefix_candidates:
+        key = os.path.normcase(os.path.abspath(str(prefix)))
+        if key not in seen:
+            seen.add(key)
+            unique_prefixes.append(prefix)
+
+    if "${_IMPORT_PREFIX}" in value:
+        built: list[Path] = []
+        for prefix in unique_prefixes:
+            expanded = value.replace("${_IMPORT_PREFIX}", str(prefix))
+            if "${" in expanded:
+                continue
+            candidate = Path(expanded)
+            if not candidate.is_absolute():
+                candidate = prefix / candidate
+            built.append(candidate.resolve())
+        for candidate in built:
+            if candidate.is_file():
+                return candidate
+        return built[0] if built else None
+    if "${" in value:
+        return None
+    candidate = Path(value)
+    if candidate.is_absolute():
+        return candidate.resolve()
+    for root in (file_dir, base, config_dir):
+        possible = root / candidate
+        if possible.is_file():
+            return possible.resolve()
+    return (file_dir / candidate).resolve()
+
+
+def _find_ncnn_release_lib(
+    cmake_files: list[tuple[Path, str]],
+    config_path: Path,
+    base: Path,
+) -> tuple[bool, Optional[Path]]:
+    for pattern in (_IMPORTED_LOCATION_RELEASE_RE, _IMPORTED_LOCATION_RE):
+        for source_file, text in cmake_files:
+            for match in pattern.finditer(text):
+                raw = match.group(1) or match.group(2) or ""
+                if "ncnn.lib" not in raw.replace("\\", "/").lower():
+                    continue
+                resolved = _resolve_cmake_import_path(
+                    raw, source_file, config_path.parent, base, cmake_files
+                )
+                return True, resolved
+    return False, None
+
+
 def validate_ncnn_dir(ncnn_dir: Optional[str], platform: str):
-    """校验 NCNN_DIR：目录存在、含 ncnnConfig.cmake；Windows 另需全部候选 ncnn.lib 无 MSVCRT 混链。"""
+    """校验 NCNN_DIR：目录存在、配置定义 ncnn 目标；Windows 另校验实际链接 ncnn.lib 无 MSVCRT 混链。"""
     if not ncnn_dir or not str(ncnn_dir).strip():
         raise PackageError("--with-ncnn 需要设置有效的 NCNN_DIR 环境变量（当前缺失）")
     base = Path(ncnn_dir)
@@ -339,6 +454,11 @@ def validate_ncnn_dir(ncnn_dir: Optional[str], platform: str):
                 break
     if config_path is None:
         raise PackageError(f"NCNN_DIR 下未找到 ncnnConfig.cmake: {ncnn_dir}")
+    cmake_files = _read_ncnn_cmake_files(config_path)
+    if not any(_cmake_defines_ncnn_target(text) for _path, text in cmake_files):
+        raise PackageError(
+            f"ncnn CMake 配置未定义 ncnn 或 ncnn::ncnn 目标: {config_path.parent}"
+        )
 
     lib_candidates: list[Path] = []
     seen_libs: set[str] = set()
@@ -356,10 +476,18 @@ def validate_ncnn_dir(ncnn_dir: Optional[str], platform: str):
     for found in sorted(base.rglob("ncnn.lib"), key=lambda item: str(item)):
         add_candidate(found)
     lib_candidates.sort(key=lambda item: str(item))
+    selected_lib = lib_candidates[0] if lib_candidates else None
     if platform == "windows":
         if not lib_candidates:
             raise PackageError(f"NCNN_DIR 下未找到 ncnn.lib（Windows 需校验静态 CRT 一致性）: {ncnn_dir}")
-        for candidate in lib_candidates:
+        declared_release, release_lib = _find_ncnn_release_lib(cmake_files, config_path, base)
+        scan_candidates = lib_candidates
+        if declared_release and release_lib is not None:
+            if not release_lib.is_file():
+                raise PackageError(f"ncnn 配置声明的 Release 导入库不存在: {release_lib}")
+            scan_candidates = [release_lib]
+            selected_lib = release_lib
+        for candidate in scan_candidates:
             hits = find_msvcrt_linkage(candidate.read_bytes())
             if hits:
                 try:
@@ -369,7 +497,7 @@ def validate_ncnn_dir(ncnn_dir: Optional[str], platform: str):
                 raise PackageError(
                     f"ncnn.lib 检测到 MSVCRT /MD 混链，与项目静态 CRT /MT 不匹配: {label}（{', '.join(hits)}）"
                 )
-    return base, config_path, (lib_candidates[0] if lib_candidates else None)
+    return base, config_path, selected_lib
 
 
 def _read_cmake_cache(build_dir: Path) -> dict[str, str]:
@@ -712,6 +840,11 @@ def check_linux_binary_runpath(readelf_output: str, root=None) -> list[str]:
         tokens = [token.strip() for token in content.split(":") if token.strip()]
         if "$ORIGIN/lib" not in tokens:
             violations.append(f"RUNPATH/RPATH 未精确包含 $ORIGIN/lib: [{content}]")
+        invalid_tokens = [token for token in tokens if token != "$ORIGIN/lib"]
+        if invalid_tokens:
+            violations.append(
+                f"RUNPATH/RPATH 含 $ORIGIN/lib 之外的路径: [{content}]"
+            )
         for token in tokens:
             norm = _posix_norm(token).lower()
             if "cache/builds" in norm or (
@@ -773,8 +906,7 @@ def _readelf_needed(runner, env, binary: Path) -> list[str]:
     return re.findall(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", out)
 
 
-def patch_elf64_runpath_bytes(data: bytes) -> bytes:
-    """把 ELF64 x86_64 共享库中现存 DT_RUNPATH/DT_RPATH 原地改写为 $ORIGIN 并零填充。"""
+def _validate_elf64_x86_64_header(data: bytes) -> None:
     if len(data) < 64 or data[:4] != b"\x7fELF":
         raise PackageError("非 ELF64 文件（缺少 ELF 魔数或头部过短）")
     if data[4] != 2 or data[5] != 1:
@@ -782,6 +914,125 @@ def patch_elf64_runpath_bytes(data: bytes) -> bytes:
     _e_type, e_machine = struct.unpack_from("<HH", data, 16)
     if e_machine != 0x3E:
         raise PackageError(f"非 x86_64 ELF64 文件（e_machine=0x{e_machine:x}）")
+
+
+def _elf_vaddr_to_file_offset(loads, vaddr: int, size: int, file_size: int) -> Optional[int]:
+    for seg_vaddr, seg_filesz, seg_offset in loads:
+        if seg_vaddr <= vaddr and vaddr - seg_vaddr + size <= seg_filesz:
+            offset = seg_offset + (vaddr - seg_vaddr)
+            if offset + size <= file_size:
+                return offset
+            return None
+    return None
+
+
+def _elf_dynstr_bounds(
+    data: bytes,
+    strtab_offset: Optional[int],
+    strsz: Optional[int],
+    value: int,
+    label: str,
+):
+    if strtab_offset is None or strsz is None:
+        raise PackageError(f"ELF64 动态字符串表缺失（{label}）")
+    if value >= strsz:
+        raise PackageError(f"{label} 偏移越界")
+    start = strtab_offset + value
+    end = data.find(b"\x00", start, strtab_offset + strsz)
+    if end < 0:
+        raise PackageError(f"{label} 字符串未终止")
+    return start, end
+
+
+def _patch_elf64_runpath_via_phdr(data: bytes) -> Optional[bytes]:
+    e_phoff = struct.unpack_from("<Q", data, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+    if e_phoff == 0 or e_phnum == 0:
+        return None
+    if e_phentsize < 56:
+        raise PackageError("ELF64 程序头表项大小无效")
+    if e_phoff + e_phentsize * e_phnum > len(data):
+        raise PackageError("ELF64 程序头表越界")
+    loads: list[tuple[int, int, int]] = []
+    dynamics: list[tuple[int, int]] = []
+    for index in range(e_phnum):
+        offset = e_phoff + index * e_phentsize
+        p_type, _flags, p_offset, p_vaddr, _paddr, p_filesz, _memsz, _align = struct.unpack_from(
+            "<IIQQQQQQ", data, offset
+        )
+        if p_type == 0:
+            continue
+        if p_offset + p_filesz > len(data):
+            raise PackageError("ELF64 程序段数据越界")
+        if p_type == 1:  # PT_LOAD
+            loads.append((p_vaddr, p_filesz, p_offset))
+        elif p_type == 2:  # PT_DYNAMIC
+            if p_filesz == 0:
+                raise PackageError("ELF64 PT_DYNAMIC 段大小无效")
+            dynamics.append((p_offset, p_filesz))
+    if not dynamics:
+        return None
+    if not loads:
+        raise PackageError("ELF64 缺少 PT_LOAD 段，无法映射动态字符串表")
+
+    patched_data = bytearray(data)
+    patched = False
+    any_runpath_tag = False
+    needed_deps: list[str] = []
+    for dyn_offset, dyn_size in dynamics:
+        entries: list[tuple[int, int]] = []
+        for index in range(dyn_size // 16):
+            entry_offset = dyn_offset + index * 16
+            if entry_offset + 16 > dyn_offset + dyn_size or entry_offset + 16 > len(data):
+                raise PackageError("PT_DYNAMIC 条目越界")
+            tag, value = struct.unpack_from("<qQ", data, entry_offset)
+            if tag == 0:
+                break
+            entries.append((tag, value))
+        string_tag_present = any(tag in (1, 15, 29) for tag, _value in entries)
+        strtab_vaddr = None
+        strsz = None
+        for tag, value in entries:
+            if tag == 5:  # DT_STRTAB
+                strtab_vaddr = value
+            elif tag == 10:  # DT_STRSZ
+                strsz = value
+        strtab_offset = None
+        if string_tag_present:
+            if strtab_vaddr is None or strsz is None or strsz == 0:
+                raise PackageError("ELF64 动态段缺少有效的 DT_STRTAB/DT_STRSZ")
+            strtab_offset = _elf_vaddr_to_file_offset(loads, strtab_vaddr, strsz, len(data))
+            if strtab_offset is None:
+                raise PackageError("ELF64 DT_STRTAB 未映射到 PT_LOAD 文件范围")
+        for tag, value in entries:
+            if tag == 1:  # DT_NEEDED
+                start, end = _elf_dynstr_bounds(
+                    data, strtab_offset, strsz, value, "DT_NEEDED 字符串"
+                )
+                needed_deps.append(data[start:end].decode("latin1"))
+            elif tag in (15, 29):  # DT_RPATH / DT_RUNPATH
+                any_runpath_tag = True
+                start, end = _elf_dynstr_bounds(
+                    data, strtab_offset, strsz, value, "DT_RUNPATH/DT_RPATH"
+                )
+                old_size = end - start + 1
+                replacement = b"$ORIGIN"
+                if old_size < len(replacement) + 1:
+                    raise PackageError("DT_RUNPATH/DT_RPATH 字符串过短，无法原地补丁为 $ORIGIN")
+                patched_data[start:end + 1] = replacement + b"\x00" * (old_size - len(replacement))
+                patched = True
+    if not any_runpath_tag:
+        opencv_deps = [dep for dep in needed_deps if dep.startswith("libopencv_")]
+        if opencv_deps:
+            raise PackageError(
+                f"ELF64 库缺少 DT_RUNPATH/DT_RPATH 且 NEEDED 依赖 {opencv_deps[0]}，"
+                "无法原地合成 $ORIGIN RUNPATH"
+            )
+        return bytes(data)
+    return bytes(patched_data) if patched else bytes(data)
+
+
+def _patch_elf64_runpath_via_shdr(data: bytes) -> bytes:
     e_shoff = struct.unpack_from("<Q", data, 40)[0]
     e_shentsize, e_shnum, _e_shstrndx = struct.unpack_from("<HHH", data, 58)
     if e_shoff == 0 or e_shnum == 0 or e_shentsize < 64:
@@ -803,12 +1054,15 @@ def patch_elf64_runpath_bytes(data: bytes) -> bytes:
         raise PackageError("ELF64 缺少 SHT_DYNAMIC 节")
     patched_data = bytearray(data)
     patched = False
+    any_runpath_tag = False
+    needed_deps: list[str] = []
     for _sh_type, dyn_offset, dyn_size, str_index in dynamic_sections:
         if str_index >= len(sections):
             raise PackageError("SHT_DYNAMIC 的 sh_link 越界")
         str_type, str_offset, str_size, _str_link = sections[str_index]
         if str_type != 3 or str_offset + str_size > len(data):
             raise PackageError("SHT_DYNAMIC 链接的字符串表无效")
+        entries: list[tuple[int, int]] = []
         for index in range(dyn_size // 16):
             entry_offset = dyn_offset + index * 16
             if entry_offset + 16 > len(data):
@@ -816,21 +1070,46 @@ def patch_elf64_runpath_bytes(data: bytes) -> bytes:
             tag, value = struct.unpack_from("<qQ", data, entry_offset)
             if tag == 0:
                 break
-            if tag not in (15, 29):  # DT_RPATH / DT_RUNPATH
-                continue
-            if value >= str_size:
-                raise PackageError("DT_RUNPATH/DT_RPATH 偏移越界")
-            start = str_offset + value
-            end = data.find(b"\x00", start, str_offset + str_size)
-            if end < 0:
-                raise PackageError("DT_RUNPATH/DT_RPATH 字符串未终止")
-            old_size = end - start + 1
-            replacement = b"$ORIGIN"
-            if old_size < len(replacement) + 1:
-                raise PackageError("DT_RUNPATH/DT_RPATH 字符串过短，无法原地补丁为 $ORIGIN")
-            patched_data[start:end + 1] = replacement + b"\x00" * (old_size - len(replacement))
-            patched = True
-    return bytes(patched_data) if patched else data
+            entries.append((tag, value))
+        for tag, value in entries:
+            if tag == 1:  # DT_NEEDED
+                start, end = _elf_dynstr_bounds(
+                    data, str_offset, str_size, value, "DT_NEEDED 字符串"
+                )
+                needed_deps.append(data[start:end].decode("latin1"))
+            elif tag in (15, 29):  # DT_RPATH / DT_RUNPATH
+                any_runpath_tag = True
+                start, end = _elf_dynstr_bounds(
+                    data, str_offset, str_size, value, "DT_RUNPATH/DT_RPATH"
+                )
+                old_size = end - start + 1
+                replacement = b"$ORIGIN"
+                if old_size < len(replacement) + 1:
+                    raise PackageError("DT_RUNPATH/DT_RPATH 字符串过短，无法原地补丁为 $ORIGIN")
+                patched_data[start:end + 1] = replacement + b"\x00" * (old_size - len(replacement))
+                patched = True
+    if not any_runpath_tag:
+        opencv_deps = [dep for dep in needed_deps if dep.startswith("libopencv_")]
+        if opencv_deps:
+            raise PackageError(
+                f"ELF64 库缺少 DT_RUNPATH/DT_RPATH 且 NEEDED 依赖 {opencv_deps[0]}，"
+                "无法原地合成 $ORIGIN RUNPATH"
+            )
+        return bytes(data)
+    return bytes(patched_data) if patched else bytes(data)
+
+
+def patch_elf64_runpath_bytes(data: bytes) -> bytes:
+    """把 ELF64 x86_64 共享库中现存 DT_RUNPATH/DT_RPATH 原地改写为 $ORIGIN 并零填充。
+
+    优先解析程序头（PT_LOAD/PT_DYNAMIC）以支持剥离节表的库，无程序头时回退节表；
+    无 RUNPATH/RPATH 且 NEEDED 不含 libopencv_* 时原样返回，含 libopencv_* 时 fail-safe 报错。
+    """
+    _validate_elf64_x86_64_header(data)
+    phdr_result = _patch_elf64_runpath_via_phdr(data)
+    if phdr_result is not None:
+        return phdr_result
+    return _patch_elf64_runpath_via_shdr(data)
 
 
 def patch_elf64_runpath_file(path: Path) -> bool:
@@ -1235,6 +1514,9 @@ def create_archive(staging: Path, platform: str, pkgname: str, out_dir: Path):
     token = f"{os.getpid()}-{secrets.token_hex(6)}"
     archive_tmp = out_dir / f".{archive.name}.{token}.tmp"
     sha_tmp = out_dir / f".{sha_file.name}.{token}.tmp"
+    archive_bak = out_dir / f".{archive.name}.{token}.bak"
+    sha_bak = out_dir / f".{sha_file.name}.{token}.bak"
+    cleanup_paths: list[Path] = [archive_tmp, sha_tmp]
     try:
         if platform == "windows":
             with zipfile.ZipFile(archive_tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -1255,21 +1537,49 @@ def create_archive(staging: Path, platform: str, pkgname: str, out_dir: Path):
             with tarfile.open(archive_tmp, "w:gz") as tar:
                 for rel, path in sorted(entries, key=lambda item: item[0]):
                     tar.add(path, arcname=f"{pkgname}/{rel}", recursive=False)
-        sha_tmp.write_text(
-            f"{_sha256_file(archive_tmp)}  {archive.name}\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        os.replace(archive_tmp, archive)
-        os.replace(sha_tmp, sha_file)
-    except BaseException:
-        for temp in (archive_tmp, sha_tmp):
+        sha_text = f"{_sha256_file(archive_tmp)}  {archive.name}\n"
+        sha_tmp.write_text(sha_text, encoding="utf-8", newline="\n")
+        if not archive_tmp.is_file() or archive_tmp.stat().st_size <= 0:
+            raise PackageError(f"临时归档文件校验失败: {archive_tmp.name}")
+        if not sha_tmp.is_file() or sha_tmp.read_text(encoding="utf-8") != sha_text:
+            raise PackageError(f"临时校验和文件校验失败: {sha_tmp.name}")
+
+        backups: dict[Path, Path] = {}
+        for target, backup in ((archive, archive_bak), (sha_file, sha_bak)):
+            if target.exists() or target.is_symlink():
+                cleanup_paths.append(backup)
+                shutil.copy2(target, backup)
+                backups[target] = backup
+
+        published: list[Path] = []
+        try:
+            os.replace(archive_tmp, archive)
+            published.append(archive)
+            os.replace(sha_tmp, sha_file)
+            published.append(sha_file)
+        except BaseException:
+            for target in reversed(published):
+                backup = backups.get(target)
+                try:
+                    if backup is not None:
+                        try:
+                            os.replace(backup, target)
+                        except OSError:
+                            shutil.copy2(backup, target)
+                            backup.unlink()
+                    elif target.exists() or target.is_symlink():
+                        target.unlink()
+                except OSError:
+                    if backup is not None and backup.exists() and backup in cleanup_paths:
+                        cleanup_paths.remove(backup)
+            raise
+    finally:
+        for path in cleanup_paths:
             try:
-                if temp.exists() or temp.is_symlink():
-                    temp.unlink()
+                if path.exists() or path.is_symlink():
+                    path.unlink()
             except OSError:
                 pass
-        raise
     return archive, sha_file
 
 

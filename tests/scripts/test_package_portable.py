@@ -144,6 +144,54 @@ def _make_elf64_with_runpath(value, tag=29):
     return bytes(buf)
 
 
+def _make_elf64_phdr_with_runpath(runpath=None, tag=29, needed=(), strtab_vaddr=None):
+    """Build a sectionless little-endian ELF64 x86_64 ET_DYN using PT_LOAD/PT_DYNAMIC only."""
+    dynstr = bytearray(b"\x00")
+    needed_offsets = []
+    for dep in needed:
+        needed_offsets.append(len(dynstr))
+        dynstr += dep.encode("utf-8") + b"\x00"
+    runpath_offset = None
+    if runpath is not None:
+        runpath_offset = len(dynstr)
+        dynstr += runpath.encode("utf-8") + b"\x00"
+    phoff = 64
+    phnum = 2
+    dynstr_off = phoff + phnum * 56
+    dynamic_off = (dynstr_off + len(dynstr) + 7) & ~7
+    base_vaddr = 0x1000
+    strtab_vaddr = base_vaddr + dynstr_off if strtab_vaddr is None else strtab_vaddr
+    entries = [
+        struct.pack("<qQ", 5, strtab_vaddr),  # DT_STRTAB
+        struct.pack("<qQ", 10, len(dynstr)),  # DT_STRSZ
+    ]
+    for offset in needed_offsets:
+        entries.append(struct.pack("<qQ", 1, offset))  # DT_NEEDED
+    if runpath is not None:
+        entries.append(struct.pack("<qQ", tag, runpath_offset))  # DT_RUNPATH/DT_RPATH
+    entries.append(struct.pack("<qQ", 0, 0))  # DT_NULL
+    dynamic = b"".join(entries)
+    total_len = dynamic_off + len(dynamic)
+    buf = bytearray(total_len)
+    buf[0:16] = b"\x7fELF\x02\x01\x01" + b"\x00" * 9
+    struct.pack_into(
+        "<HHIQQQIHHHHHH", buf, 16,
+        3, 0x3E, 1, 0, phoff, 0, 0, 64, 56, phnum, 0, 0, 0,
+    )
+    struct.pack_into(
+        "<IIQQQQQQ", buf, phoff,
+        1, 5, 0, base_vaddr, base_vaddr, total_len, total_len, 0x1000,  # PT_LOAD
+    )
+    struct.pack_into(
+        "<IIQQQQQQ", buf, phoff + 56,
+        2, 6, dynamic_off, base_vaddr + dynamic_off, base_vaddr + dynamic_off,
+        len(dynamic), len(dynamic), 8,  # PT_DYNAMIC
+    )
+    buf[dynstr_off:dynstr_off + len(dynstr)] = dynstr
+    buf[dynamic_off:dynamic_off + len(dynamic)] = dynamic
+    return bytes(buf)
+
+
 class _NamedReadelfRunner:
     def __init__(self, needed_by_name):
         self.needed_by_name = needed_by_name
@@ -401,6 +449,10 @@ class PackagePortableTests(unittest.TestCase):
 
         runpath_ok = " 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/lib]\n"
         self.assertEqual(self.pp.check_linux_binary_runpath(runpath_ok, "/repo"), [])
+        runpath_ok_trailing_empty = (
+            " 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/lib:]\n"
+        )
+        self.assertEqual(self.pp.check_linux_binary_runpath(runpath_ok_trailing_empty, "/repo"), [])
         for label, output in (
             ("lib64", " 0x000000000000001d (RUNPATH) Library runpath: [$ORIGIN/lib64]\n"),
             (
@@ -413,6 +465,22 @@ class PackagePortableTests(unittest.TestCase):
                 " 0x000000000000001d (RPATH) Library rpath: [$ORIGIN/lib:/repo/other]\n",
             ),
             ("missing", " 0x000000000000001d (RUNPATH) Library runpath: [/usr/lib]\n"),
+            (
+                "extra_opt_token",
+                " 0x000000000000001d (RUNPATH) Library runpath: [$ORIGIN/lib:/opt/foo]\n",
+            ),
+            (
+                "extra_origin_parent",
+                " 0x000000000000001d (RUNPATH) Library runpath: [$ORIGIN/lib:$ORIGIN/..]\n",
+            ),
+            (
+                "extra_lib64_mixed",
+                " 0x000000000000001d (RUNPATH) Library runpath: [$ORIGIN/lib:$ORIGIN/lib64]\n",
+            ),
+            (
+                "extra_usr_lib_mixed",
+                " 0x000000000000001d (RUNPATH) Library runpath: [$ORIGIN/lib:/usr/lib]\n",
+            ),
             ("no_tag", " 0x0000000000000001 (NEEDED) Shared library: [libc.so.6]\n"),
         ):
             with self.subTest(runpath_case=label):
@@ -460,6 +528,9 @@ class PackagePortableTests(unittest.TestCase):
         (good_dir / "lib" / "cmake" / "ncnn" / "ncnnConfig.cmake").write_text(
             "set(ncnn_FOUND TRUE)\n", encoding="utf-8"
         )
+        (good_dir / "lib" / "cmake" / "ncnn" / "ncnn.cmake").write_text(
+            "add_library(ncnn STATIC IMPORTED)\n", encoding="utf-8"
+        )
         (good_dir / "lib" / "ncnn.lib").write_bytes(good_archive)
         ncnn_root, config_path, lib_path = self.pp.validate_ncnn_dir(str(good_dir), "windows")
         self.assertEqual(Path(ncnn_root).resolve(), good_dir.resolve())
@@ -469,7 +540,7 @@ class PackagePortableTests(unittest.TestCase):
         bad_dir = self.tmp_path / "ncnn_bad"
         (bad_dir / "lib" / "cmake" / "ncnn").mkdir(parents=True)
         (bad_dir / "lib" / "cmake" / "ncnn" / "ncnnConfig.cmake").write_text(
-            "set(ncnn_FOUND TRUE)\n", encoding="utf-8"
+            "set(ncnn_FOUND TRUE)\nadd_library(ncnn STATIC IMPORTED)\n", encoding="utf-8"
         )
         (bad_dir / "lib" / "ncnn.lib").write_bytes(bad_archive)
         with self.assertRaises(self.pp.PackageError) as ctx:
@@ -479,7 +550,7 @@ class PackagePortableTests(unittest.TestCase):
         multi_bad = self.tmp_path / "ncnn_multi_bad"
         (multi_bad / "lib" / "cmake" / "ncnn").mkdir(parents=True)
         (multi_bad / "lib" / "cmake" / "ncnn" / "ncnnConfig.cmake").write_text(
-            "set(ncnn_FOUND TRUE)\n", encoding="utf-8"
+            "set(ncnn_FOUND TRUE)\nadd_library(ncnn STATIC IMPORTED)\n", encoding="utf-8"
         )
         (multi_bad / "lib" / "ncnn.lib").write_bytes(good_archive)
         (multi_bad / "extra").mkdir()
@@ -575,6 +646,92 @@ class PackagePortableTests(unittest.TestCase):
                 self.assertNotEqual(proc.returncode, 0, f"{label} must fail fast")
                 combined = (proc.stdout + proc.stderr).decode("utf-8", "replace")
                 self.assertIn("ncnn_DIR", combined)
+
+    def test_ncnn_config_requires_target_and_release_import_selection(self):
+        good_archive = _coff_archive(
+            ' /FAILIFMISMATCH:"RuntimeLibrary=MT_StaticRelease" /DEFAULTLIB:"libcpmt" '
+        )
+        bad_archive = _coff_archive(
+            ' /FAILIFMISMATCH:"RuntimeLibrary=MD_DynamicRelease" /DEFAULTLIB:"MSVCRT" '
+        )
+
+        def make_tree(name, release_bytes=None, debug_bytes=None, declaration=True, target=True):
+            root = self.tmp_path / name
+            cmake_dir = root / "lib" / "cmake" / "ncnn"
+            cmake_dir.mkdir(parents=True)
+            (root / "lib").mkdir(parents=True, exist_ok=True)
+            if release_bytes is not None:
+                (root / "lib" / "ncnn.lib").write_bytes(release_bytes)
+            if debug_bytes is not None:
+                (root / "debug" / "lib").mkdir(parents=True)
+                (root / "debug" / "lib" / "ncnn.lib").write_bytes(debug_bytes)
+            config = "set(ncnn_FOUND TRUE)\n"
+            if target:
+                config += 'include("${CMAKE_CURRENT_LIST_DIR}/ncnn.cmake")\n'
+                (cmake_dir / "ncnn.cmake").write_text(
+                    'get_filename_component(_IMPORT_PREFIX "${CMAKE_CURRENT_LIST_FILE}" PATH)\n'
+                    'get_filename_component(_IMPORT_PREFIX "${_IMPORT_PREFIX}" PATH)\n'
+                    'get_filename_component(_IMPORT_PREFIX "${_IMPORT_PREFIX}" PATH)\n'
+                    "add_library(ncnn STATIC IMPORTED)\n",
+                    encoding="utf-8",
+                )
+            (cmake_dir / "ncnnConfig.cmake").write_text(config, encoding="utf-8")
+            if declaration:
+                (cmake_dir / "ncnn-release.cmake").write_text(
+                    "set_target_properties(ncnn PROPERTIES\n"
+                    '  IMPORTED_LOCATION_RELEASE "${_IMPORT_PREFIX}/lib/ncnn.lib"\n'
+                    '  IMPORTED_LOCATION_DEBUG "${_IMPORT_PREFIX}/debug/lib/ncnn.lib"\n'
+                    ")\n",
+                    encoding="utf-8",
+                )
+            return root
+
+        missing_target = make_tree("ncnn_missing_target", release_bytes=good_archive, target=False)
+        with self.assertRaises(self.pp.PackageError) as ctx:
+            self.pp.validate_ncnn_dir(str(missing_target), "windows")
+        self.assertIn("ncnn", str(ctx.exception))
+
+        namespace_target = self.tmp_path / "ncnn_namespace_target"
+        namespace_cmake = namespace_target / "lib" / "cmake" / "ncnn"
+        namespace_cmake.mkdir(parents=True)
+        (namespace_target / "lib" / "ncnn.lib").parent.mkdir(parents=True, exist_ok=True)
+        (namespace_target / "lib" / "ncnn.lib").write_bytes(good_archive)
+        (namespace_cmake / "ncnnConfig.cmake").write_text(
+            "set(ncnn_FOUND TRUE)\nadd_library(ncnn::ncnn INTERFACE IMPORTED)\n",
+            encoding="utf-8",
+        )
+        self.pp.validate_ncnn_dir(str(namespace_target), "windows")
+
+        release_mt_debug_mdd = make_tree(
+            "ncnn_release_mt_debug_mdd",
+            release_bytes=good_archive,
+            debug_bytes=bad_archive,
+            declaration=True,
+        )
+        _root, _config, selected_lib = self.pp.validate_ncnn_dir(str(release_mt_debug_mdd), "windows")
+        self.assertEqual(
+            Path(selected_lib).resolve(), (release_mt_debug_mdd / "lib" / "ncnn.lib").resolve()
+        )
+
+        release_md = make_tree(
+            "ncnn_release_md",
+            release_bytes=bad_archive,
+            debug_bytes=good_archive,
+            declaration=True,
+        )
+        with self.assertRaises(self.pp.PackageError) as ctx:
+            self.pp.validate_ncnn_dir(str(release_md), "windows")
+        self.assertIn("MSVCRT", str(ctx.exception))
+
+        no_declaration_bad = make_tree(
+            "ncnn_no_declaration_bad",
+            release_bytes=good_archive,
+            debug_bytes=bad_archive,
+            declaration=False,
+        )
+        with self.assertRaises(self.pp.PackageError) as ctx:
+            self.pp.validate_ncnn_dir(str(no_declaration_bad), "windows")
+        self.assertIn("MSVCRT", str(ctx.exception))
 
     def test_smoke_cleanup_removes_temp_data_before_archive(self):
         staging = self._staging("finalize")
@@ -706,6 +863,57 @@ class PackagePortableTests(unittest.TestCase):
         self.assertEqual(
             sorted(path.name for path in out_ki.iterdir()),
             [f"{ki_pkg}.tar.gz", f"{ki_pkg}.tar.gz.sha256"],
+        )
+
+    def test_create_archive_rolls_back_paired_outputs_on_second_replace_failure(self):
+        staging = self._staging("archive_pair_rollback")
+        (staging / "keep.txt").write_text("keep\n", encoding="utf-8")
+        pkgname = "vf-service-win-x64-v0.1beta1-deadbee"
+
+        def flaky_second_replace():
+            real_replace = os.replace
+            calls = {"count": 0}
+
+            def wrapper(src, dst):
+                calls["count"] += 1
+                if calls["count"] == 2:
+                    raise OSError("simulated second replace failure")
+                return real_replace(src, dst)
+
+            return wrapper, calls
+
+        out_dir = self.tmp_path / "dist_pair_existing"
+        out_dir.mkdir()
+        archive = out_dir / f"{pkgname}.zip"
+        sha_file = out_dir / f"{pkgname}.zip.sha256"
+        old_archive = b"old-paired-archive-bytes"
+        old_sha = b"old-paired-sha-bytes\n"
+        archive.write_bytes(old_archive)
+        sha_file.write_bytes(old_sha)
+        wrapper, calls = flaky_second_replace()
+        with mock.patch.object(self.pp.os, "replace", side_effect=wrapper):
+            with self.assertRaises(OSError):
+                self.pp.create_archive(staging, "windows", pkgname, out_dir)
+        self.assertGreaterEqual(calls["count"], 3, "rollback must restore the old archive")
+        self.assertEqual(archive.read_bytes(), old_archive)
+        self.assertEqual(sha_file.read_bytes(), old_sha)
+        self.assertEqual(
+            sorted(path.name for path in out_dir.iterdir()),
+            [f"{pkgname}.zip", f"{pkgname}.zip.sha256"],
+            "no temp or backup files may remain",
+        )
+
+        out_empty = self.tmp_path / "dist_pair_empty"
+        out_empty.mkdir()
+        wrapper2, calls2 = flaky_second_replace()
+        with mock.patch.object(self.pp.os, "replace", side_effect=wrapper2):
+            with self.assertRaises(OSError):
+                self.pp.create_archive(staging, "windows", pkgname, out_empty)
+        self.assertEqual(calls2["count"], 2)
+        self.assertEqual(
+            list(out_empty.iterdir()),
+            [],
+            "failed pairing with no prior artifacts must not leave half-products",
         )
 
     def test_finalize_package_reruns_gate1_after_cleanup(self):
@@ -1022,6 +1230,49 @@ class PackagePortableTests(unittest.TestCase):
         struct.pack_into("<H", bad_machine, 18, 0x14C)
         with self.assertRaises(self.pp.PackageError):
             self.pp.patch_elf64_runpath_bytes(bytes(bad_machine))
+
+    def test_elf64_runpath_patch_supports_sectionless_program_headers(self):
+        runpath = "/repo/cache/builds/linux-gcc13/opencv/lib:"
+        original = _make_elf64_phdr_with_runpath(runpath=runpath, needed=("libc.so.6",))
+        self.assertEqual(struct.unpack_from("<Q", original, 40)[0], 0)  # e_shoff
+        self.assertEqual(struct.unpack_from("<H", original, 60)[0], 0)  # e_shnum
+        patched = self.pp.patch_elf64_runpath_bytes(original)
+        self.assertEqual(len(patched), len(original))
+        self.assertIn(b"$ORIGIN\x00", patched)
+        self.assertNotIn(b"/repo/cache/builds", patched)
+        self.assertEqual(self.pp.patch_elf64_runpath_bytes(patched), patched, "patch must be idempotent")
+
+        rpath_original = _make_elf64_phdr_with_runpath(runpath="::::::::::::::", tag=15)
+        rpath_patched = self.pp.patch_elf64_runpath_bytes(rpath_original)
+        self.assertIn(b"$ORIGIN\x00", rpath_patched)
+        self.assertEqual(len(rpath_patched), len(rpath_original))
+
+        system_only = _make_elf64_phdr_with_runpath(
+            runpath=None, needed=("libc.so.6", "libm.so.6")
+        )
+        self.assertEqual(self.pp.patch_elf64_runpath_bytes(system_only), system_only)
+
+        opencv_dep = _make_elf64_phdr_with_runpath(
+            runpath=None, needed=("libopencv_core.so.410", "libc.so.6")
+        )
+        with self.assertRaises(self.pp.PackageError) as ctx:
+            self.pp.patch_elf64_runpath_bytes(opencv_dep)
+        message = str(ctx.exception)
+        self.assertIn("libopencv", message)
+        self.assertIn("RUNPATH", message)
+        self.assertIn("合成", message)
+
+        with self.assertRaises(self.pp.PackageError):
+            self.pp.patch_elf64_runpath_bytes(_make_elf64_phdr_with_runpath(runpath="abc"))
+
+        unmapped_strtab = _make_elf64_phdr_with_runpath(runpath=runpath, strtab_vaddr=0xDEADBEEF)
+        with self.assertRaises(self.pp.PackageError):
+            self.pp.patch_elf64_runpath_bytes(unmapped_strtab)
+
+        bad_phoff = bytearray(original)
+        struct.pack_into("<Q", bad_phoff, 32, len(original) + 0x100)
+        with self.assertRaises(self.pp.PackageError):
+            self.pp.patch_elf64_runpath_bytes(bytes(bad_phoff))
 
     def _make_shared_lib_tree(self, name):
         build_dir = self.tmp_path / f"shared_build_{name}"

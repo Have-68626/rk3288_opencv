@@ -109,6 +109,7 @@ bash scripts/package-portable-linux.sh
 需要 ncnn 时设置有效的 `NCNN_DIR`（含 `ncnnConfig.cmake`）并追加 `--with-ncnn`；`--dry-run` 只打印命令与包名。产物默认写入 `cache/dist/vf-service-linux-x64-<ver>-<gitShort>.tar.gz` 与同名 `.sha256`。
 
 - 包内布局：`linux_local_service`、`lib/`（由打包器从构建树复制实际依赖的 `libopencv_*.so*` 及 SONAME 软链，并用纯 Python 原地把复制后共享库的 `DT_RUNPATH`/`DT_RPATH` 改写为 `$ORIGIN` 零填充；若 `BUILD_SHARED_LIBS=OFF` 则合法跳过并打印 `OpenCV=static (0 bundled libs)`）、`vf-launcher.sh`、`README-PORTABLE.txt`、`webroot/`、`assets/`、`config/`、`tools/`、models 目录的 `README.txt`（源 `scripts/portable/models_readme.txt`）。
+- 已知边界：OpenCV/IPPICV 可能在非 RUNPATH 数据段内嵌构建期路径字符串（如 `libopencv_core.so` 中的 IPPICV 路径），打包器只改写 `DT_RUNPATH`/`DT_RPATH`，不会自动改写这类数据段字符串；该残留不影响 `readelf -d`/`ldd` 门禁与运行，若要求归档零构建路径字符串，需单独评估 OpenCV/IPPICV 重建参数或 strip/scrub 流程。
 - 门禁：禁止模型权重；禁止 `data/`、`storage/`、`*.key`、`*.dpapi`、`config.json`、`*.yml`、`*.jsonl`、`*.csv`、`*.log`；`readelf -d` 校验 `$ORIGIN/lib` 且清空 `LD_LIBRARY_PATH` 的 `ldd` 仅允许 staging `lib/` 内 `libopencv_*` 与系统基础库白名单（含 `libssl.so.3`、`libcurl.so.4`），严禁 `not found`、构建树泄漏与 `libav*`/`libgtk*`/`libtbb*`/`libopenjp2*`；默认随机端口冒烟校验 `/api/v1/health`、`/` 与 `data/config/config.json` 相对路径，优雅停止后删除临时 `data/` 并复跑门禁 1 与门禁 2。
 - 解压与启动：
 
