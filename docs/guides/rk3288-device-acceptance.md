@@ -1,13 +1,13 @@
 <!-- DOCSYNC_DOC
 type=runbook
 status=living
-as_of=2026-12-27
+as_of=2026-12-28
 -->
 
 # RK3288 Android 设备验收清单（人工执行）
 
 
-**执行状态**: **完整验收未通过**。本轮FFmpegKit局域网分段已有真机测量，详见[验收记录](../plans/archive/2026-10-17-rtmp-lan-validation.md)及[双机实测与开发反馈](../audits/archive/2026-10-17-rk3288-runtime-feedback.md)；本文完整的人脸与性能清单尚未执行完毕。步骤存在不等于场景通过，无对应测量及判据记录不得标记为“已通过”。
+**执行状态**: **完整验收未通过**。本轮FFmpegKit局域网分段已有真机测量，详见[验收记录](../plans/archive/2026-10-17-rtmp-lan-validation.md)及[双机实测与开发反馈](../audits/archive/2026-10-17-rk3288-runtime-feedback.md)；本文完整的人脸与性能清单尚未执行完毕。2026-12-28 补充执行 §7.6 剩余实机项：1 秒 ticker 60 秒稳定性、跨日黄历翻日、锁定/解锁各连续 10 分钟内存采样与双机冲突副本徽标取得实测证据（部分通过）；2A 真实人脸解锁/锁前 15 秒在座复核、明暗环境光对比度、物理断电、M4-7 与笔记本三节点重连仍为 BLOCKED，整体仍未通过。步骤存在不等于场景通过，无对应测量及判据记录不得标记为“已通过”。
 
 **适用对象**: RK3288（`armeabi-v7a`）与 ARM64 高精度机型；Android App 主链路。
 
@@ -324,3 +324,25 @@ A1 / A2 / A3 / A5 / A6 / A7 的判据值集中口径与出处见 [RK3288_OPTIMIZ
 | ④ 切后台/原桌面、spacedesk、15s 复核、一键锁屏与自动回锁 | **部分通过（两机）** | 切后台/原桌面后 `mCurrentFocus=Launcher` 且无回拉；机 B 一键锁屏进入 LockActivity 且 `mLockTaskModeState=LOCKED`；机 A 启动 spacedesk 后前台为 `Auto-connecting to 192.168.5.1`，持续 626s（10 分 26 秒）保持前台未回锁、`mLockTaskModeState=NONE`、无 `CameraForegroundService`，验证白名单暂停计时。最终 APK 自动回锁：机 A 前台无操作观测 293.3s、机 B 切后台观测 292.4s（含轮询延迟；前一轮修复后实测 285.5s）均进入 `AssistantLockActivity`，`mLockTaskModeState=LOCKED`，任务栈只剩 `AssistantLockActivity`，无 Home 残留。局限：15s 在座复核因无模型/白名单 fail-closed 在 4 分 45 秒直接回锁，未验证「在座续期」及在座/不在座相机复核链路；未测试笔记本远程上锁指令。 |
 | ⑤ 内存峰值与 `/data` 余量 | **部分通过** | 运行期间采样：机 A `VmRSS=129,696 kB`、`VmHWM=176,608 kB`（`dumpsys meminfo` 在 root shell 下 PSS 显示 0，改记 RSS/HWM），`/data` 可用 1,800,040 kB（63% used）；机 B 锁屏态 `TOTAL PSS=43,370 kB`、`VmRSS=141,976 kB`、`VmHWM=182,052 kB`，后台态 `PSS=42,993 kB`，`/data` 可用 565,488 kB（89% used，余量偏紧已记录）。均低于 512 MB，无异常杀进程/重启循环；局限：未按锁定态与解锁态各连续 ≥10 分钟单独取样（采样覆盖锁屏/Home/后台/spacedesk 运行窗口）。 |
 | ⑥ 双机离线 P2P、编辑回传与冲突副本 | **通过（P2P/冲突副本），笔记本重连未测** | 两机配置节点 A/B 与 P2P 端口 19001 后 A→B TCP 连接建立；机 A 新增待办 `todo-from-a` 后约 2s 出现在机 B；机 B 编辑标题同步回机 A；并发编辑同一待办实测生成冲突副本：`to do－edited－-A1-A2` 为主版本（node_a 胜），`[冲突副本] to do－edited－-A1－B2` 为败方副本，两机列表一致（截图 `p2p_conflict_A.png`、`p2p_conflict_B.png`）；同步徽标显示 `peer:node_b` / `peer:node_a`，断开后 `disconnected`；同步详情对话框显示「同步状态：peer:node_b（最近同步间隔 ... ms）」。局限：未接入笔记本节点，故 laptop 离线后三节点重连收拢、对端伪造 PIN/策略帧真机拒绝与安全告警仅由 JVM/脚本测试覆盖。 |
+
+### 7.6 2026-12-28 剩余实机验收记录（部分通过；2A 与硬件项 BLOCKED）
+
+> **结论：部分通过，整体仍未全部通过**。2026-12-28 在两台 RK3288（机 A `192.168.5.2:5555`、机 B `192.168.5.3:5555`）上执行了 §7.5 余下、且在当前两台 Android 设备上可真实执行的实机项：1 秒 ticker 60 秒稳定性、跨日黄历翻日、锁定态/解锁态各连续 10 分钟内存采样、双机冲突副本徽标与列表一致。2A 真实人脸授权解锁与锁前 15 秒在座续期因缺已注册人脸模板/授权白名单（且无真实受试者、禁止伪造模板）仍为 **BLOCKED**；明暗环境光对比度、物理断电、M4-7（Linux/ARM 目标板 + V4L2 + systemd）与笔记本三节点重连仍为 **BLOCKED**。全程未关闭 ADB、未修改网络/系统时间、未执行 `adb root`/`remount`/`setprop`、未破坏 Device Owner 与无障碍配置；验收后已清理注入的 `assistant_runtime.xml`、测试待办 `assistant_store.txt`、上一轮遗留 `/data/local/tmp/w4_4_import.json` 与 `/sdcard/w4_ui.xml`，恢复机 B 原拼音输入法；两机 `python scripts/assistant_adb_ops.py verify --serial ...` 均 rc=0，`:5555` 仍在线。
+
+- **设备与环境**：沿用与 §7.5 相同的最终 debug APK（设备 `base.apk` 66,791,889 字节，MD5 `c51350893c32c55c6e1b6ab9993d8c38` 与本地 `app/build/outputs/apk/debug/app-debug.apk` 一致，SHA-256 `03b3242a48cd4a13f58901e32d6a9d5831ec92209318d67989eef8f21aa306b8`；Android 生产源码最后改动为提交 `9426bf9`），本轮未重编 APK；两机 `yx_rk3288` / Android 7.1.2 API 25 / `armeabi-v7a` / 2 GB / 1920×1080 横屏，`adb shell id` 为 root，`service.adb.tcp.port=5555`，系统墙钟仍停在 `2017-01-01`（应用显示时间来自注入的 `anchor_utc_ms` 锚点）。Device Owner 两机均为 `com.example.rk3288_opencv/.assistant.lock.AssistantDeviceAdminReceiver`（provisioningState 3）；无障碍服务列表为空、`accessibility_enabled=0`（本轮未依赖也未修改，锁定态以 Device Owner LockTask 验证）。
+- **测试期注入与输入**：每项测试前 `am force-stop`，经 `adb shell run-as com.example.rk3288_opencv sh -c 'cat > shared_prefs/assistant_runtime.xml'` 写入应用 UID/SELinux 域正确的测试期预置文件（`chmod 660`），字段仅含进程内随机生成的合成常规 PIN 的 PBKDF2-HMAC-SHA256（210,000 轮）信封、测试锚点，以及冲突副本测试用节点 ID/端口/测试期 PSK 与保底 PIN 信封；明文 PIN/PSK 不落盘、不入日志，合成 PIN 由 `input text` 输入并经 PBKDF2 校验（设备耗时约 7–10 秒）。点击前均先 `uiautomator dump` 读取真实 bounds。机 B 默认输入法为拼音（`input text` 会被 IME 转为中文），测试期临时切换 `com.android.inputmethod.latin/.LatinIME`，收尾恢复 `com.google.android.inputmethod.pinyin/.PinyinIME`。
+- **构建与自动化**：本轮未运行构建/单测，不改变 §7.5 的自动化验证结论；证据为真机 UI dump、状态与内存采样原始值（脱敏摘要见下），临时截图/日志已随临时目录删除。
+
+| 项 | 结果 | 实测证据与说明 |
+|---|---|---|
+| 1 秒 ticker 60 秒稳定性 | **通过（机 B 干净轮；机 A 补充）** | 机 B：锚点 `2026-12-28 14:22:52 +08:00`，解锁 7.9 s 进入 `AssistantHomeActivity`，停留 66 s 每 5 s 采样 UI dump 与截图哈希：前景全程 Home、`mInputShown=false`；`tv_home_time` 在 t≈50 s 由 `14:23` 变为 `14:24`（分钟翻转 1 次），`tv_home_date` 保持 `2026-12-28 周一`，黄历摘要文本不变（跨分钟重算结果相同），待办行（编辑/删除按钮）全程存在；同分钟内截图哈希仅出现与输入焦点光标闪烁对应的两种值，未见整表重建/闪烁，无崩溃。机 A 首轮锚点 `14:00:52`：解锁 7.2 s，t≈50 s 时间由 `14:01` 变 `14:02`，前景全程 Home，待办 `ticker-todo` 持久显示；该轮因新增待办后 IME 未收起、布局被压缩，仅作补充。局限：时钟文本仅 `HH:mm`，无法从 UI 逐秒读数；未录屏逐帧核验。 |
+| 跨日黄历翻日（不改系统时间） | **通过（两机）** | 将锚点设为本地 `2026-12-28 23:59:50 +08:00`，仅启动 `AssistantLockActivity`（校准态），约 20 s 后再次 dump：两机均由 `23:59` / `2026-12-28 周一` / `农历丙午年十一月二十 丁丑日` 变为 `00:00` / `2026-12-29 周二` / `农历丙午年十一月廿一 丁丑日`（宜忌/冲煞/值星/胎神文本不变）；前后 `adb shell date` 均为 `Sun Jan 1 23:xx CST 2017`，未修改系统墙钟。说明：公历/农历日期翻转作为判据；两样本干支日柱同为「丁丑」，本轮未据此判定干支边界。 |
+| 双机冲突副本徽标与列表一致 | **通过（两机；观察同名冲突副本重复）** | 测试期以 `run-as` 写入节点配置：机 A 为 `node_a`（`peerPort=19001`，监听 19001）、机 B 为 `node_b`（`peerPort=19999` 无效端口，监听 19001），仅建立 A→B 的 P2P 连接（同步徽标两机分别显示 `peer:node_b` / `peer:node_a`）。机 A 新增 `cf-base` 后出现在机 B（相同待办、`doc_rev=1`）；随后两机切为隔离配置（`peerPort=19999`，两机同步徽标均为 `disconnected`）并重启进入 Home：机 A 将同一待办改为 `cf-baseA`（writer `node_a`）、机 B 改为 `cf-baseB`（writer `node_b`），两机各自 UI 仅显示自己的版本；再恢复机 A 连接机 B 服务器重连合并。合并后两机 UI dump 列表一致：主版本为 `cf-baseA`（`node_a` 胜，`doc_rev=3`，writer `node_a`），败方条目标题 `[冲突副本] cf-baseB`（`conflict=1`、writer `node_b`、`doc_rev=1`）并显示独立「冲突副本」徽标（两机各 2 行冲突副本、节点文本 `冲突副本` 与红色徽标截图一致）。与 §7.5 单条冲突副本的差异：本轮重连期间锁屏页与首页各启动一次同步协调器，产生两次握手，两机均生成 2 条同标题冲突副本（`todoId` 前 8 位 `450b76e7`、`62fa6882` 两机集合一致，仅排列顺序不同）；记为观察项，未修改实现。局限：未接入笔记本节点（`laptop` 路径未测）。 |
+| 锁定态 / 解锁态各连续 ≥10 分钟内存采样 | **通过（均 ≤ 512 MB）** | 每 30 s 采样，每轮 610 s（21 个点，t=0…600 s），两轮并行。第 1 轮机 A 解锁态（pid 28096 不变）：`VmRSS` 151,516–153,920 kB、`VmHWM` 174,964 kB、`Pss`（`/proc/<pid>/smaps` 汇总）42,313–44,668 kB，`/data` 可用约 1,799,936 kB（63% used）；机 B 锁定态（pid 3614 不变）：`VmRSS` 135,216–136,568 kB、`VmHWM` 136,816–136,944 kB、`Pss` 38,311–39,411 kB，`/data` 可用约 554,368 kB（89% used）。第 2 轮机 A 锁定态（pid 12690 不变）：`VmRSS` 134,216–135,896 kB、`VmHWM` 135,884–136,044 kB、`Pss` 38,642–40,408 kB，`/data` 1,799,936 kB（63%）；机 B 解锁态（pid 2878 不变）：`VmRSS` 151,336–154,124 kB、`VmHWM` 174,460 kB、`Pss` 40,929–43,418 kB，`/data` 可用 554,360–554,368 kB（89%）。四组状态峰值均远低于 512 MB；锁定态 `mLockTaskModeState=LOCKED`、解锁态 `NONE` 且前台为对应 Activity，无异常杀进程/重启循环。解锁态采样期间每约 60 秒轻触非点击控件 `tv_home_time` 以重置 285 s 自动回锁计时（否则 10 分钟窗口会被自动回锁打断）。机 B `/data` 余量偏紧（89% used）如实记录。 |
+| ③ 2A 人脸解锁/非白名单拒绝/5 次退避/锁前 15 s 复核 | **BLOCKED（未测）** | 两机 `files/face_templates/` 为空（无已注册模板）、无 `files/face_models/`（APK 无 `assets/face_models/`）、无 `assistant_store.txt`（无 `POLICY` 白名单）；清理后复测两机锁屏 `btn_face_unlock` 仍禁用并显示「人脸解锁不可用（缺模型、模板或授权白名单）」，`CameraForegroundService` 未启动。仓库本地存在与 `models/android/rk3288_light/manifest.json` 哈希一致的模型权重（`models/scrfd_face_detect_ncnn/scrfd_500m_kps-opt2.{param,bin}`、`models/int8/arcface_int8.{param,bin}`），但未导入设备；即使导入，合法模板仍需真实机主经 `MainActivity` 注册 8 样本（正 4/左 2/右 2），本轮无真实受试者且不得伪造模板/注册表条目。故授权机主成功解锁、非白名单已注册人员拒绝、单窗口 1 次失败计数、5 次失败 15s→30s→60s→300s 退避、窗口外停采及锁前 15s 在座续期/超时回锁均未在真机实测（仍仅由 JVM 单测覆盖）。剩余前置：① 合法注册至少一名真实机主人脸模板；② 配置非空 `POLICY` 白名单；③ 导入与 manifest 一致模型；随后按 §7 ③/④ 执行。 |
+| 明暗环境光对比度 | **BLOCKED（未测）** | 远程自动化会话无法物理改变环境光；按要求不以软件屏幕亮度或截图滤镜冒充「环境光」，未在明亮/昏暗两种真实环境光下复核 §7.4 对比度项。 |
+| 物理断电/断纽扣电池 | **BLOCKED（未执行）** | 远程只能 `adb reboot`，不能冒充物理断电；本轮未执行断电重启场景（§7.5 的 `adb reboot` 结果保留原样）。 |
+| M4-7 真实 Linux/ARM 目标板 + USB V4L2 摄像头 + systemd 实机验收 | **BLOCKED** | 当前两台在线设备为 Android RK3288（`ro.build.version.sdk=25`、`armeabi-v7a`），并非该卡硬前置要求的 Linux/ARM 目标板；WSL 为 `x86_64`（systemd 可用，但 `ls /dev/video*` 与 `/sys/class/video4linux` 均不存在，无 V4L2 采集设备）。不以 Android 实机结果替代，M4-7 保持未勾选/未验收声明。 |
+| 笔记本三节点重连收拢 | **BLOCKED** | 笔记本侧无 `%APPDATA%/rk_wcfr` 配置目录，未找到 `laptop_assistant_pairing.json` 等配对文件，无桌面助手/本地服务进程及对应助手监听端口；缺笔记本节点配对配置与在线服务，无法执行 laptop 离线后的三节点重连收拢（双机 P2P 冲突副本已见上行）。 |
+
+> **未重新执行项**：指南 §1–§6 的 A1–A7、B1–B4、C1–C2、D1 需受控人脸/相机场景与专用采集流程，本轮未重新执行，不继承或改写历史结论，也不据本轮结果宣称通过。
